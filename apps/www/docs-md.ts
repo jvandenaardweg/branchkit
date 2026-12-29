@@ -24,8 +24,11 @@ interface Node {
 }
 
 const plain = ({ value, children = [] }: Node): string => value ?? children.map(plain).join("");
+
 /** The text of a heading for the list of contents. Code in it stays code there: it is between backticks, as in the file. */
-const nameOf = (node: Node): string => (node.tagName === "code" ? `\`${plain(node)}\`` : (node.value ?? (node.children ?? []).map(nameOf).join("")));
+const nameOf = (node: Node): string =>
+  node.tagName === "code" ? `\`${plain(node)}\`` : (node.value ?? (node.children ?? []).map(nameOf).join(""));
+
 const isTag = (node: Node, ...names: string[]) => names.includes(node.tagName ?? "");
 const inside = ({ children = [] }: Node, ...names: string[]) => children.filter((node) => isTag(node, ...names));
 

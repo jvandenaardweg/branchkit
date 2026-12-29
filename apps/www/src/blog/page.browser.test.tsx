@@ -159,8 +159,13 @@ it("names the column of every cell in the table, for phones", () => {
 it("keeps a name in the text on one line, and lets a command go on at the next word", () => {
   const code = (words: string): Element | undefined => $$(".prose p code, .prose li code").find(({ textContent }) => textContent === words);
 
-  expect(code("add-sale")?.className).toBe("whole");
-  expect(code("branchkit merge --undo")?.className).toBe("");
+  expect(code("add-sale")?.firstElementChild?.className).toBe("whole");
+
+  expect($$("span", code("branchkit merge --undo") as HTMLElement).map(({ textContent }) => textContent)).toEqual([
+    "branchkit",
+    "merge",
+    "--undo",
+  ]);
 });
 
 describe("a heading", () => {

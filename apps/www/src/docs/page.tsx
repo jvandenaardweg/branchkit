@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 import { articlePath, dayOf, markdownPath } from "../blog/articles";
 import { BarList, showMarked, WithContents } from "../blog/contents";
@@ -6,6 +6,7 @@ import { CopyPage } from "../blog/copy-page";
 import { MARKDOWN } from "../blog/elements";
 import { GreenSquares } from "../blog/green-squares";
 import { Layout } from "../blog/layout";
+import { useMore } from "../blog/use-more";
 import { REPO } from "../home/commands";
 import { Glyph } from "../home/drawing";
 import { External } from "../home/parts";
@@ -60,12 +61,12 @@ const Pages = ({ page }: { page: DocPage }) =>
 
 /** Next to the text. On a low screen it starts with the page the reader is on in the middle. */
 function Menu({ page }: { page: DocPage }) {
-  const menu = useRef<HTMLElement>(null);
+  const { part: menu, more } = useMore<HTMLElement>();
 
-  useEffect(() => showMarked(menu.current as HTMLElement), [page]);
+  useEffect(() => showMarked(menu.current as HTMLElement), [page, menu]);
 
   return (
-    <nav className="doc-menu" aria-label="Docs" ref={menu}>
+    <nav className="doc-menu" aria-label="Docs" data-more={more} ref={menu}>
       <Pages page={page} />
     </nav>
   );

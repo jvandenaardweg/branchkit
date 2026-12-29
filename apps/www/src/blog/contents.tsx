@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useDisclosure } from "../home/disclosure";
 import { Glyph } from "../home/drawing";
 import { $, $$ } from "../home/stage";
+import { useMore } from "./use-more";
 
 /** A part of an article. One that is `inside` belongs to the last part that isn't, and is one step in. Code in the name is between backticks. */
 export interface Part {
@@ -100,7 +101,7 @@ interface BarListProps {
 /** A button in the bar at the top of small screens, which opens a list below that bar. */
 export function BarList({ id, label, className, says, children }: BarListProps) {
   const { box, button, open, setOpen } = useDisclosure<HTMLElement>();
-  const list = useRef<HTMLDivElement>(null);
+  const { part: list, more } = useMore<HTMLDivElement>();
 
   useEffect(() => {
     if (!open) {
@@ -110,14 +111,14 @@ export function BarList({ id, label, className, says, children }: BarListProps) 
     // At the top of an article the bar is halfway down the screen. Right below the menu there is room for the list.
     scrollBy(0, $(".where").getBoundingClientRect().top - $(".top").offsetHeight);
     showMarked(list.current as HTMLDivElement);
-  }, [open]);
+  }, [open, list]);
 
   return (
     <nav className={className} aria-label={label} ref={box}>
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} ref={button}>
         {says}
       </button>
-      <div className="list" id={id} hidden={!open} ref={list} onClick={() => setOpen(false)}>
+      <div className="list" id={id} hidden={!open} data-more={more} ref={list} onClick={() => setOpen(false)}>
         {children}
       </div>
     </nav>
@@ -162,12 +163,12 @@ function lineOf(from: Part, to: Part) {
  * too long for the screen scrolls along with the reader.
  */
 function Graph({ parts, at, label }: NavProps) {
-  const graph = useRef<HTMLElement>(null);
+  const { part: graph, more } = useMore<HTMLElement>();
 
-  useEffect(() => showMarked(graph.current as HTMLElement), [at]);
+  useEffect(() => showMarked(graph.current as HTMLElement), [at, graph]);
 
   return (
-    <nav className="graph" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties} ref={graph}>
+    <nav className="graph" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties} data-more={more} ref={graph}>
       <p className="over" id="contents">
         {label}
       </p>

@@ -58,6 +58,20 @@ Some commands also end with 1 or 2 without an `error`. They then print their nor
 A name in `[{…}]` is a list of objects with those keys. `run`, `skill`, `--help` and `--version` always print text, and
 `--version` gives a script only the number. `hook` and `feedback` are not here, as a script has no use for what they print.
 
+Go to a command:
+
+- Databases: [`new`](#new), [`describe`](#describe), [`reset`](#reset), [`use-base`](#use-base), [`env`](#env),
+  [`rm`](#rm), [`prune`](#prune), [`protect`](#protect-and-unprotect), [`unprotect`](#protect-and-unprotect),
+  [`checkpoint save`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
+  [`checkpoint restore`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
+  [`checkpoint rm`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm), [`checkpoint ls`](#checkpoint-ls)
+- Looking: [`status`](#status), [`check`](#check), [`diff`](#diff), [`diff <table>`](#diff-table),
+  [`diff <table> <id>`](#diff-table-id), [`ls`](#ls-and-tree), [`tree`](#ls-and-tree)
+- Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`merge --undo`](#merge---undo-and-sync---undo),
+  [`sync --undo`](#merge---undo-and-sync---undo), [`merge --list`](#merge---list-and-sync---list),
+  [`sync --list`](#merge---list-and-sync---list), [`promote`](#promote), [`promote --undo`](#promote---undo)
+- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`changelog`](#changelog)
+
 ### Databases
 
 #### `new`

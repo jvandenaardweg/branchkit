@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useId } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { ICONS } from "../home/drawing";
 import { External } from "../home/parts";
 import { $ } from "../home/stage";
 import { useCopy } from "./use-copy";
+import { useMore } from "./use-more";
 
 const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -20,23 +21,13 @@ const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
  */
 function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
   const id = useId();
-  const block = useRef<HTMLPreElement>(null);
-  const [scrolls, setScrolls] = useState(false);
+  const { part, more } = useMore<HTMLPreElement>();
   const { result, copy } = useCopy("Copying did not work. The text is selected, so you can copy it yourself.");
   const output = lang === "ansi" || lang === "text";
 
-  useEffect(() => {
-    const { current } = block as { current: HTMLPreElement };
-    const sizes = new ResizeObserver(() => setScrolls(current.scrollWidth > current.clientWidth));
-
-    sizes.observe(current);
-
-    return () => sizes.disconnect();
-  }, []);
-
   return (
-    <div className={output ? "code out not-prose" : "code not-prose"}>
-      <pre {...pre} id={id} tabIndex={scrolls ? 0 : undefined} ref={block}>
+    <div className={output ? "code out not-prose" : "code not-prose"} data-more={more}>
+      <pre {...pre} id={id} tabIndex={more ? 0 : undefined} ref={part}>
         {children}
       </pre>
       {!output && (
@@ -79,7 +70,6 @@ function InlineCode({ children, ...code }: ComponentPropsWithoutRef<"code">) {
   return (
     <code {...code}>
       {words.map((word, i) => (
-        // oxlint-disable-next-line react/no-array-index-key -- the words of a text never change places
         <Fragment key={i}>
           {i > 0 && " "}
           <span className={word.length > LONG ? "long" : "whole"}>{word}</span>

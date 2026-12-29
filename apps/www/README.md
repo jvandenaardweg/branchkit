@@ -118,8 +118,9 @@ time and its time zone.
 
 - The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
 - A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
-- ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
-  scrolls sideways where it doesn't fit. ` ```markdown ` is a prompt to paste into a coding agent, with a copy button.
+- ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints. A line in it with two spaces or
+  more between words, or of a tree, keeps its columns and scrolls sideways where it doesn't fit. Any other line goes on below
+  itself. ` ```markdown ` is a prompt to paste into a coding agent, with a copy button.
 - A picture is `![what it shows, in words](images/merge.svg "The caption")` on a line of its own. The page draws the file from
   `docs/images/` itself, and `merge-phone.svg` where there is less than 600 pixels for it. The site also has the file at
   `/docs/images/merge.svg`, for the Markdown version.
@@ -171,7 +172,7 @@ Each click on a copy button also asks for a small file at an address of its own.
 | `blog-header` | the top bar of the pages under `/blog` and `/docs`, and of the page about Branchkit, and its menus. Until December 2026 this was `prompt-blog` |
 | `lost-header` | the top bar of the page for an address that doesn't exist, and its menus |
 | `article` | the text of an article |
-| `blog`, `docs`, `about` | the end of the pages under `/blog`, of those under `/docs`, and of the page about Branchkit |
+| `blog`, `docs`, `about` | the end of the pages under `/blog`, of the first page of the docs (until 29 December 2026 of all of them), and of the page about Branchkit |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
 Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.
