@@ -196,17 +196,17 @@ async function baseChoiceAt(worktreePath: string): Promise<{ file: string } | { 
   return { variable: branch && `branch.${branch}.${BRANCH_BASE_KEY}` };
 }
 
-/** The linked worktree at `worktreePath`, or the branch in the primary checkout there, uses the base from now on, and that is no question any more. */
-export async function recordBaseChoice(worktreePath: string): Promise<void> {
+/** The linked worktree at `worktreePath`, or the branch in the primary checkout there, uses the base from now on, and that is no question any more. False when a branch can't be given that (a sandboxed agent): it is on the base anyhow. */
+export async function recordBaseChoice(worktreePath: string): Promise<boolean> {
   const place = await baseChoiceAt(worktreePath);
 
   if ("file" in place) {
     await writeFile(place.file, "");
-  } else if (place.variable !== null && !(await writeConfig(worktreePath, ["--replace-all", place.variable, "true"]))) {
-    throw new CodedError(`could not record in the git config of ${worktreePath} that this branch stays on the base`, {
-      code: "GIT_CONFIG",
-    });
+
+    return true;
   }
+
+  return place.variable !== null && (await writeConfig(worktreePath, ["--replace-all", place.variable, "true"]));
 }
 
 export async function forgetBaseChoice(worktreePath: string): Promise<void> {

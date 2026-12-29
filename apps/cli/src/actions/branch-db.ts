@@ -322,8 +322,8 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
 export const onBaseAnyhow = (identity: WorktreeIdentityInfo): WorktreeIdentityInfo => ({ ...identity, choseBase: true });
 
 /**
- * Keep `checkout` on the base: remember that, and point its env files there. `isRemembered`: false for the main branch and a
- * detached HEAD in the primary checkout, which are always on it.
+ * Keep `checkout` on the base: remember that, and point its env files there. `isRemembered`: false in the primary checkout for
+ * the main branch and a detached HEAD, which are always on it, and when git's config can't be written.
  */
 export async function chooseBase(context: CliContext, checkout: Checkout): Promise<RedirectResult & { isRemembered: boolean }> {
   const { branch, isPrimary, path } = checkout.identity;
@@ -341,11 +341,7 @@ export async function chooseBase(context: CliContext, checkout: Checkout): Promi
   }
 
   const main = await mainBranch(context);
-  const isRemembered = !isPrimary || ![null, main].includes(branch);
-
-  if (isRemembered) {
-    await recordBaseChoice(path);
-  }
+  const isRemembered = (!isPrimary || ![null, main].includes(branch)) && (await recordBaseChoice(path));
 
   return { ...(await redirectWorktree(context, baseDbName, path)), isRemembered };
 }

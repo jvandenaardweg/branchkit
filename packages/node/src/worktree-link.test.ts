@@ -388,12 +388,12 @@ describe("a branch with a database of its own in the primary checkout", () => {
     expect(await choseBase()).toBe(false);
   });
 
-  it("says so when it can't remember that", async () => {
+  it("goes on without a record when it can't remember that", async () => {
     git(repo, "switch", "-q", "-c", "feature/a");
     chmodSync(join(repo, ".git"), 0o500);
 
     try {
-      await expect(recordBaseChoice(repo)).rejects.toMatchObject({ code: "GIT_CONFIG" });
+      expect(await recordBaseChoice(repo)).toBe(false);
     } finally {
       chmodSync(join(repo, ".git"), 0o700);
     }
