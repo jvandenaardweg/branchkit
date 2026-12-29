@@ -74,6 +74,15 @@ it("is no page of the blog in the bar at the top, nor when a copy is counted", a
   expect(counted).toEqual(["/c/install-lost-header"]);
 });
 
+it("stays as long as it is when a menu opens", async () => {
+  await open();
+  const height = document.documentElement.scrollHeight;
+
+  await userEvent.click($(".top [aria-controls=menu-Install]"));
+  expect($(".shade").checkVisibility()).toBe(true);
+  expect(document.documentElement.scrollHeight).toBe(height);
+});
+
 describe("the line", () => {
   it.each([
     ["desktop", 1280],

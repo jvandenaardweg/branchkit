@@ -362,6 +362,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* ---------- A page that doesn't exist: not-found.tsx ---------- */
 /* It fills the screen, with the footer at the bottom. */
 .lost { display: flex; flex-direction: column; min-height: calc(100svh - env(safe-area-inset-bottom)); } .lost main, .lost .body { flex: 1; display: flex; flex-direction: column; }
+/* Here the margin of the footer is a part of the page, so the dark layer under a menu ends where the page does. */
+.lost .shade { bottom: 0; }
 /* The line goes on next to the texts: `--rail` is where it leaves the number, and `--links` when. */
 .lost .body { --rail: calc(100% * 50 / 1240); --links: var(--wide); --indent: calc(var(--rail) + 42px); } .lost .cell + .cell { margin-top: -1px; }
 .rail { position: absolute; left: var(--rail); top: 0; width: 1px; height: calc(100% + 1px); overflow: visible; pointer-events: none; }
