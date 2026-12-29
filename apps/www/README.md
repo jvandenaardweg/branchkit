@@ -49,8 +49,9 @@ the text itself, and uses these:
 - `<Install />`: how to install Branchkit, with the prompt for a coding agent and the command, and a button to copy
   each. Every article has it. Both texts come from `src/home/commands.ts`, also on the homepage, so don't type them in an
   article: a test fails when you do.
-- `<Table caption head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
-  a row says what the row is about.
+- `<Table caption first head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
+  a row says what the row is about, and `first` is the name of that column. The caption says what the table is for. Only phones
+  and screen readers have it, and there it comes first.
 - `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
   small pictures are in `ways.tsx`.
 - `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on

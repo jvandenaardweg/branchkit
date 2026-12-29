@@ -47,9 +47,9 @@ const inline = (content: Content, url: string): string =>
     })
     .join("");
 
-function table({ caption, head, rows }: Element["props"], url: string) {
+function table({ caption, first = caption, head, rows }: Element["props"], url: string) {
   const row = (cells: Content[]) => `| ${cells.map((cell) => inline(cell, url).replaceAll("|", String.raw`\|`)).join(" | ")} |`;
-  const titles = [caption, ...head];
+  const titles = [first, ...head];
 
   return [row(titles), row(titles.map(() => "---")), ...rows.map(row)].join("\n");
 }

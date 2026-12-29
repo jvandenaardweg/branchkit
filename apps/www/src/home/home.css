@@ -122,7 +122,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- Cards: a picture with a command under it ---------- */
 /* The cards share their borders and are exactly as wide as each other, so a line goes on at the same height. */
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-right: 1px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0 1px 0 0; list-style: none; }
 .card { margin-right: -1px; }
 .card .pic { border-bottom: 1px solid var(--line); }
 .card > div { container-type: inline-size; padding: 28px 30px 32px; }
@@ -196,7 +196,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .install .sigil { color: var(--quiet); user-select: none; }
 .install .btn { flex: none; min-width: 196px; }
 .close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: var(--quiet); text-wrap: balance; transition: opacity .18s; }
-.foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
+.foot, .foot nav { display: flex; align-items: center; gap: 6px 26px; }
+.foot { min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }
@@ -427,7 +428,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 }
 @media (max-width: 999px) { .from-blog ul:has(li:nth-child(3)) { grid-auto-flow: row; } .from-blog ul:has(li:nth-child(3)) li + li { margin-top: -1px; } }
 /* Up to the largest iPhone on its side, where the notch takes some of the width. */
-@media (max-width: 960px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } }
+@media (max-width: 960px) { .foot, .foot nav { flex-wrap: wrap; } .foot { padding-block: 16px; } .foot span { flex: 0 0 100%; } }
 @media (min-width: 761px) { .install wbr { display: none; } } @media (min-width: 761px) and (max-width: 999px) { .demo { --rows: 1; } }
 @media (max-width: 760px) {
   body { font-size: 16.5px; }
@@ -447,7 +448,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (max-width: 640px) { .card { display: block; } .card .pic { height: auto; border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card p { margin-top: 8px; font-size: clamp(16px, 6cqi, 17px); } }
 @media (max-width: 600px) {
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
-  .foot { padding-inline: 20px; gap: 0 14px; }
+  .foot { padding-inline: 20px; } .foot, .foot nav { gap: 0 14px; }
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .row .said { left: 20px; right: 20px; width: auto; }
 }
 @media (max-width: 480px) { .sec-head br { display: none; } h2, .beside h2 { font-size: min(29px, 7.2vw); } .lead h2 { font-size: min(34px, 8.2vw); }   /* small enough for each sentence on a line of its own */ }

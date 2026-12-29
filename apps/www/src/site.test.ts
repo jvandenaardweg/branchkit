@@ -79,6 +79,14 @@ describe("a page", () => {
     }
   });
 
+  it("has the steps to start in an ordered list, and the links of the footer in a menu of their own", async () => {
+    const html = await render("/");
+    const [, steps] = html.match(/<section id="start".*?<ol class="cards" role="list">(.*?)<\/ol>/s) ?? [];
+
+    expect([...steps.matchAll(/<code>branchkit (\w+)/g)].map(([, command]) => command)).toEqual(["init", "new", "run"]);
+    expect(html).toMatch(/<footer class="cell foot"><span>Branchkit<\/span><nav aria-label="Footer">(?:<a .*?<\/a>)+<\/nav><\/footer>/);
+  });
+
   it("has links in the top bar that work without a script", async () => {
     for (const path of ["/", "/blog"]) {
       const [, links] = (await render(path)).match(/<noscript>(.*?)<\/noscript>/) ?? [];
@@ -152,6 +160,11 @@ describe("a page", () => {
     for (const { name, button } of Object.values(INSTALLS)) {
       expect(text).toContain(`</svg>${name}</p>`);
       expect(text).toContain(`>${button}</button>`);
+    }
+
+    // A caption says what the table is for, and doesn't repeat the name of a column.
+    for (const [table, caption] of text.matchAll(/<table><caption>(.*?)<\/caption>.*?<\/table>/gs)) {
+      expect(table).not.toContain(`<th scope="col">${caption}</th>`);
     }
 
     // Only another site opens in a new tab.
