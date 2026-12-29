@@ -61,10 +61,8 @@ test:
   url: postgresql:///shop_test
 ```
 
-The host, the user and the password still come from `default`. **Without that line, your tests can erase the data of your branch, or
-of your dev database.** `branchkit new` reminds you of it. For a command that only runs tests, such as `bin/rails test` or `rspec`,
-`branchkit run` leaves your database out, and it refuses when they would find the address in `.env`. But it can't tell when a script
-such as `bin/ci` starts your tests.
+The host, the user and the password still come from `default`. **Without that line, tests that you start with `branchkit run` erase
+the data of your branch, or of your dev database.** When it's missing, `branchkit new` shows you what to add.
 
 A new Rails project has no `DATABASE_URL`, so give Branchkit the address of your dev database once:
 
@@ -163,7 +161,8 @@ In a worktree, `run` always sets the variables, also for your dev database.
 
 Real variables win over `.env.test`. So on a branch with its own database, and in every worktree, tests that you start with
 `branchkit run` don't use the database in that file. `run` warns you when `.env.test` names another database. To have your
-tests use the database in `.env.test`, start them without `run`. In Rails, [the tests keep their own database](#with-rails).
+tests use the database in `.env.test`, start them without `run`. Rails needs [a line in its
+own config](#with-rails).
 
 ### Packages with a database of their own
 

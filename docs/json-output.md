@@ -386,7 +386,6 @@ The text of an error can change, but its `code` keeps the same name and meaning.
 | `USAGE` | The command line lacks something, or has what doesn't go together. |
 | `NEEDS_YES` | It asks first, and nobody can answer. Pass `--yes` once the user has agreed. |
 | `UNDECIDED` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
-| `TESTS_REPLACE_ROWS` | Tests in Rails would run on the database of the branch and replace its rows. [Give them a `url`](env-files.md#with-rails). |
 | `NOT_FOUND` | There is no such branch, folder, table, column, row or conflict. |
 | `NOT_CHECKED_OUT` | No folder has that branch checked out, and this needs one. |
 | `WRONG_CHECKOUT` | It has to run in another folder, which the error names. |

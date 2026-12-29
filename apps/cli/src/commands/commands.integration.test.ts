@@ -621,6 +621,18 @@ suite("the commands when something is off", () => {
   }, 60_000);
 
   it.each(["new", "use-base"])(
+    "%s: says how to keep the tests of a Rails project off the database",
+    async (verb) => {
+      const { hotfix } = project;
+
+      mkdirSync(join(hotfix, "config"));
+      writeFileSync(join(hotfix, "config", "database.yml"), "test:\n  database: shop_test\n");
+      expect((await ok(verb, "--worktree", hotfix)).err).toContain("note: Rails uses DATABASE_URL for your tests too");
+    },
+    60_000
+  );
+
+  it.each(["new", "use-base"])(
     "%s: keeps a --url that nothing else here says",
     async (verb) => {
       const { hotfix, repo } = project;
