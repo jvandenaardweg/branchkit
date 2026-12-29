@@ -89,7 +89,7 @@ marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`
 ## Docs, website and research
 
 - **Read `MARKETING.md` before you promote Branchkit somewhere else**, such as in a news post, a mail or an entry in a list. It
-  has a description in every length, a full post, answers to the first questions, and what we can claim.
+  has descriptions in every length, a full post, pictures, answers to the first questions, and the facts we can use.
 - **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`,
   the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write. For a page in
   `docs/`, read `.claude/rules/docs-pages.md` too.
