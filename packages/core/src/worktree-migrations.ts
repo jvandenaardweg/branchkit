@@ -192,12 +192,13 @@ export async function readMigrationStatus(
   worktreePath: string,
   { mainBranch, mainOnDisk, mainWorktreePath, originMigrations }: MigrationReference
 ): Promise<MigrationAssessment> {
-  const journalDirs = mainWorktreePath === null ? [worktreePath] : [worktreePath, mainWorktreePath];
+  // The primary checkout first: what `mainOnDisk` and the others have is named as it is there.
+  const journalDirs = mainWorktreePath === null ? [worktreePath] : [mainWorktreePath, worktreePath];
 
   const [applied, main, worktreeOnDisk] = await Promise.all([
     database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs),
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
-    migrations.listOnDiskMigrations(worktreePath),
+    migrations.listOnDiskMigrations(worktreePath, journalDirs[0]),
   ]);
 
   return assessMigrationStatus({

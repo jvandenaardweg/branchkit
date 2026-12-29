@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
@@ -1042,6 +1043,49 @@ suite("the start of a branch, and migrations", () => {
       await bringAlong(db);
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [] });
     });
+  });
+
+  it("does not run a migration again that has another name since Drizzle Kit was upgraded", async () => {
+    const db = await create("CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial, hash text, created_at bigint);");
+    const drizzle = join(dir, "drizzle");
+    const raise = "UPDATE orders SET total = total * 10";
+    const when = Date.UTC(2026, 1, 1, 12, 0, 0, 345);
+    const both = async (sql: string): Promise<unknown> => Promise.all([db.run("base", sql), db.run("branch", sql)]);
+    const totals = (): Promise<unknown> => db.run("start", "SELECT sum(total)::int AS sum FROM orders");
+
+    try {
+      await mkdir(join(drizzle, "meta"), { recursive: true });
+      await writeFile(join(drizzle, "meta/_journal.json"), JSON.stringify({ entries: [{ idx: 0, tag: "0000_raise", when }] }));
+      await writeFile(join(drizzle, "0000_raise.sql"), raise);
+      await both(`${raise}; INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('one', ${when})`);
+      await bringAlong(db, new DrizzleMigrationAdapter());
+      expect(await totals()).toEqual([{ sum: 82_000 }]);
+
+      // `drizzle-kit up`, and then a migration with the same words in its name.
+      await rm(drizzle, { recursive: true });
+
+      for (const name of ["20260201120000_raise", "20260202120000_raise"]) {
+        await mkdir(join(drizzle, name), { recursive: true });
+        await writeFile(join(drizzle, name, "migration.sql"), raise);
+      }
+
+      await both(
+        `ALTER TABLE drizzle.__drizzle_migrations ADD COLUMN name text; UPDATE drizzle.__drizzle_migrations SET name = '20260201120000_raise'`
+      );
+
+      await bringAlong(db, new DrizzleMigrationAdapter());
+      expect(await totals()).toEqual([{ sum: 82_000 }]);
+
+      await both(
+        `${raise}; INSERT INTO drizzle.__drizzle_migrations (hash, created_at, name) VALUES ('two', 1770033600000, '20260202120000_raise')`
+      );
+
+      await bringAlong(db, new DrizzleMigrationAdapter());
+      await bringAlong(db, new DrizzleMigrationAdapter());
+      expect(await totals()).toEqual([{ sum: 820_000 }]);
+    } finally {
+      await rm(drizzle, { force: true, recursive: true });
+    }
   });
 
   it("says so when a migration can't be found, or fails", async () => {

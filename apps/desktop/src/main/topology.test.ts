@@ -254,10 +254,10 @@ describe("buildTopology", () => {
     expect(node.migrations.guarded).toBe(true);
     expect(node.ahead).toBe(1);
     expect(node.dirtyCount).toBe(2);
-    // journalDirs propagation: base/snapshot get [main.path], the worktree gets [wt.path, main.path].
+    // journalDirs propagation: base/snapshot get [main.path], the worktree gets [main.path, wt.path].
     expect(adapter.journalDirsByDb.app_dev).toEqual(["/repo"]);
     expect(adapter.journalDirsByDb.app_snap).toEqual(["/repo"]);
-    expect(adapter.journalDirsByDb.app_dev_wt_feature).toEqual(["/repo/wt-feature", "/repo"]);
+    expect(adapter.journalDirsByDb.app_dev_wt_feature).toEqual(["/repo", "/repo/wt-feature"]);
   });
 
   it("reports a worktree ahead of main as not promotable", async () => {

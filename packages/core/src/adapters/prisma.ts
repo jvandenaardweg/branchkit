@@ -9,10 +9,12 @@ import {
   findRepoDir,
   isMissingRelationError,
   type ListDirEntries,
+  type MaybePromise,
   type MigrationAdapter,
   readDirEntries,
   type RefTreeReader,
 } from "./adapter";
+import { hasDrizzleFolders } from "./drizzle";
 
 /** Prisma's migration bookkeeping table. */
 export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
@@ -34,14 +36,23 @@ export const PRISMA_MIGRATION_DIR_PATTERN = /^(\d{14}|0\d*)(_|$)/;
 /**
  * A Prisma migrations dir carries a committed `migration_lock.toml`; a dir named
  * `migrations` holding timestamped entries counts too (lock file gitignored). Not one
- * with only `0_init` or `0001_init`: other tools number theirs like that.
+ * with only `0_init` or `0001_init`: other tools number theirs like that. Nor one of
+ * Drizzle Kit 1.0, which dates its folders too.
  */
-function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
+async function isPrismaMigrationsDir(
+  name: string,
+  entries: DirEntry[],
+  listChild: (rel: string) => MaybePromise<DirEntry[]>
+): Promise<boolean> {
   if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
     return true;
   }
 
-  return name === "migrations" && entries.some((entry) => entry.isDirectory && DATED_MIGRATION_DIR_PATTERN.test(entry.name));
+  return (
+    name === "migrations" &&
+    entries.some((entry) => entry.isDirectory && DATED_MIGRATION_DIR_PATTERN.test(entry.name)) &&
+    !(await hasDrizzleFolders(entries, listChild))
+  );
 }
 
 /**
@@ -61,11 +72,11 @@ export async function findPrismaMigrationsPath(
   // The probe applies the exact matcher the walk would.
   const conventional = await list(join(repoDir, DEFAULT_PRISMA_MIGRATIONS_PATH));
 
-  if (isPrismaMigrationsDir("migrations", conventional)) {
+  if (await isPrismaMigrationsDir("migrations", conventional, (rel) => list(join(repoDir, DEFAULT_PRISMA_MIGRATIONS_PATH, rel)))) {
     return DEFAULT_PRISMA_MIGRATIONS_PATH;
   }
 
-  return findRepoDir(repoDir, list, (name, entries) => isPrismaMigrationsDir(name, entries), isListed);
+  return findRepoDir(repoDir, list, isPrismaMigrationsDir, isListed);
 }
 
 /**

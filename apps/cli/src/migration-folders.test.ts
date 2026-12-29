@@ -70,6 +70,36 @@ describe("migrationFolders", () => {
     expect(await folders()).toEqual({ checked: "shop/prisma/db/migrations", unchecked: ["b/drizzle"] });
   });
 
+  describe("with Drizzle Kit 1.0", () => {
+    const drizzle1 = (folder: string, dialect = "postgres"): void => {
+      add(`${folder}/20260102000000_init/migration.sql`, `${folder}/20260102000000_init/snapshot.json`);
+      writeFileSync(join(repo, folder, "20260102000000_init/snapshot.json"), JSON.stringify({ dialect }));
+    };
+
+    it.each(["drizzle", "migrations", "changes"])(
+      "names the folder %s beside every other tool, and beside another one of it",
+      async (name) => {
+        drizzle1(`packages/b/${name}`);
+        drizzle1("packages/log/cache", "sqlite");
+        expect(await folders()).toEqual({ checked: `packages/b/${name}`, unchecked: [] });
+        drizzle1("packages/c/db");
+        expect(await folders(repo, `packages/b/${name}`)).toEqual({ checked: `packages/b/${name}`, unchecked: ["packages/c/db"] });
+        expect(await folders(repo, "packages/c/db")).toEqual({ checked: "packages/c/db", unchecked: [`packages/b/${name}`] });
+        rmSync(join(repo, "packages/c"), { recursive: true });
+
+        for (const [file, checked] of [
+          ["packages/a/drizzle/meta/_journal.json", "packages/a/drizzle"],
+          [`packages/a/prisma/${PRISMA}`, "packages/a/prisma/migrations"],
+          ["packages/a/migrations/app/20260102T0900_init/migration.json", "packages/a/migrations/app"],
+        ]) {
+          add(file);
+          expect(await folders(repo, checked), checked).toEqual({ checked, unchecked: [`packages/b/${name}`] });
+          rmSync(join(repo, "packages/a"), { recursive: true });
+        }
+      }
+    );
+  });
+
   it("leaves out installed packages, what git ignores, what was deleted, and other worktrees", async () => {
     add(`prisma/${PRISMA}`, `old/prisma/${PRISMA}`, `node_modules/tool/prisma/${PRISMA}`);
     writeFileSync(join(repo, ".gitignore"), "dist\nexamples/\n");

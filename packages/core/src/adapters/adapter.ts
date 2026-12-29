@@ -41,7 +41,7 @@ export interface MigrationAdapter {
    * {@link listOnDiskMigrations} and {@link readMigrationSql}, because
    * {@link ./worktree-migrations.assessMigrationStatus} correlates them by exact string.
    * Prisma stores migration *names*, so this is a direct query; a hash-based tracker
-   * (e.g. Drizzle's `__drizzle_migrations`, which records content hashes) instead needs
+   * (e.g. Drizzle's `__drizzle_migrations`, which records only content hashes before 1.0) instead needs
    * `journalDirs` — worktree roots whose on-disk migration journals may be needed to map
    * hash-tracked applied rows back to migration names (earlier dirs win; rows no journal
    * can name come back as raw hashes). Name-tracked adapters (Prisma) ignore it.
@@ -56,10 +56,16 @@ export interface MigrationAdapter {
    * `[]` when the ref/path is unreadable or the adapter tracks nothing.
    */
   listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]>;
-  /** Migration folder names committed on disk in a worktree (sorted). */
-  listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
   /**
-   * Whether the worktree's migrations source (Prisma's directory, Drizzle's journal)
+   * Migration folder names committed on disk in a worktree (sorted). `nameDir`: the worktree root whose names count, for a
+   * tool that gave its migrations other names in an upgrade that is not on every branch yet. The names of
+   * {@link listMigrationsOnRef} are those of its `repoDir` for the same reason.
+   */
+  listOnDiskMigrations(worktreeDir: string, nameDir?: string): Promise<string[]>;
+  /** Whether an upgrade of the tool gave the migration `before` the name `name`. Not there for a tool that never does that. */
+  isRenamed?(before: string, name: string): boolean;
+  /**
+   * Whether the worktree's migrations source (Prisma's directory, Drizzle's journal or folders)
    * exists and is readable. {@link listOnDiskMigrations} returns `[]` both for "no
    * migrations yet" and for a missing/misconfigured path; the promote guard uses this
    * to refuse the latter instead of failing open.
@@ -70,6 +76,11 @@ export interface MigrationAdapter {
    * that runs whatever a database lacks. `journalDirs`: as in {@link listAppliedMigrations}.
    */
   listPassedOver?(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]>;
+  /**
+   * Whether a newer version of the tool, with another way to note what it ran, was used on `dbName` than the checkout at `dir` is
+   * for. Not there for a tool that never changed that.
+   */
+  isLogTooNew?(connector: PgConnector, dbName: string, dir: string): Promise<boolean>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

@@ -13,8 +13,8 @@ import { askGit } from "@branchkit/node/git";
 
 import { type CliContext, listForPostgres } from "./context";
 
-/** What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, and Drizzle's journal. */
-const TELLTALES = ["migration_lock.toml", "migration.sql", "migration.json", "_journal.json"];
+/** What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, and Drizzle's journal, or its snapshots since 1.0. */
+const TELLTALES = ["migration_lock.toml", "migration.sql", "migration.json", "_journal.json", "snapshot.json"];
 
 /** The directories that `files` are in, listed as from disk. */
 const listing =

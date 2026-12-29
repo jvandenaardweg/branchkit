@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
+import { compareDrizzleLogs, DrizzleMigrationAdapter } from "./adapters/drizzle";
 import { isStartInUse, listCheckpoints, listManagedDbs, listStartCopies, type StartCopy, startUse } from "./db-catalog";
 import { keepDatabaseGrants, keepGrants } from "./db-grants";
 import {
@@ -1464,14 +1465,48 @@ export interface PromoteRequest extends Omit<MigrationReference, "mainOnDisk"> {
 }
 
 /**
+ * Refuse when Drizzle ran something on only one of the base and `database`, in a project whose folder of it was not found. Without
+ * that folder nothing else notices, and a migration that was run on one of the two then gets lost or runs twice.
+ */
+export async function assertSameDrizzleLog(
+  { connector, migrations, naming: { baseDbName } }: WorktreeOpsContext,
+  database: string,
+  what: "merge" | "promote"
+): Promise<void> {
+  if (migrations instanceof DrizzleMigrationAdapter || !(await databaseExists(connector, baseDbName))) {
+    return;
+  }
+
+  const { onlyInBase, onlyInBranch } = await compareDrizzleLogs(connector, baseDbName, database);
+
+  const lines = [
+    ...(onlyInBase.length > 0 ? [`only on ${baseDbName}: ${onlyInBase.join(", ")}`] : []),
+    ...(onlyInBranch.length > 0 ? [`only on ${database}: ${onlyInBranch.join(", ")}`] : []),
+  ];
+
+  if (lines.length > 0) {
+    throw new RefusalError(
+      [
+        `refusing to ${what}: Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder`,
+        ...lines,
+        "Run them on the other database too. If the main checkout has their folder, set it as the project's migrations path",
+      ].join("\n"),
+      { code: "MIGRATIONS_DIFFER" }
+    );
+  }
+}
+
+/**
  * Refuse promote unless the source DB's applied migrations are consistent with the
  * main checkout, or with `mainBranch` in its place (no ahead/behind/pending) and, when origin state is known, with
- * origin's default branch (no behind-origin). Skipped entirely for adapters that do
- * not guard promote (the "none" adapter): {@link promoteWorktreeDb} warns about those.
+ * origin's default branch (no behind-origin). For adapters that do not guard promote
+ * (the "none" adapter) only {@link assertSameDrizzleLog} holds: {@link promoteWorktreeDb} warns about those.
  * Exported for callers that want the refusal before they ask for a confirmation.
  * `copy` is the copy of the source to judge in its place, once there is one.
  */
 export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: PromoteRequest, copy: string = request.source): Promise<void> {
+  await assertSameDrizzleLog(ctx, copy, "promote");
+
   if (!ctx.migrations.guardsPromote) {
     return;
   }
@@ -1484,6 +1519,14 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
     throw new RefusalError(
       `refusing to promote: no readable migrations at "${ctx.migrations.migrationsRelativePath ?? "?"}" in the main checkout (${mainWorktreePath}) — check the project's migrations path`,
       { code: "MIGRATIONS_UNREADABLE" }
+    );
+  }
+
+  // Without a main branch in its place: which version that is on can't be told from the names.
+  if (!mainBranch && (await ctx.migrations.isLogTooNew?.(ctx.connector, copy, mainWorktreePath))) {
+    throw new RefusalError(
+      `refusing to promote: Drizzle Kit 1.0 ran on "${source}", and the main checkout (${mainWorktreePath}) is on an older version. What that runs on the new base, 1.0 would run a second time later. Merge the upgrade first`,
+      { code: "MIGRATIONS_AHEAD" }
     );
   }
 

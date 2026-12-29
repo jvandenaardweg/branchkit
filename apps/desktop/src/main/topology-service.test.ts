@@ -524,7 +524,7 @@ describe("withCachedApplied", () => {
         return Promise.resolve(applied);
       },
       listMigrationsOnRef: () => Promise.resolve(["on-ref"]),
-      listOnDiskMigrations: () => Promise.resolve(["on-disk"]),
+      listOnDiskMigrations: (dir, nameDir) => Promise.resolve(["on-disk", dir, String(nameDir)]),
       hasMigrationsSource: () => Promise.resolve(true),
       migrationsDir: (dir) => `${dir}/prisma/migrations`,
       readMigrationSql: () => Promise.resolve("SELECT 1;"),
@@ -573,7 +573,7 @@ describe("withCachedApplied", () => {
     expect(cached.migrateCommand).toBe("npx prisma migrate deploy");
     expect(cached.migrationsRelativePath).toBe("prisma/migrations");
     expect(cached.migrationsDir("/wt")).toBe("/wt/prisma/migrations");
-    expect(await cached.listOnDiskMigrations("/wt")).toEqual(["on-disk"]);
+    expect(await cached.listOnDiskMigrations("/wt", "/main")).toEqual(["on-disk", "/wt", "/main"]);
     expect(await cached.listMigrationsOnRef({} as never, "/repo", "origin/HEAD")).toEqual(["on-ref"]);
     expect(await cached.readMigrationSql("/wt", "m1")).toBe("SELECT 1;");
   });

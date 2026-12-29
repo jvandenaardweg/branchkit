@@ -173,9 +173,10 @@ export const LEDGERS_SQL = `SELECT coalesce(array_agg(oid::text) FILTER (WHERE r
 
 /**
  * Whether the statement is one of a migration. Prisma 7 and older note that they start one, and Prisma 8 holds a lock. Drizzle runs them
- * in the transaction that follows at once on `CREATE TABLE IF NOT EXISTS` for its own table. When it finds none to run, an app can go on with
- * that connection, but a migration has no parameters: at most its text and comments look like one. Of any other tool it is one when the
- * transaction changed the schema.
+ * in the transaction that follows at once on `CREATE TABLE IF NOT EXISTS` for its own table. Since 1.0 that is only there when there is no such
+ * table, but it always begins with `CREATE SCHEMA IF NOT EXISTS`, and adds columns to the table of an older version first. When it finds none to
+ * run, an app can go on with that connection, but a migration has no parameters: at most its text and comments look like one. Of any other tool
+ * it is one when the transaction changed the schema.
  */
 const migratingSql = ({ ids, isPrisma8 }: Ledgers): string[] => [
   ours(
@@ -215,7 +216,7 @@ END`,
     "ddl()",
     "event_trigger",
     `BEGIN
-  IF current_query() ~* 'if not exists[^(]*migrations' THEN
+  IF current_query() ~* 'if not exists[^(]*migrations|schema if not exists "drizzle"|__drizzle_migrations" add column if not exists' THEN
     PERFORM set_config('branchkit.migrating', 'next ' || extract(epoch FROM clock_timestamp()), false);
   ELSIF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE schema_name <> 'pg_temp' AND command_tag <> 'REFRESH MATERIALIZED VIEW') THEN
     PERFORM set_config('branchkit.migrating', pg_current_xact_id()::text, false);

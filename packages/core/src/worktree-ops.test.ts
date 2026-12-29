@@ -1924,8 +1924,8 @@ describe("promoteWorktreeDb — success", () => {
     // A slot follows its database, so base's would keep the server's WAL on behalf of the backup.
     expect(pg.sqlLog.some((sql) => sql.includes("pg_drop_replication_slot"))).toBe(true);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
-    // assertPromoteSafe passes [worktreePath, mainWorktreePath] as journalDirs for the source.
-    expect(adapter.journalDirsByDb.app_dev_wt_x).toEqual(["/wt", "/main"]);
+    // assertPromoteSafe passes [mainWorktreePath, worktreePath] as journalDirs for the source.
+    expect(adapter.journalDirsByDb.app_dev_wt_x).toEqual(["/main", "/wt"]);
   });
 
   it("gives the new snapshot the sync point of the copy that becomes base", async () => {
@@ -2019,6 +2019,59 @@ describe("promoteWorktreeDb — success", () => {
 
     expect(logText(events).match(/no migration adapter — cannot verify schema safety/g)).toHaveLength(1);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
+  });
+
+  it("does not promote a log that is too new for the main checkout, and can't tell for a main branch elsewhere", async () => {
+    const pg = new FakePg();
+
+    pg.dbs.add("app_dev").add("app_dev_wt_x");
+    const asked: string[] = [];
+
+    const adapter = Object.assign(new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] }), {
+      isLogTooNew: (_: unknown, database: string, dir: string) => Promise.resolve(asked.push(`${database} ${dir}`) > 0),
+    });
+
+    await expect(promoteWorktreeDb(makeCtx(pg, adapter).ctx, paths)).rejects.toMatchObject({
+      code: "MIGRATIONS_AHEAD",
+      message: expect.stringContaining('Drizzle Kit 1.0 ran on "app_dev_wt_x", and the main checkout (/main) is on an older version'),
+    });
+
+    expect(asked).toEqual(["app_dev_wt_x /main"]);
+    expect(pg.dumps).toEqual([]);
+    const mainBranch = { migrations: ["m1"], name: "main" };
+
+    expect(await promoteWorktreeDb(makeCtx(pg, adapter).ctx, { ...paths, mainBranch })).toMatch(/_bak_/);
+  });
+
+  it("does not promote what Drizzle ran on only one of the two databases when it does not know the folder", async () => {
+    const [init, sale, tax] = ["a", "b", "c"].map((letter) => ({ created_at: "1", hash: letter.repeat(64) }));
+
+    const promote = async (base: object[], branch: object[] | null, hasBase = true): Promise<string | null> => {
+      const pg = new FakePg();
+
+      pg.dbs.add("app_dev_wt_x");
+
+      if (hasBase) {
+        pg.dbs.add("app_dev");
+      }
+
+      pg.drizzleApplied.set("app_dev", base as never).set("app_dev_wt_x", (branch ?? "missing") as never);
+
+      return promoteWorktreeDb(makeCtx(pg, new NoneAdapter()).ctx, paths);
+    };
+
+    await expect(promote([init, sale], [init, { ...tax, name: "20260103120000_fix_tax" }])).rejects.toMatchObject({
+      code: "MIGRATIONS_DIFFER",
+      message:
+        "refusing to promote: Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder\nonly on app_dev: bbbbbbbbbbbb\nonly on app_dev_wt_x: 20260103120000_fix_tax\nRun them on the other database too. If the main checkout has their folder, set it as the project's migrations path",
+    });
+
+    await expect(promote([init], null)).rejects.toThrow(/folder\nonly on app_dev: a{12}\nRun/);
+    // Two migrations can have the same SQL.
+    await expect(promote([init], [init, init])).rejects.toThrow(/folder\nonly on app_dev_wt_x: a{12}\nRun/);
+    // The same ones, of which only one of the two databases has the names.
+    expect(await promote([init, sale], [sale, { ...init, name: "20260101120000_init" }])).toMatch(/_bak_/);
+    expect(await promote([], [init], false)).toBeNull();
   });
 });
 

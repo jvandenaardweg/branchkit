@@ -101,8 +101,8 @@ describe("worktreeMigrationDiff", () => {
     ]);
 
     expect(diff.counts).toEqual({ destructive: 1, total: 2, warn: 0 });
-    // journalDirs propagation: [target.path, ...(mainDir ? [mainDir] : [])].
-    expect(adapter.journalDirsByDb.app_dev_wt_feature).toEqual(["/repo/wt-feature", "/repo"]);
+    // journalDirs propagation: [...(mainDir ? [mainDir] : []), target.path].
+    expect(adapter.journalDirsByDb.app_dev_wt_feature).toEqual(["/repo", "/repo/wt-feature"]);
   });
 
   it("goes by the main branch while the primary checkout's files are another branch's", async () => {

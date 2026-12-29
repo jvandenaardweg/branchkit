@@ -290,6 +290,34 @@ describe("PrismaMigrationAdapter migrate command + paths", () => {
   });
 });
 
+describe("findPrismaMigrationsPath beside Drizzle Kit 1.0, which has dated folders too", () => {
+  const INIT = "migrations/20260101000000_init";
+
+  const repoWith = async (...files: string[]): Promise<string> => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
+    for (const file of files) {
+      await mkdir(join(root, file, ".."), { recursive: true });
+      await writeFile(join(root, file), "");
+    }
+
+    return root;
+  };
+
+  it("does not take those for Prisma's, and goes on to the real ones", async () => {
+    const drizzle = [`${INIT}/migration.sql`, `${INIT}/snapshot.json`];
+
+    expect(await findPrismaMigrationsPath(await repoWith(...drizzle))).toBeNull();
+    expect(await findPrismaMigrationsPath(await repoWith(...drizzle, `packages/db/${INIT}/migration.sql`))).toBe("packages/db/migrations");
+  });
+
+  it("still goes by the lock file", async () => {
+    expect(
+      await findPrismaMigrationsPath(await repoWith(`${INIT}/snapshot.json`, `${INIT}/migration.sql`, "migrations/migration_lock.toml"))
+    ).toBe("migrations");
+  });
+});
+
 describe("findPrismaMigrationsPath traversal limits", () => {
   it("returns null (never throws) when the repo directory cannot be read", async () => {
     expect(await findPrismaMigrationsPath("/nonexistent/branchkit/xyz-does-not-exist-42")).toBeNull();

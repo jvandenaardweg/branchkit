@@ -423,11 +423,11 @@ The text of an error can change, but its `code` keeps the same name and meaning.
 | `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |
 | `SNAPSHOT_FAILED`, `COPY_FAILED` | The snapshot or the copy could not be made. |
 | **Migrations** | |
-| `MIGRATIONS_AHEAD` | The branch's database has migrations that your main branch lacks. |
+| `MIGRATIONS_AHEAD` | The branch's database has migrations that your main branch lacks, or your main branch lacks the upgrade to Drizzle Kit 1.0. |
 | `MIGRATIONS_BEHIND` | Your main branch has migrations that the branch's database lacks. |
 | `MIGRATIONS_PENDING` | The code has migrations that were not run on its database yet. |
 | `MAIN_BEHIND_ORIGIN` | Your main branch has to be pulled first. |
-| `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. |
+| `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. Or those of a promote, in a project where Branchkit didn't find the folder of your Drizzle migrations. |
 | `MIGRATIONS_UNCHECKED` | The repo has migration folders that Branchkit doesn't check. |
 | `MIGRATIONS_UNREADABLE`, `MIGRATIONS_FAILED` | They can't be read, or can't be run on the data that the branch began with. |
 | **Merge and diff** | |

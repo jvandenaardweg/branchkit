@@ -816,6 +816,26 @@ suite("merge when something is off", () => {
       expect(await merge(project.repo, ["feature"])).toMatchObject({ code: 2, err: expect.stringContaining(`${lacks} its worktree and`) });
     }, 60_000);
 
+    it("compares what Drizzle ran when it does not know the folder", async () => {
+      const log = "drizzle.__drizzle_migrations";
+      const note = (name: string): string => `INSERT INTO ${log} (hash, name) VALUES ('${name}', '${name}')`;
+
+      await sql("shop", `CREATE SCHEMA drizzle; CREATE TABLE ${log} (id serial, hash text, created_at bigint, name text); ${note("init")}`);
+      await ok("reset", "--yes", "--worktree", project.feature);
+      await sql(own, "INSERT INTO item VALUES (3)");
+      await sql(own, note("add_sale"));
+
+      for (const at of [project.repo, project.feature]) {
+        expect(await merge(at, at === project.repo ? ["feature"] : ["main"])).toMatchObject({
+          code: 2,
+          err: expect.stringContaining(`as it doesn't know their folder\nonly on ${own}: add_sale\nRun them on the other database too`),
+        });
+      }
+
+      await sql("shop", note("add_sale"));
+      expect((await merge(project.repo, ["feature"], true)).out).toContain(`merged ${own} into shop`);
+    }, 60_000);
+
     it.each([
       ["reset", [["reset", "--yes"]]],
       ["rm", [["rm", "--yes"], ["new"]]],

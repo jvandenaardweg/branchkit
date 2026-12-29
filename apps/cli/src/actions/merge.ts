@@ -3,7 +3,14 @@
  * the interactive view, which show the plan in their own way and ask.
  */
 import { RefusalError } from "@branchkit/core/errors";
-import { assertNotProtectedDb, noteLeftBehind, privateStart, step, withBranchLock } from "@branchkit/core/worktree-ops";
+import {
+  assertNotProtectedDb,
+  assertSameDrizzleLog,
+  noteLeftBehind,
+  privateStart,
+  step,
+  withBranchLock,
+} from "@branchkit/core/worktree-ops";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
 import { type Merge, type MergePlan, withMerge } from "@branchkit/node/merge/merge";
@@ -43,6 +50,7 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
     throw new RefusalError(`refusing to merge: ${problem}`, { code: "BAD_PROJECT_FILE" });
   }
 
+  await assertSameDrizzleLog(ctx, branchDb, "merge");
   const migrations = await compareMigrations(context, branchDb, journals);
 
   if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
