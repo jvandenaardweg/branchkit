@@ -137,7 +137,7 @@
 .text :is(p, li) { text-wrap: pretty; }
 .text a:where(:not(.not-prose, .not-prose *)) { font-weight: 400; text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 @media (hover: hover) { .text a:where(:not(.not-prose, .not-prose *)):hover { text-decoration-color: currentColor; } }
-.text :not(pre) > code:where(:not(.not-prose, .not-prose *)) { padding: 2px 5px; border-radius: 3px; background: #20201e; font-weight: 400; letter-spacing: -.02em; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.text :not(pre) > code:where(:not(.not-prose, .not-prose *), .fig *) { padding: 2px 5px; border-radius: 3px; background: #20201e; font-weight: 400; letter-spacing: -.02em; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .text :not(pre) > code:where(:not(.not-prose, .not-prose *))::before, .text :not(pre) > code:where(:not(.not-prose, .not-prose *))::after { content: none; }
 /* A block of code belongs to the text above it, most of all in a step. */
 .text > p:has(+ .code) { margin-bottom: 22px; } .text > .code + p { margin-top: 22px; }
@@ -172,7 +172,7 @@
 .fig .pic { --text: 13px; max-width: 420px; margin: auto; } .fig .on-wide { --text: 14px; display: none; max-width: none; }
 @container (min-width: 640px) { .fig .on-narrow { display: none; } .fig .on-wide { display: block; } }
 .fig .tile { fill: var(--ground); } .fig text { stroke: none; }
-.fig figcaption { font-size: 16px; line-height: 1.5; color: var(--quiet); } .fig b { font-weight: 500; color: var(--ink); }
+.fig figcaption { font-size: 16px; line-height: 1.5; color: var(--quiet); } .fig b { font-weight: 500; color: var(--ink); } .fig code { font-size: .86em; color: var(--ink); }
 .fig figcaption > :first-child::before { content: "Fig. " counter(figure); margin-right: 10px; font: 15px var(--mono); } .fig figcaption > p + p { margin-top: 6px; max-width: 60ch; text-wrap: balance; }
 
 /* ---------- Branchkit as the solution: solid green, as on the homepage ---------- */
@@ -209,7 +209,7 @@
 .install-box > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; padding: 18px 20px 20px; } .install-box > div + div { border-top: 1px solid var(--edge); }
 .install-box p { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 500; color: var(--ink); }
 .install-box svg { flex: none; width: 21px; }
-.text .install-box code { display: block; padding: 0; background: none; font: 14px/1.65 var(--mono); letter-spacing: -.02em; text-wrap: pretty; } .install-box .stay { white-space: nowrap; } .install-box .program { color: var(--leaf); } .install-box .flag { color: var(--amber); } .install-box code:has(.program) { padding-left: 2ch; text-indent: -2ch; }
+.text .install-box code { display: block; padding: 0; background: none; color: var(--ink); font: 14px/1.65 var(--mono); letter-spacing: -.02em; text-wrap: pretty; } .install-box .stay { white-space: nowrap; } .install-box .program { color: var(--leaf); } .install-box .flag { color: var(--amber); } .install-box code:has(.program) { padding-left: 2ch; text-indent: -2ch; }
 .install-box .btn { grid-column: 2; grid-row: 1 / 3; min-width: 196px; min-height: 46px; padding: 0 14px; }
 /* What the terminal answers: no box to copy from. */
 .code.out { border-color: var(--line); background: none; } .code + .code.out { margin-top: -12px; }
