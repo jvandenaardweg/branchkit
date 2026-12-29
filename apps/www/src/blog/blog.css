@@ -322,7 +322,7 @@
 @media (forced-colors: active) { .filter [aria-pressed=true], .where [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
 
 /* Without JavaScript, these buttons do nothing. */
-@media (scripting: none) { .blog :is(.where, .copy-page) { display: none; } }
+@media (scripting: none) { .blog :is(.where, .copy-page, .copy) { display: none; } }
 
 /* ---------- On paper: dark text on white, and only the article itself ---------- */
 @media print {

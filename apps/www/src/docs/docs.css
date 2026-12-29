@@ -70,7 +70,8 @@
 /* Next to where you are, there is only room for the icon. */
 @media (max-width: 480px) { .docs .copy-page .btn:first-child { width: 44px; padding: 0; } .docs .copy-page .btn:first-child span { position: absolute; clip-path: inset(50%); } }
 
-/* Without JavaScript there is no bar, and the menu comes after the text. */
+/* Without JavaScript there is no bar, and the menu comes after the text. The rule for the bar in blog.css is not stronger than the one above that shows it. */
+@media (scripting: none) { .docs .where { display: none; } }
 @media (scripting: none) and (max-width: 1099px) { .doc-columns { display: flex; flex-direction: column-reverse; } .doc-side { display: block; } }
 @media (forced-colors: active) { .doc-menu [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
 @media print { .docs .out .columns { white-space: pre-wrap; } .docs .out::after { display: none; } }
