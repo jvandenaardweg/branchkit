@@ -27,7 +27,7 @@ are in that file: when a part of the homepage or of the docs gets another name, 
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
 The image in link previews, `public/og.png`, has the title and the first sentence of the page, which are `HERO` in
-`commands.ts`, next to a drawing from `scripts/drawings.mjs`. After changing those texts, run `pnpm article-images home`, look at the new
+`commands.ts`, above a drawing in `scripts/scenes`. After changing those texts, run `pnpm article-images home`, look at the new
 image and commit it. It is made in the same way as [the image of an article](#the-image-of-an-article), which a page of the docs
 has too. GitHub's social preview is the same image, and has to be uploaded by hand in the settings of the repository.
 
@@ -101,8 +101,7 @@ address and shows one with a new address again, so don't change a slug.
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
 The overview has `public/og/blog.png`, with its description and without the author. The author's page has
-`public/og/author.png`, and the page about Branchkit has `public/og/about.png`, each with a drawing. The drawings are in
-`scripts/drawings.mjs`, with the boxes, lines and icons of the pictures on the homepage.
+`public/og/author.png`, and the page about Branchkit has `public/og/about.png`, each with a drawing in `scripts/scenes`.
 `pnpm article-images` makes them all, and the one of the homepage (it needs Google Chrome). With the name of an image, such as
 `pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's
 description, look at the new image and commit it. The build fails when an image is missing or has another text. The design is in
