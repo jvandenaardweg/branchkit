@@ -1,4 +1,4 @@
-/** The squares of the share images (scripts/article-images.mjs), which pile up in a corner. */
+/** The squares that pile up in a corner, on the pages and on the share images (scripts/article-images.mjs). */
 export interface Square {
   x: number;
   y: number;
@@ -69,7 +69,7 @@ const opening = (high: number, wide: number, shape: Pick<Shape, "step" | "deep" 
 
 const cardRise = (x: number, width: number) => smooth((x / width - 0.08) / 0.92);
 
-/** The stylesheet picks one of these with `--pile`, because it depends on the place and the size of the screen. */
+/** The stylesheet picks one of these with `--pile`, because it depends on the place and the size of the screen. `image` is for the script. */
 const SHAPES = {
   card: {
     step: 12,
@@ -97,6 +97,8 @@ const SHAPES = {
   /** The top of an article. */
   opening: opening(0.62, 0.36, { step: 14, deep: 190, loose: 34 }),
   "opening-small": opening(0.26, 0.62, { step: 12, deep: 95, loose: 26 }),
+  /** The share images. They are higher than the top of an article, so the pile gets solid more slowly. */
+  image: opening(0.62, 0.4, { step: 14, deep: 320, loose: 50 }),
 } satisfies Record<string, Shape>;
 
 export type Pile = keyof typeof SHAPES;
