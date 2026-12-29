@@ -124,7 +124,13 @@ Each click on a copy button also asks for a small file at an address of its own.
 | `blog` | the end of the pages under `/blog` |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
-Free plan keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.
+
+## Counting visits
+
+Cloudflare's Web Analytics shows page views, which sites visitors come from and how fast the pages load for them. It is turned on
+in the Cloudflare dashboard, not in this repo: Cloudflare adds its script to every page on the way to the visitor, so it isn't
+in the build. It sets no cookies. Ad blockers stop it, so it misses some visitors.
 
 ## Keeping our own tests out of the numbers
 
@@ -140,6 +146,7 @@ In Playwright, add it to the end of the browser's normal user agent, with the `u
 
 To leave the tests out, query Cloudflare's GraphQL API for `httpRequestsAdaptiveGroups` with
 `userAgent_notlike: "%branchkit-test%"` in the filter. The Free plan allows one day per query.
+Web Analytics can't filter on the user agent, so a test in a real browser counts there as a visit.
 
 ## Develop
 
