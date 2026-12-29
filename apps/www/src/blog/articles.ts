@@ -52,7 +52,7 @@ export const BLOG = {
 export const ARTICLES = {
   setUpWorktree: {
     slug: "set-up-git-worktree",
-    title: "Set up a git worktree so your app runs right away",
+    title: "How to set up a git worktree: .env, ports and database",
     description:
       "A new git worktree has no .env and no packages, and it shares your port and database. Set it up by hand, with one script, or in Claude Code and Codex.",
     summary: "What a new worktree is missing, and how to set it up: by hand, with one script, or in Claude Code and Codex.",
