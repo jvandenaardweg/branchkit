@@ -292,7 +292,7 @@ jobs:
         run: |
           gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
           # What release-cli.yml adds about Branchkit is for GitHub, not for the terminal.
-          sed -i -E '/^(Branchkit lets you work on |\[Website\]\(https:\/\/branchkit\.dev\))/d' "$RUNNER_TEMP/notes.md"
+          sed -i -E '/^(Branchkit is a free, open source command-line tool |\[Website\]\(https:\/\/branchkit\.dev\))/d' "$RUNNER_TEMP/notes.md"
           echo "BRANCHKIT_NOTES_FILE=$RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v8
