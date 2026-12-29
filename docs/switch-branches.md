@@ -1,16 +1,18 @@
 # Switch databases when you switch branches
 
-A branch can have its own database, also when you use one folder and no git worktrees. Your env file then
-follows when you switch branches.
+A branch can have its own database, also when you use one folder and no git worktrees. Your env file then follows when you
+switch branches, so your app finds the right data after a restart.
 
 ## Give a branch its own database
+
+Make a branch, and then its database:
 
 ```bash
 git checkout -b add-sale
 branchkit new
 ```
 
-The first time, `new` asks whether to add a git hook:
+The first time, `new` also asks whether to add a git hook. That hook is what makes your env file follow:
 
 ```text
 created shop_dev_add_sale
@@ -21,13 +23,17 @@ When you switch branches, this folder keeps using shop_dev_add_sale, also on the
 Add a git hook that switches the database along? [Y/n]
 ```
 
-Say yes, or add the hook later. You need it once per clone:
+Say yes. You need the hook once per clone, and you can also add it later with `branchkit hook install`.
+
+Now start your app with `branchkit run`:
 
 ```bash
-branchkit hook install
+branchkit run -- npm run dev
 ```
 
 ## Switch to another branch
+
+Go to your main branch as you always do:
 
 ```bash
 git checkout main
@@ -39,14 +45,8 @@ Switched to branch 'main'
 branchkit: main uses shop_dev. Restart your app, unless you started it with `branchkit run`: that does it for you
 ```
 
-Your main branch always uses your dev database, so `new` and `reset` refuse there. Go back to `add-sale`, and your env file leads to `shop_dev_add_sale` again.
-
-**Your app has to start again after a switch.** Many apps read the env file again but keep their connections to the old database.
-`branchkit run` starts your app again for you:
-
-```bash
-branchkit run -- npm run dev
-```
+Your env file now leads to your dev database, the one your main branch always uses. The app has to start again, because many
+apps read the env file again but keep their connections to the old database. `branchkit run` does that for you:
 
 ```text
 npm runs on shop_dev_add_sale (DATABASE_URL, PGDATABASE)
@@ -55,16 +55,19 @@ branchkit: main uses another database, so npm is started again
 Shop is running
 ```
 
-## Branches that don't need one
+When you go back to `add-sale`, your env file leads to `shop_dev_add_sale` again, with everything you changed there.
 
-A switch never makes a database. You do that with `branchkit new`, for the branches where you want one. In the folder you cloned, all other branches
-use your dev database.
+## Branches that don't need a database
+
+A switch never makes a database. You do that yourself with `branchkit new`, for the branches where you want one. All other
+branches in this folder use your dev database.
 
 To put a branch back on your dev database, run `branchkit rm` on it. That drops the database of the branch.
 
 ## Work on two branches at once
 
-One folder uses one database at a time. To work on two branches at once, or to let an agent work beside you, use git worktrees:
+One folder uses one database at a time. To work on two branches at once, or to let an agent work beside you, use git
+worktrees:
 
 ```bash
 git worktree add -b fix-tax ../shop-fix-tax
@@ -72,13 +75,14 @@ cd ../shop-fix-tax
 branchkit new
 ```
 
-Every worktree has its own env file, so there is nothing to switch and no hook to install. How this works, and what to do without Branchkit, is
-in [a separate Postgres database for every git worktree](https://branchkit.dev/blog/postgres-database-per-git-worktree).
+Every worktree has its own env file, so there is nothing to switch and no hook to install. The article
+[a separate Postgres database for every git worktree](https://branchkit.dev/blog/postgres-database-per-git-worktree) explains
+this way of working, also without Branchkit.
 
 ### When a worktree has no database yet
 
-You decide whether a worktree gets its own database. Often you only find out halfway that a branch needs one, so `branchkit new` works at any
-moment, and nothing makes one in advance. Until you choose, `branchkit run` asks:
+You decide whether a worktree gets its own database. Often you only find out halfway that a branch needs one, so `branchkit new`
+works at any moment, and nothing makes one in advance. Until you choose, `branchkit run` asks:
 
 ```text
 Which database should this worktree use?
@@ -89,15 +93,22 @@ It has none of its own yet.
 ❯ Not now              shared this once, ask again next time
 ```
 
-You can also answer in advance, to stay on your dev database:
+If you already know that the worktree can stay on your dev database, say so in advance:
 
 ```bash
 branchkit use-base
 ```
 
-Nothing asks again after that. Your choice goes when you remove the worktree, and `branchkit new` replaces it. After `branchkit rm` the question is
-open again. Where nobody can answer, `run`, `env` and `check` stop with exit code 2, and say which question to ask. That is what
+Then nothing asks again, until you run `branchkit new` or `branchkit rm` there, or remove the worktree.
+
+Where nobody can answer, `run`, `env` and `check` stop with exit code 2, and say which question to ask. That is what
 [a coding agent](ai-agents.md) sees.
+
+## Details
+
+### Your main branch
+
+Your main branch always uses your dev database, so `new` and `reset` refuse there.
 
 ### When you switch branches inside a worktree
 
@@ -107,30 +118,31 @@ The env file of the worktree then still leads to the database of the branch befo
 you're on fix-tax, but DATABASE_URL in .env leads to shop_dev_add_sale, the database of add-sale
 ```
 
-`branchkit run` starts your app on the right database anyway. An app that you start without it uses the other one. Run `branchkit new` to point the
-worktree to the database of the branch it is on now. It makes that when there is none.
+`branchkit run` starts your app on the right database anyway, but an app that you start without it uses the other one. Run
+`branchkit new` to point the worktree to the database of the branch it is on now. It makes that database when there is none.
 
-## About the git hook
+### When you rename or delete a branch
 
-- It runs after `git checkout` and `git switch`. It only changes the name of the database in the settings that you have. It works while Postgres is
-  down, and never makes a switch fail.
-- With git 2.54 or newer it goes into the git config of your clone, and runs beside other hooks, such as Husky's.
-- An older git has one file for this hook. `hook install` makes that file when there is none, and otherwise prints the line to add to yours. That line
-  does nothing for a colleague who doesn't have Branchkit.
-- The line that 0.4.0 and older printed gives those colleagues an error at every switch. Replace it with this one:
+The database goes with the branch when you rename it with `git branch -m`, and when you check it out in a worktree. A copy that
+you make with `git branch -c` doesn't get it. After you delete the branch, `branchkit prune` [drops its database](clean-up.md).
 
-  ```bash
-  (PATH="$PATH:$HOME/.local/bin"; [ "$3" = 0 ] || ! command -v branchkit >/dev/null || branchkit hook post-checkout "$@" || true)
-  ```
+### What the git hook does
 
-- It also works in git apps that don't have your shell's `PATH`, because it remembers where Branchkit is. For
-  [the version for Node](install.md#the-version-for-node) it remembers the Node it was installed with. When you removed that one, run `hook install` again.
-- On a detached HEAD it leaves the env file as it is, and `run` uses your dev database.
+The hook runs after `git checkout` and `git switch`, and only changes the name of the database in the settings that you have. It
+works while Postgres is down, and it never makes a switch fail. On a detached HEAD it leaves the env file as it is, and `run`
+uses your dev database.
 
-`branchkit hook remove` takes it out again. Without the hook, `run` still starts your app on the right database, and `check` and `status` name the settings
-that lead to another one. `new`, or `use-base` on your main branch, sets them right.
+`branchkit hook remove` takes it out again. Without the hook, `run` still starts your app on the right database, and `check` and
+`status` name the settings that lead to another one. To set those right, run `branchkit new`, or `branchkit use-base` on your
+main branch.
 
-## When you rename or delete a branch
+### Where the git hook goes
 
-The database goes with the branch when you rename it with `git branch -m`, and when you check it out in a worktree. A copy that you make with
-`git branch -c` does not get it. After you delete the branch, `branchkit prune` [drops its database](clean-up.md).
+With git 2.54 or newer it goes into the git config of your clone, and runs beside other hooks, such as Husky's.
+
+An older git has one file for this hook. `hook install` makes that file when there is none, and otherwise prints the line to add
+to yours. That line does nothing for a colleague who doesn't have Branchkit.
+
+The hook remembers where Branchkit is, so it also works in git apps that don't have your shell's `PATH`. For
+[the version for Node](install.md#alpine-linux-and-the-version-for-node) it remembers the Node it was installed with. If you
+removed that one, run `branchkit hook install` again.

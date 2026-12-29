@@ -1,23 +1,43 @@
 # Install, update or uninstall Branchkit
 
-```bash
-curl -fsSL https://branchkit.dev/install.sh | sh
-```
+One command installs Branchkit on macOS 13 or newer and on Linux. You need git, and a Postgres of version 13
+or newer on your computer or in Docker.
 
-You need macOS 13 or newer, or Linux, with git. Your Postgres has to be version 13 or newer, with a role
-that can create databases. Most people need nothing else, not even Node or `pg_dump`. The exceptions are
-[an encrypted connection, a Postgres after 19](#pg_dump-and-pg_restore) and [Alpine Linux](#the-version-for-node).
+## Install Branchkit
 
-## What the script does
+1. Run the install script:
+
+   ```bash
+   curl -fsSL https://branchkit.dev/install.sh | sh
+   ```
+
+2. Check that it works. If your terminal can't find `branchkit` yet, open a new one first:
+
+   ```bash
+   branchkit --version
+   ```
+
+   ```text
+   0.9.0 (macOS 27.0, arm64)
+   ```
+
+3. Go to your project, and set it up:
+
+   ```bash
+   branchkit init
+   ```
+
+Then [give your first branch its own database](README.md#give-a-branch-its-own-database).
+
+### What the script does
 
 - It downloads Branchkit for your system, 34 to 46 MB, and checks its sha256.
 - It puts it at `~/.local/share/branchkit/branchkit`, and links `~/.local/bin/branchkit` to that.
-- It installs the [skill for coding agents](ai-agents.md), and adds `~/.local/bin` to your `PATH`.
+- It installs the [skill for coding agents](ai-agents.md).
+- It adds `~/.local/bin` to your `PATH`.
 
-[The script](https://branchkit.dev/install.sh) never uses sudo. It never replaces a `branchkit` that it did not install, such as the one an early
-build of the desktop app put there. That one is called `branchkit-desktop` now.
-
-To do the last step yourself, without the skill and the change to your `PATH`:
+[The script](https://branchkit.dev/install.sh) never uses sudo, and never replaces a `branchkit` that it did not
+install. To leave out the skill and the change to your `PATH`, run it like this:
 
 ```bash
 curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only
@@ -29,113 +49,139 @@ curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only
 branchkit update
 ```
 
-It installs the newest version, and says what changed since yours. When something no longer works as it did,
-it shows what and asks first. Where nobody can answer, or with `--json`, it then refuses without `--yes`.
+This installs the newest version and says what changed since yours. If something no longer works as it did, it shows
+what and asks first.
 
-- `branchkit update --check` only shows what changed, without installing it.
-- `branchkit changelog` shows again what the last update brought. `branchkit changelog 0.8.0` shows
-  everything since 0.8.0.
-- In the list that `branchkit` opens, press `v` when there is a newer version. It shows the changes and asks.
+To see the changes without installing them, run `branchkit update --check`. Afterwards, `branchkit changelog` shows
+again what the last update brought, and `branchkit changelog 0.8.0` shows everything since 0.8.0.
 
-The download has to match its checksum and start once before it replaces the old version. The old one stays
-beside it as `branchkit.previous`, or `branchkit.previous.cjs` for the version for Node. The agent skill is updated
-too, unless you changed it. A `branchkit` that the install script did not install is left to whatever did.
+### How you hear about a new version
 
-### How it knows about a new version
+Once a day, a command of yours also looks whether there is a newer version. If there is, it ends with a few lines that
+say how much changed. A coding agent gets one line, and its skill has it tell you when it is done. It updates only
+after your yes.
 
-Once a day, while a command of yours runs, Branchkit asks for one small file, `latest.json`. When there was
-no answer, it tries again after an hour. It sends nothing about you or your project, and nothing runs in the
-background. A command that is done sooner waits for the answer, for 1 second at most. When there is a newer
-version, one command a day ends with a few lines on stderr that say how much changed.
-
-Coding agents get one line of their own, also with `--json`. The skill has them tell you about it when they are
-done, and they update only when you say yes. In the day after an update that breaks something, every session of Claude
-Code, Codex, GitHub Copilot and OpenCode hears that once, since it can still work from the old skill. Other agents don't
-say which session runs a command, so there only the first one hears it.
-
-Scripts, CI, `branchkit run`, `branchkit feedback` and the git hook never look and never say anything. To turn
-all of this off, set `BRANCHKIT_NO_UPDATE_CHECK=1`.
+To turn this off, set `BRANCHKIT_NO_UPDATE_CHECK=1`.
 
 ## Uninstall Branchkit
 
-First drop the databases that Branchkit made. Run `branchkit rm` in each worktree, and then this:
+Work from the inside out: first the databases, then the setup, and Branchkit itself last.
+
+1. Drop the databases that Branchkit made. Run `branchkit rm` in each worktree, and then this:
+
+   ```bash
+   branchkit prune
+   ```
+
+   If it leaves one alone, you can drop that in the list that `branchkit` opens.
+
+2. Take out the [git hook](switch-branches.md) in each repo that has it. Otherwise git prints an error at every switch:
+
+   ```bash
+   branchkit hook remove
+   ```
+
+3. Remove what is left on your server. Here your dev database is `shop_dev`:
+
+   ```bash
+   psql -d postgres -c 'DROP DATABASE shop_snapshot'
+   psql -d shop_dev -c 'DROP FUNCTION IF EXISTS pg_catalog.branchkit_count'
+   psql -d postgres -c 'DROP ROLE IF EXISTS branchkit_counter'
+   ```
+
+   The last two are only there if you turned on [shared ids](shared-ids.md).
+
+4. Remove the setup, in the folder you cloned, for each repo:
+
+   ```bash
+   rm -f .git/branchkit.json .git/branchkit-repo-id
+   ```
+
+5. Remove Branchkit itself, with its skill:
+
+   ```bash
+   rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
+   rm -r ~/.claude/skills/branchkit
+   rm -rf ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
+   ```
+
+The `PATH` line in your shell's startup file is yours to remove. If you said yes to a coding agent in `branchkit init`,
+so are the `Bash(branchkit …)` rules in `~/.claude/settings.json` and the note in `AGENTS.md` or `CLAUDE.md`.
+
+## Details
+
+### Your Postgres role
+
+The role in your connection string has to be allowed to create databases. The default role of a Homebrew or Docker
+Postgres is.
+
+### pg_dump and pg_restore
+
+These two tools of Postgres make a full copy of a database. Branchkit brings its own, which work with Postgres 13 to 19,
+also when your Postgres runs in Docker. So you normally don't have to install them.
+
+You do need them on your computer in three cases:
+
+- Your Postgres is newer than 19.
+- The connection may have to be encrypted, as explained below.
+- You use [the version for Node](#alpine-linux-and-the-version-for-node).
+
+They have to be of your server's major version or a newer one. If you have several versions, Branchkit picks the right one.
+
+On macOS, `branchkit init` offers to install them, or you do it yourself:
 
 ```bash
-branchkit prune
+brew install postgresql@16
 ```
 
-What that leaves alone, you can drop in the list that `branchkit` opens. In each repo with the
-[git hook](switch-branches.md), also take that out, or git prints an error at every switch:
+On Debian and Ubuntu:
 
 ```bash
-branchkit hook remove
+sudo apt install postgresql-client-16
 ```
 
-Then remove what is left on your server. Here your dev database is `shop_dev`:
+If your release doesn't have that version, add PostgreSQL's own repository first:
 
 ```bash
-psql -d postgres -c 'DROP DATABASE shop_snapshot'
-psql -d shop_dev -c 'DROP FUNCTION IF EXISTS pg_catalog.branchkit_count'
-psql -d postgres -c 'DROP ROLE IF EXISTS branchkit_counter'
+sudo apt install postgresql-common ca-certificates
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
 ```
 
-The last two are only there if you turned on [shared ids](merge.md#share-ids-between-branches). Now the setup, in the
-folder you cloned, for each repo:
+Anywhere else, name the folder with the tools in `branchkit init`. You can also set `BRANCHKIT_PG_DIR` to a folder that
+holds them as `16/bin/pg_dump`. Such a folder goes before Branchkit's own tools.
 
-```bash
-rm -f .git/branchkit.json .git/branchkit-repo-id
-```
+Without the tools, `new` and `reset` still work, but they warn you that the data can be older. A command that needs a full
+copy stops, and says what to install.
 
-And Branchkit itself, with its skill:
+Branchkit keeps its own tools in `~/.cache/branchkit/own-tools`, or in a temporary folder when a sandbox keeps that one
+closed.
 
-```bash
-rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
-rm -r ~/.claude/skills/branchkit
-rm -rf ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
-```
+### Encrypted connections and pg_dump
 
-If you said yes to a coding agent in `branchkit init`, two more things stay until you remove them: the
-`Bash(branchkit …)` rules in `~/.claude/settings.json`, and the note in `AGENTS.md` or `CLAUDE.md`. So does
-the `PATH` line that the script put in your shell's startup file.
+Branchkit's own `pg_dump` can't encrypt a connection. So it uses yours when the connection string or `$PGSSLMODE` asks for
+encryption. It does the same when neither says anything and the server is on another computer. If plain text is fine there,
+add `sslmode=disable` to the connection string.
 
-## pg_dump and pg_restore
+### Alpine Linux and the version for Node
 
-Branchkit uses these two to make a full copy of a database, also when your Postgres runs in Docker. It also asks
-`pg_dump` whether the tables of your dev database changed. Branchkit has its own copies, which work with Postgres 13
-to 19. It writes them to `~/.cache/branchkit/own-tools` when it first needs them, or to a temporary folder
-where a sandbox keeps that one closed.
+The normal version of Branchkit doesn't run on Alpine Linux and other systems without glibc. There the script installs a
+version for Node, at `~/.local/share/branchkit/branchkit.cjs`. It needs Node 22 or newer, and `pg_dump` and `pg_restore`
+on your computer.
 
-It uses the ones on your computer in two cases:
+It runs on the Node that is active in the folder you are in. If a project uses one older than 20, Branchkit says so and
+stops. Use a newer one for that command, such as `nvm exec 22 branchkit new`.
 
-- **Your Postgres is newer than 19.**
-- **The connection can have to be encrypted.** That is when the connection string or `$PGSSLMODE` asks for it, or when
-  neither says anything and the server is on another machine. If plain text is fine there, add
-  `sslmode=disable` to the connection string.
+### What an update does
 
-They have to be of your server's major version or a newer one. You can have several versions side by side:
-Branchkit picks the right one. Without them, `new` and `reset` still work, with a warning that the data can be older.
-Commands that make a full copy stop and say what to install.
+The download has to match its checksum and start once before it replaces the old version. The old one stays beside it as
+`branchkit.previous`, or `branchkit.previous.cjs` for the version for Node. The agent skill is updated too, unless you
+changed it.
 
-- **macOS**: `brew install postgresql@16`. `branchkit init` offers to run it.
-- **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have that
-  version, add PostgreSQL's own repository first:
+If nobody can answer the question about a change that breaks something, or with `--json`, the update refuses without `--yes`.
+A `branchkit` that the install script did not install is left to whatever did.
 
-  ```bash
-  sudo apt install postgresql-common ca-certificates
-  sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
-  ```
+### What the daily look sends
 
-- **Anywhere else**: name the folder with the tools in `branchkit init`, or set `BRANCHKIT_PG_DIR` to a folder that
-  holds them as `16/bin/pg_dump`. Such a folder goes before Branchkit's own tools.
-
-## The version for Node
-
-The normal version of Branchkit doesn't run on Alpine Linux and other systems without glibc. There the script installs it as one
-JavaScript file, `~/.local/share/branchkit/branchkit.cjs`. It needs Node 22 or newer, and it always uses the
-[`pg_dump` and `pg_restore`](#pg_dump-and-pg_restore) on your computer.
-
-- It runs on the Node that is active in the folder you are in. Where a project uses one older than 20, it
-  says so and stops. Use a newer one for that command, such as `nvm exec 22 branchkit new`.
-- Versions 0.2.0 and older were this file on every system. Where the normal version runs, two updates bring you to it: the
-  first one installs the newest version for Node, the second one the normal version. Running the install script again does it at once.
-- The licenses of the packages in the file are at its end.
+Branchkit asks for one small file, `latest.json`, and sends nothing about you or your project. Nothing runs in the
+background. A command waits for the answer for 1 second at most, and after no answer Branchkit tries again an hour later.
+Scripts, CI, `branchkit run`, `branchkit feedback` and the git hook never look.

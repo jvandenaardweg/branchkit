@@ -33,6 +33,9 @@ import { Route as DocsHowItWorksRouteImport } from './routes/docs_.how-it-works'
 import { Route as DocsInstallRouteImport } from './routes/docs_.install'
 import { Route as DocsJsonOutputRouteImport } from './routes/docs_.json-output'
 import { Route as DocsMergeRouteImport } from './routes/docs_.merge'
+import { Route as DocsPromoteRouteImport } from './routes/docs_.promote'
+import { Route as DocsSettingsRouteImport } from './routes/docs_.settings'
+import { Route as DocsSharedIdsRouteImport } from './routes/docs_.shared-ids'
 import { Route as DocsSwitchBranchesRouteImport } from './routes/docs_.switch-branches'
 import { Route as DocsChar123pageChar125DotmdRouteImport } from './routes/docs_.{$page}[.]md'
 
@@ -160,6 +163,21 @@ const DocsMergeRoute = DocsMergeRouteImport.update({
   path: '/docs/merge',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsPromoteRoute = DocsPromoteRouteImport.update({
+  id: '/docs_/promote',
+  path: '/docs/promote',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsSettingsRoute = DocsSettingsRouteImport.update({
+  id: '/docs_/settings',
+  path: '/docs/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsSharedIdsRoute = DocsSharedIdsRouteImport.update({
+  id: '/docs_/shared-ids',
+  path: '/docs/shared-ids',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsSwitchBranchesRoute = DocsSwitchBranchesRouteImport.update({
   id: '/docs_/switch-branches',
   path: '/docs/switch-branches',
@@ -197,6 +215,9 @@ export interface FileRoutesByFullPath {
   '/docs/install': typeof DocsInstallRoute
   '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/promote': typeof DocsPromoteRoute
+  '/docs/settings': typeof DocsSettingsRoute
+  '/docs/shared-ids': typeof DocsSharedIdsRoute
   '/docs/switch-branches': typeof DocsSwitchBranchesRoute
   '/docs/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
@@ -225,6 +246,9 @@ export interface FileRoutesByTo {
   '/docs/install': typeof DocsInstallRoute
   '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/promote': typeof DocsPromoteRoute
+  '/docs/settings': typeof DocsSettingsRoute
+  '/docs/shared-ids': typeof DocsSharedIdsRoute
   '/docs/switch-branches': typeof DocsSwitchBranchesRoute
   '/docs/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
@@ -254,6 +278,9 @@ export interface FileRoutesById {
   '/docs_/install': typeof DocsInstallRoute
   '/docs_/json-output': typeof DocsJsonOutputRoute
   '/docs_/merge': typeof DocsMergeRoute
+  '/docs_/promote': typeof DocsPromoteRoute
+  '/docs_/settings': typeof DocsSettingsRoute
+  '/docs_/shared-ids': typeof DocsSharedIdsRoute
   '/docs_/switch-branches': typeof DocsSwitchBranchesRoute
   '/docs_/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
@@ -284,6 +311,9 @@ export interface FileRouteTypes {
     | '/docs/install'
     | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/promote'
+    | '/docs/settings'
+    | '/docs/shared-ids'
     | '/docs/switch-branches'
     | '/docs/{$page}.md'
   fileRoutesByTo: FileRoutesByTo
@@ -312,6 +342,9 @@ export interface FileRouteTypes {
     | '/docs/install'
     | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/promote'
+    | '/docs/settings'
+    | '/docs/shared-ids'
     | '/docs/switch-branches'
     | '/docs/{$page}.md'
   id:
@@ -340,6 +373,9 @@ export interface FileRouteTypes {
     | '/docs_/install'
     | '/docs_/json-output'
     | '/docs_/merge'
+    | '/docs_/promote'
+    | '/docs_/settings'
+    | '/docs_/shared-ids'
     | '/docs_/switch-branches'
     | '/docs_/{$page}.md'
   fileRoutesById: FileRoutesById
@@ -369,6 +405,9 @@ export interface RootRouteChildren {
   DocsInstallRoute: typeof DocsInstallRoute
   DocsJsonOutputRoute: typeof DocsJsonOutputRoute
   DocsMergeRoute: typeof DocsMergeRoute
+  DocsPromoteRoute: typeof DocsPromoteRoute
+  DocsSettingsRoute: typeof DocsSettingsRoute
+  DocsSharedIdsRoute: typeof DocsSharedIdsRoute
   DocsSwitchBranchesRoute: typeof DocsSwitchBranchesRoute
   DocsChar123pageChar125DotmdRoute: typeof DocsChar123pageChar125DotmdRoute
 }
@@ -543,6 +582,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsMergeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs_/promote': {
+      id: '/docs_/promote'
+      path: '/docs/promote'
+      fullPath: '/docs/promote'
+      preLoaderRoute: typeof DocsPromoteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/settings': {
+      id: '/docs_/settings'
+      path: '/docs/settings'
+      fullPath: '/docs/settings'
+      preLoaderRoute: typeof DocsSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/shared-ids': {
+      id: '/docs_/shared-ids'
+      path: '/docs/shared-ids'
+      fullPath: '/docs/shared-ids'
+      preLoaderRoute: typeof DocsSharedIdsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs_/switch-branches': {
       id: '/docs_/switch-branches'
       path: '/docs/switch-branches'
@@ -587,6 +647,9 @@ const rootRouteChildren: RootRouteChildren = {
   DocsInstallRoute: DocsInstallRoute,
   DocsJsonOutputRoute: DocsJsonOutputRoute,
   DocsMergeRoute: DocsMergeRoute,
+  DocsPromoteRoute: DocsPromoteRoute,
+  DocsSettingsRoute: DocsSettingsRoute,
+  DocsSharedIdsRoute: DocsSharedIdsRoute,
   DocsSwitchBranchesRoute: DocsSwitchBranchesRoute,
   DocsChar123pageChar125DotmdRoute: DocsChar123pageChar125DotmdRoute,
 }

@@ -76,7 +76,7 @@ If this project uses Postgres, offer to give this branch its own copy now.
 
 ## Documentation
 
-- [Get started](docs/README.md): the first commands, and a list of all pages
+- [Get started](docs/README.md): the first commands, and where to read on
 - [Switch branches](docs/switch-branches.md): work in one folder, without worktrees
 - [Merge the data of a branch](docs/merge.md): bring the data of several branches together
 - [AI agents](docs/ai-agents.md): what the skill does, and how to share it with your team
