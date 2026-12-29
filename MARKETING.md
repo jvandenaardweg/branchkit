@@ -113,8 +113,8 @@ The [author page](https://branchkit.dev/blog/author) has more.
 | [Icon](https://branchkit.dev/favicon.svg) | SVG, any size | A logo |
 | [Icon as PNG](https://branchkit.dev/apple-touch-icon.png) | 180 × 180 | A logo, where an SVG isn’t accepted |
 
-The terminal shows a real session that we made easier to read. Some lines are left out, the comments are ours, and the last
-details of `branchkit ls` are in columns.
+The terminal shows a real session that we made easier to read. Some lines are left out, the commands are on a lighter
+band, and the last details of `branchkit ls` are in columns.
 
 To change how it looks, edit [`draw-terminal.mjs`](marketing/draw-terminal.mjs) and run `node marketing/draw-terminal.mjs`. To
 show a newer version, run `marketing/record-session.sh` before that.
