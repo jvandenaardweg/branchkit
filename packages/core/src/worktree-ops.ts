@@ -1522,14 +1522,6 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
     );
   }
 
-  // Without a main branch in its place: which version that is on can't be told from the names.
-  if (!mainBranch && (await ctx.migrations.isLogTooNew?.(ctx.connector, copy, mainWorktreePath))) {
-    throw new RefusalError(
-      `refusing to promote: Drizzle Kit 1.0 ran on "${source}", and the main checkout (${mainWorktreePath}) is on an older version. What that runs on the new base, 1.0 would run a second time later. Merge the upgrade first`,
-      { code: "MIGRATIONS_AHEAD" }
-    );
-  }
-
   const assessment = await readMigrationStatus(ctx, copy, worktreePath, request);
 
   if (assessment.state === "unknown") {

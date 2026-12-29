@@ -1088,6 +1088,38 @@ suite("the start of a branch, and migrations", () => {
     }
   });
 
+  it("does not run a migration again when a main branch without the upgrade is checked out once more", async () => {
+    const db = await create(
+      "CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial, hash text, created_at bigint, name text);"
+    );
+
+    const drizzle = join(dir, "drizzle");
+    const raise = "UPDATE orders SET total = total * 10";
+    const when = Date.UTC(2026, 1, 1, 12, 0, 0, 345);
+
+    try {
+      await mkdir(join(drizzle, "20260201120000_raise"), { recursive: true });
+      await writeFile(join(drizzle, "20260201120000_raise/migration.sql"), raise);
+
+      for (const side of ["base", "branch"] as const) {
+        await db.run(
+          side,
+          `${raise}; INSERT INTO drizzle.__drizzle_migrations (hash, created_at, name) VALUES ('one', ${when}, '20260201120000_raise')`
+        );
+      }
+
+      await bringAlong(db, new DrizzleMigrationAdapter());
+      await rm(drizzle, { recursive: true });
+      await mkdir(join(drizzle, "meta"), { recursive: true });
+      await writeFile(join(drizzle, "meta/_journal.json"), JSON.stringify({ entries: [{ idx: 0, tag: "0000_raise", when }] }));
+      await writeFile(join(drizzle, "0000_raise.sql"), raise);
+      await bringAlong(db, new DrizzleMigrationAdapter());
+      expect(await db.run("start", "SELECT sum(total)::int AS sum FROM orders")).toEqual([{ sum: 82_000 }]);
+    } finally {
+      await rm(drizzle, { force: true, recursive: true });
+    }
+  });
+
   it("says so when a migration can't be found, or fails", async () => {
     const db = await create();
 

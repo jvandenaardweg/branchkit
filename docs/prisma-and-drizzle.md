@@ -229,8 +229,8 @@ conflicts in git that way. So on that branch, do the upgrade first:
 
 Once 1.0 has run migrations on a database, don't run any there with an older version. The older version doesn't write down their
 names, and 1.0 then runs them a second time. The same goes for every copy of that database. So when your dev database is on 1.0,
-upgrade an older branch before you run `branchkit new` or `branchkit reset` there. And when only a branch is upgraded, `promote`
-refuses until the upgrade is on your main branch.
+upgrade an older branch before you run `branchkit new` or `branchkit reset` there. And when only a branch is upgraded,
+`branchkit ls` counts the upgrade as a migration that is not on main, and `promote` refuses until it is.
 
 ### Versions
 

@@ -576,5 +576,25 @@ describe("withCachedApplied", () => {
     expect(await cached.listOnDiskMigrations("/wt", "/main")).toEqual(["on-disk", "/wt", "/main"]);
     expect(await cached.listMigrationsOnRef({} as never, "/repo", "origin/HEAD")).toEqual(["on-ref"]);
     expect(await cached.readMigrationSql("/wt", "m1")).toBe("SELECT 1;");
+    expect([await cached.lacksUpgrade?.("/main"), await cached.listUpgrades?.(connector, "db")]).toEqual([false, []]);
+  });
+
+  it("knows of an upgrade of the migration tool, read as often as the migrations", async () => {
+    let reads = 0;
+
+    const adapter = {
+      ...countingAdapter([]).adapter,
+      lacksUpgrade: (dir: string, on?: { ref: string }) => Promise.resolve(dir === "/main" && on?.ref === "trunk"),
+      listUpgrades: () => Promise.resolve([`upgrade ${++reads}`]),
+    };
+
+    const cached = withCachedApplied(adapter, "postgres://u@h/base");
+
+    expect(await cached.lacksUpgrade?.("/main", { reader: {} as never, ref: "trunk" })).toBe(true);
+    expect(await cached.lacksUpgrade?.("/main")).toBe(false);
+
+    for (let poll = 0; poll < 2; poll++) {
+      expect(await cached.listUpgrades?.(connector, "db")).toEqual(["upgrade 1"]);
+    }
   });
 });

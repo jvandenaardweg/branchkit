@@ -254,13 +254,20 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
     expect(await json(sale, "status")).toMatchObject({ migrations: { state: "in_sync" } });
     // Now 1.0 writes the names down, in this database only.
     await ok(sale, "npx drizzle-kit migrate");
-    expect(await json(sale, "status")).toMatchObject({ migrations: { state: "in_sync" } });
+
+    expect(await json(sale, "status")).toMatchObject({
+      migrations: { ahead: ["the upgrade to Drizzle Kit 1.0"], pending: [], state: "ahead" },
+    });
+
     await sql(saleDb, "INSERT INTO product (name, price) VALUES ('chair', 20)");
     await ok(shop, "branchkit merge add-sale --yes");
     expect(await names()).toEqual(["lamp", "chair"]);
 
     // The names that 1.0 goes by would be on the base then, and a migration of the version that main still has gets none.
-    expect(await run(sale, "branchkit promote --yes")).toMatchObject({ code: 2, err: expect.stringContaining("Merge the upgrade first") });
+    expect(await run(sale, "branchkit promote --yes")).toMatchObject({
+      code: 2,
+      err: expect.stringContaining("the upgrade to Drizzle Kit 1.0"),
+    });
 
     // A migration that only 1.0 has is one that the base lacks, and it gets there with the code.
     addColumn(sale, after, "product", "sale");
@@ -268,7 +275,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
     commit(computer, sale, "add sale");
 
     expect(await json(sale, "status")).toMatchObject({
-      migrations: { ahead: [expect.stringMatching(/^\d{14}_add_sale$/)], state: "ahead" },
+      migrations: { ahead: [expect.any(String), expect.stringMatching(/^\d{14}_add_sale$/)], state: "ahead" },
     });
 
     expect(await run(sale, "branchkit promote --yes")).toMatchObject({ code: 2 });

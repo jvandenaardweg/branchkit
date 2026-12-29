@@ -2021,26 +2021,25 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
   });
 
-  it("does not promote a log that is too new for the main checkout, and can't tell for a main branch elsewhere", async () => {
+  it("does not promote an upgrade of the migration tool that the main checkout, or the main branch, lacks", async () => {
     const pg = new FakePg();
 
     pg.dbs.add("app_dev").add("app_dev_wt_x");
-    const asked: string[] = [];
 
     const adapter = Object.assign(new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] }), {
-      isLogTooNew: (_: unknown, database: string, dir: string) => Promise.resolve(asked.push(`${database} ${dir}`) > 0),
+      lacksUpgrade: () => Promise.resolve(true),
+      listUpgrades: () => Promise.resolve(["the upgrade"]),
     });
 
-    await expect(promoteWorktreeDb(makeCtx(pg, adapter).ctx, paths)).rejects.toMatchObject({
-      code: "MIGRATIONS_AHEAD",
-      message: expect.stringContaining('Drizzle Kit 1.0 ran on "app_dev_wt_x", and the main checkout (/main) is on an older version'),
-    });
+    const { ctx } = makeCtx(pg, adapter);
+    const refusal = { code: "MIGRATIONS_AHEAD", message: expect.stringMatching(/Merge first:\nthe upgrade$/) };
 
-    expect(asked).toEqual(["app_dev_wt_x /main"]);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject(refusal);
+    const mainBranch = { lacksUpgrade: true, migrations: ["m1"], name: "main" };
+
+    await expect(promoteWorktreeDb(ctx, { ...paths, mainBranch })).rejects.toMatchObject(refusal);
     expect(pg.dumps).toEqual([]);
-    const mainBranch = { migrations: ["m1"], name: "main" };
-
-    expect(await promoteWorktreeDb(makeCtx(pg, adapter).ctx, { ...paths, mainBranch })).toMatch(/_bak_/);
+    expect(await promoteWorktreeDb(ctx, { ...paths, mainBranch: { ...mainBranch, lacksUpgrade: false } })).toMatch(/_bak_/);
   });
 
   it("does not promote what Drizzle ran on only one of the two databases when it does not know the folder", async () => {

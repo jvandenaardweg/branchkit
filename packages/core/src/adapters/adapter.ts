@@ -62,8 +62,8 @@ export interface MigrationAdapter {
    * {@link listMigrationsOnRef} are those of its `repoDir` for the same reason.
    */
   listOnDiskMigrations(worktreeDir: string, nameDir?: string): Promise<string[]>;
-  /** Whether an upgrade of the tool gave the migration `before` the name `name`. Not there for a tool that never does that. */
-  isRenamed?(before: string, name: string): boolean;
+  /** Whether an upgrade of the tool gave the migration `one` the name `other`, or the other way round. Not there for a tool that never does that. */
+  isRenamed?(one: string, other: string): boolean;
   /**
    * Whether the worktree's migrations source (Prisma's directory, Drizzle's journal or folders)
    * exists and is readable. {@link listOnDiskMigrations} returns `[]` both for "no
@@ -77,10 +77,12 @@ export interface MigrationAdapter {
    */
   listPassedOver?(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]>;
   /**
-   * Whether a newer version of the tool, with another way to note what it ran, was used on `dbName` than the checkout at `dir` is
-   * for. Not there for a tool that never changed that.
+   * Whether the migrations of the checkout at `repoDir`, or those `on` a git ref of it, are from before an upgrade that changed how
+   * the tool notes what it ran. Not there for a tool that never changed that.
    */
-  isLogTooNew?(connector: PgConnector, dbName: string, dir: string): Promise<boolean>;
+  lacksUpgrade?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean>;
+  /** What to call such an upgrade once it was used on `dbName`, `[]` before that, and `null` when that can't be read. */
+  listUpgrades?(connector: PgConnector, dbName: string): Promise<string[] | null>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

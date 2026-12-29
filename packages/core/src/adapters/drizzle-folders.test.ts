@@ -234,9 +234,10 @@ describe("a project on its way to 1.0", () => {
     const [before, after] = [await older(INIT, SALE), await upgraded(INIT, SALE)];
 
     for (const pg of [databaseWith(oldRow(INIT), oldRow(SALE)), databaseWith(row(INIT), { ...oldRow(SALE), name: SALE })]) {
-      expect(await status(pg, after, before)).toMatchObject({ state: "in_sync" });
       expect(await status(pg, before, after)).toMatchObject({ state: "in_sync" });
     }
+
+    expect(await status(databaseWith(oldRow(INIT), oldRow(SALE)), after, before)).toMatchObject({ state: "in_sync" });
   });
 
   it("tells what only one side has, by the name that the main checkout has for it, or else its own", async () => {
@@ -308,17 +309,48 @@ describe("a project on its way to 1.0", () => {
     }
   });
 
-  it("is too new for a checkout of before the upgrade once 1.0 has noted the names", async () => {
+  it("tells which checkouts and refs lack the upgrade, and which databases had it", async () => {
     const [before, after] = [await older(INIT), await upgraded(INIT)];
 
-    expect(await adapter.isLogTooNew(databaseWith(row(INIT)), "db", before)).toBe(true);
-    expect(await adapter.isLogTooNew(databaseWith(oldRow(INIT)), "db", before)).toBe(false);
-    expect(await adapter.isLogTooNew(databaseWith(row(INIT)), "db", after)).toBe(false);
-    expect(await adapter.isLogTooNew(databaseWith(row(INIT)), "db", await empty())).toBe(false);
+    expect(await Promise.all([before, after, await empty()].map((dir) => adapter.lacksUpgrade(dir)))).toEqual([true, false, false]);
+
+    // Whatever the checkout itself is on.
+    for (const dir of [before, after]) {
+      expect(await adapter.lacksUpgrade(dir, { reader: refOf([INIT], false), ref: "main" })).toBe(true);
+      expect(await adapter.lacksUpgrade(dir, { reader: refOf([INIT], true), ref: "main" })).toBe(false);
+    }
+
+    expect(await adapter.listUpgrades(databaseWith(row(INIT)), "db")).toEqual(["the upgrade to Drizzle Kit 1.0"]);
+    expect(await adapter.listUpgrades(databaseWith(oldRow(INIT)), "db")).toEqual([]);
+    const unreachable = databaseWith();
+
+    unreachable.drizzleApplied.set("db", "error");
+    expect(await adapter.listUpgrades(unreachable, "db")).toBeNull();
+  });
+
+  it("can't be promoted to a main branch that lacks the upgrade, in its checkout or elsewhere", async () => {
+    const [before, after] = [await older(INIT), await upgraded(INIT)];
+    const lacking = { ahead: ["the upgrade to Drizzle Kit 1.0"], pending: [], promotable: false, state: "ahead" };
+    const elsewhere = (lacksUpgrade: boolean) => ({ mainBranch: { lacksUpgrade, migrations: [INIT], name: "main" } });
+
+    expect(await status(databaseWith(row(INIT)), after, before)).toMatchObject(lacking);
+    expect(await status(databaseWith(row(INIT)), after, after, elsewhere(true))).toMatchObject(lacking);
+    expect(await status(databaseWith(row(INIT)), after, after, elsewhere(false))).toMatchObject({ state: "in_sync" });
+    expect(await status(databaseWith(oldRow(INIT)), after, before)).toMatchObject({ state: "in_sync" });
+    // Read a moment later, so it can be gone by then.
+    const gone = Object.assign(new DrizzleMigrationAdapter(), { listUpgrades: () => Promise.resolve(null) });
+    const reference = { mainWorktreePath: before };
+
+    expect(await readMigrationStatus({ connector: databaseWith(row(INIT)), migrations: gone }, "db", after, reference)).toMatchObject({
+      promotable: false,
+      state: "unknown",
+    });
   });
 
   it("knows a migration again that was noted by its older name", () => {
     expect(adapter.isRenamed("0001_add_sale", SALE)).toBe(true);
+    // The other way round too, in a folder where the main branch is checked out again before that has the upgrade.
+    expect(adapter.isRenamed(SALE, "0001_add_sale")).toBe(true);
     expect(adapter.isRenamed("0001_add_sale", TAX)).toBe(false);
     expect(adapter.isRenamed("0001_add_sale", "0002_add_sale")).toBe(false);
     expect(adapter.isRenamed(SALE, "20260109120000_add_sale")).toBe(false);

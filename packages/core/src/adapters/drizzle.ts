@@ -371,15 +371,18 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return (await this.readMigrations(worktreeDir)) !== null;
   }
 
-  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+  private async readMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<DrizzleMigration[]> {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.
     const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`);
 
-    return this.namesIn(
-      repoDir,
-      text === null ? inFolders(await reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath)) : parseDrizzleJournal(text)
-    );
+    return text === null
+      ? inFolders(await reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath))
+      : parseDrizzleJournal(text);
+  }
+
+  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+    return this.namesIn(repoDir, await this.readMigrationsOnRef(reader, repoDir, ref));
   }
 
   async readMigrationSql(worktreeDir: string, name: string): Promise<string | null> {
@@ -510,18 +513,26 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return [...passed.values()];
   }
 
+  async lacksUpgrade(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean> {
+    const migrations = await (on ? this.readMigrationsOnRef(on.reader, repoDir, on.ref) : this.readMigrations(repoDir));
+
+    return migrations?.at(0)?.when != null;
+  }
+
   /**
    * 1.0 goes by the names in the log and runs what has none. A version before it doesn't write them down, so what that still runs on
    * such a database runs once more after the upgrade.
    */
-  async isLogTooNew(connector: PgConnector, dbName: string, dir: string): Promise<boolean> {
-    const migrations = await this.readMigrations(dir);
+  async listUpgrades(connector: PgConnector, dbName: string): Promise<string[] | null> {
+    const rows = await readApplied(connector, dbName).catch(() => null);
 
-    return migrations?.at(0)?.when != null && (await readApplied(connector, dbName)).some(({ name }) => name);
+    return rows && (rows.some(({ name }) => name) ? ["the upgrade to Drizzle Kit 1.0"] : []);
   }
 
   /** `drizzle-kit up` names a folder after the time of the migration, and keeps the words after the number. */
-  isRenamed(before: string, name: string): boolean {
-    return DRIZZLE_FOLDER_PATTERN.test(name) && !DRIZZLE_FOLDER_PATTERN.test(before) && before.replace(/^[^_]*_/, "") === name.slice(15);
+  isRenamed(one: string, other: string): boolean {
+    const [folder, tag] = DRIZZLE_FOLDER_PATTERN.test(one) ? [one, other] : [other, one];
+
+    return DRIZZLE_FOLDER_PATTERN.test(folder) && !DRIZZLE_FOLDER_PATTERN.test(tag) && tag.replace(/^[^_]*_/, "") === folder.slice(15);
   }
 }

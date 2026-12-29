@@ -426,6 +426,11 @@ export function withCachedApplied(adapter: MigrationAdapter, connectionString: s
         adapter.listAppliedMigrations(connector, dbName, journalDirs)
       ),
     listMigrationsOnRef: (reader, repoDir, ref) => adapter.listMigrationsOnRef(reader, repoDir, ref),
+    lacksUpgrade: async (repoDir, on) => (await adapter.lacksUpgrade?.(repoDir, on)) ?? false,
+    listUpgrades: (connector, dbName) =>
+      cachedListApplied(`${connectionString}\0${dbName}\0upgrades`, async () =>
+        adapter.listUpgrades ? adapter.listUpgrades(connector, dbName) : []
+      ),
     listOnDiskMigrations: (worktreeDir, nameDir) => adapter.listOnDiskMigrations(worktreeDir, nameDir),
     hasMigrationsSource: (worktreeDir) => adapter.hasMigrationsSource(worktreeDir),
     migrationsDir: (worktreeDir) => adapter.migrationsDir(worktreeDir),
