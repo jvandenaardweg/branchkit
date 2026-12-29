@@ -1,7 +1,7 @@
 # Clean up the databases of deleted branches
 
-When you delete a branch or a worktree, its database stays on your server. `branchkit prune` finds those databases, and drops
-them after a yes.
+When you delete a branch or a worktree, its database stays on your Postgres server. `branchkit prune` finds those databases,
+and drops them after a yes.
 
 ## Drop what deleted branches left behind
 
