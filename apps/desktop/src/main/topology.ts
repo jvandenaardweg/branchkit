@@ -291,7 +291,12 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       const dbExists = Boolean(db);
 
       const [assessment, gitInfo] = await Promise.all([
-        readMigrationStatus({ connector: deps.connector, migrations: deps.adapter }, dbExists ? dbName : null, wt.path, reference),
+        readMigrationStatus(
+          { connector: deps.connector, migrations: deps.adapter, naming: deps.naming },
+          dbExists ? dbName : null,
+          wt.path,
+          reference
+        ),
         deps.getWorktreeGitInfo(wt.path, baseRef),
       ]);
 

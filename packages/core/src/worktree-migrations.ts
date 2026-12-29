@@ -1,5 +1,6 @@
 import type { MigrationAdapter } from "./adapters/adapter";
 import type { PgConnector } from "./pg-ports";
+import type { NamingConfig } from "./worktree-naming";
 
 type MigrationState = "ahead" | "behind" | "behind_origin" | "in_sync" | "pending" | "unknown";
 
@@ -190,7 +191,7 @@ export interface MigrationReference {
  * applied migrations can't be read.
  */
 export async function readMigrationStatus(
-  { connector, migrations }: { connector: PgConnector; migrations: MigrationAdapter },
+  { connector, migrations, naming }: { connector: PgConnector; migrations: MigrationAdapter; naming: Pick<NamingConfig, "baseDbName"> },
   database: string | null,
   worktreePath: string,
   { mainBranch, mainOnDisk, mainWorktreePath, originMigrations }: MigrationReference
@@ -198,24 +199,20 @@ export async function readMigrationStatus(
   // The primary checkout first: what `mainOnDisk` and the others have is named as it is there.
   const journalDirs = mainWorktreePath === null ? [worktreePath] : [mainWorktreePath, worktreePath];
 
-  const listUpgrades = async (dbName: string): Promise<string[] | null> => {
-    const isBefore = mainBranch
-      ? mainBranch.lacksUpgrade
-      : mainWorktreePath !== null && (await migrations.lacksUpgrade?.(mainWorktreePath));
-
-    return isBefore && migrations.listUpgrades ? migrations.listUpgrades(connector, dbName) : [];
-  };
-
-  const [applied, upgrades, main, worktreeOnDisk] = await Promise.all([
-    database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs),
-    database === null ? null : listUpgrades(database),
+  const [main, lacksUpgrade = false] = await Promise.all([
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
+    mainBranch || mainWorktreePath === null ? mainBranch?.lacksUpgrade : migrations.lacksUpgrade?.(mainWorktreePath),
+  ]);
+
+  const onto = { baseDbName: naming.baseDbName, lacksUpgrade, migrations: main };
+
+  const [applied, worktreeOnDisk] = await Promise.all([
+    database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs, onto),
     migrations.listOnDiskMigrations(worktreePath, journalDirs[0]),
   ]);
 
   return assessMigrationStatus({
-    // The upgrade first: what a branch is about is said by its last migration.
-    applied: upgrades && applied && [...upgrades, ...applied],
+    applied,
     mainOnDisk: main,
     originMigrations: originMigrations ?? undefined,
     worktreeOnDisk,

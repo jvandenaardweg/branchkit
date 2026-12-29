@@ -576,16 +576,14 @@ describe("withCachedApplied", () => {
     expect(await cached.listOnDiskMigrations("/wt", "/main")).toEqual(["on-disk", "/wt", "/main"]);
     expect(await cached.listMigrationsOnRef({} as never, "/repo", "origin/HEAD")).toEqual(["on-ref"]);
     expect(await cached.readMigrationSql("/wt", "m1")).toBe("SELECT 1;");
-    expect([await cached.lacksUpgrade?.("/main"), await cached.listUpgrades?.(connector, "db")]).toEqual([false, []]);
+    expect(await cached.lacksUpgrade?.("/main")).toBe(false);
   });
 
-  it("knows of an upgrade of the migration tool, read as often as the migrations", async () => {
-    let reads = 0;
-
-    const adapter = {
+  it("knows of an upgrade of the migration tool, also what it does to the migrations of a promote", async () => {
+    const adapter: MigrationAdapter = {
       ...countingAdapter([]).adapter,
-      lacksUpgrade: (dir: string, on?: { ref: string }) => Promise.resolve(dir === "/main" && on?.ref === "trunk"),
-      listUpgrades: () => Promise.resolve([`upgrade ${++reads}`]),
+      lacksUpgrade: (dir, on) => Promise.resolve(dir === "/main" && on?.ref === "trunk"),
+      listAppliedMigrations: (_connector, _database, _dirs, onto) => Promise.resolve(onto?.lacksUpgrade ? ["upgrade"] : []),
     };
 
     const cached = withCachedApplied(adapter, "postgres://u@h/base");
@@ -593,8 +591,10 @@ describe("withCachedApplied", () => {
     expect(await cached.lacksUpgrade?.("/main", { reader: {} as never, ref: "trunk" })).toBe(true);
     expect(await cached.lacksUpgrade?.("/main")).toBe(false);
 
-    for (let poll = 0; poll < 2; poll++) {
-      expect(await cached.listUpgrades?.(connector, "db")).toEqual(["upgrade 1"]);
+    for (const lacksUpgrade of [true, false]) {
+      const onto = { baseDbName: "base", lacksUpgrade, migrations: [] };
+
+      expect(await cached.listAppliedMigrations(connector, "db", ["/main"], onto)).toEqual(lacksUpgrade ? ["upgrade"] : []);
     }
   });
 });

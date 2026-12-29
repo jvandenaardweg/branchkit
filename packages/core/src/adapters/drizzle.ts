@@ -13,6 +13,7 @@ import {
   type MaybePromise,
   type MigrationAdapter,
   type PassedOver,
+  type PromoteTarget,
   readDirEntries,
   type RefTreeReader,
 } from "./adapter";
@@ -332,6 +333,9 @@ async function readApplied(connector: PgConnector, dbName: string): Promise<Appl
   }
 }
 
+/** Whether 1.0 was used on the database with `rows`. */
+const isUpgraded = (rows: AppliedRow[]): boolean => rows.some(({ name }) => name);
+
 /**
  * What Drizzle ran on only one of two databases, for a project whose folder of it is not known. By what is in a migration, which
  * stays the same in an upgrade; called by its name where that is noted, else by the start of the hash.
@@ -378,9 +382,12 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
 
   /** The names of `migrations` as the checkout at `nameDir` has them; its own for one that is not there. */
   private async namesIn(nameDir: string, migrations: DrizzleMigration[]): Promise<string[]> {
-    const there = firstBy((await this.readMigrations(nameDir)) ?? [], ({ folder }) => folder);
+    const there = (await this.readMigrations(nameDir)) ?? [];
+    const byFolder = firstBy(there, ({ folder }) => folder);
+    // Between two journals: somebody can have given one another name.
+    const byWhen = firstBy(there, ({ folder, when }) => String(when ?? folder));
 
-    return migrations.map(({ folder, name }) => there.get(folder)?.name ?? name);
+    return migrations.map(({ folder, name, when }) => (byWhen.get(String(when)) ?? byFolder.get(folder))?.name ?? name);
   }
 
   async listOnDiskMigrations(worktreeDir: string, nameDir: string = worktreeDir): Promise<string[]> {
@@ -429,13 +436,37 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
    * counts it "ahead" and refuses promote rather than silently treating an unknown applied
    * migration as safe.
    */
-  async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
+  async listAppliedMigrations(
+    connector: PgConnector,
+    dbName: string,
+    journalDirs: readonly string[] = [],
+    onto?: PromoteTarget
+  ): Promise<string[] | null> {
     const rows = await readApplied(connector, dbName).catch(() => null);
 
     if (rows === null) {
       return null;
     }
 
+    const names = await this.nameApplied(rows, journalDirs);
+
+    if (onto === undefined || !isUpgraded(rows)) {
+      return names;
+    }
+
+    // 1.0 goes by the names in the log and runs what has none. A version before it doesn't write them down.
+    if (!onto.lacksUpgrade) {
+      return names.filter((name, index) => rows[index].name || !onto.migrations.includes(name));
+    }
+
+    const base = await readApplied(connector, onto.baseDbName).catch(() => []);
+
+    // The upgrade first: what a branch is about is said by its last migration.
+    return isUpgraded(base) ? names : ["the upgrade to Drizzle Kit 1.0", ...names];
+  }
+
+  /** The name of the migration of each of `rows`: see {@link listAppliedMigrations}. */
+  private async nameApplied(rows: AppliedRow[], journalDirs: readonly string[]): Promise<string[]> {
     // Read concurrently (cached parses across poll ticks). A checkout without migrations
     // contributes nothing; later dirs (or the hash fallback) may still resolve these rows.
     const inDirs = await Promise.all(
@@ -526,16 +557,6 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     const migrations = await (on ? this.readMigrationsOnRef(on.reader, repoDir, on.ref) : this.readMigrations(repoDir));
 
     return migrations?.at(0)?.when != null;
-  }
-
-  /**
-   * 1.0 goes by the names in the log and runs what has none. A version before it doesn't write them down, so what that still runs on
-   * such a database runs once more after the upgrade.
-   */
-  async listUpgrades(connector: PgConnector, dbName: string): Promise<string[] | null> {
-    const rows = await readApplied(connector, dbName).catch(() => null);
-
-    return rows && (rows.some(({ name }) => name) ? ["the upgrade to Drizzle Kit 1.0"] : []);
   }
 
   /** `drizzle-kit up` names a folder after the time of the migration, and keeps the words after the number. */

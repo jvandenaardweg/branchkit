@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { FakePg } from "../testing/fake-pg";
 import { type MigrationReference, readMigrationStatus } from "../worktree-migrations";
+import { defaultNamingForBase } from "../worktree-naming";
 import type { RefTreeReader } from "./adapter";
 import { clearDrizzleAdapterCaches, DrizzleMigrationAdapter, findDrizzleMigrationsPath } from "./drizzle";
 
@@ -27,6 +28,7 @@ type Name = keyof typeof OLD;
 const sqlOf = (name: string): string => `SELECT '${name.slice(15)}';`;
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 const adapter = new DrizzleMigrationAdapter();
+const naming = defaultNamingForBase("base");
 
 async function write(root: string, files: Record<string, string>): Promise<string> {
   for (const [file, text] of Object.entries(files)) {
@@ -194,6 +196,22 @@ describe("two migrations of an older version with the same words, made in the sa
   });
 });
 
+describe("a migration of an older version that somebody gave another name on main", () => {
+  it("is still the same one on a branch that has the old name", async () => {
+    const [renamed, before] = await Promise.all(
+      ["0001_add_sku", "0001_brave_hulk"].map(async (tag) =>
+        write(await empty(), { "drizzle/meta/_journal.json": JSON.stringify({ entries: [{ idx: 0, tag, when: OLD[SALE].when }] }) })
+      )
+    );
+
+    expect(
+      await readMigrationStatus({ connector: databaseWith(oldRow(SALE)), migrations: adapter, naming }, "db", before, {
+        mainWorktreePath: renamed,
+      })
+    ).toMatchObject({ state: "in_sync" });
+  });
+});
+
 describe("what 1.0 ran on a database", () => {
   it("is known by its name, also when no checkout has it", async () => {
     const pg = databaseWith(row(INIT), { ...row(SALE), hash: "edited since" }, row(TAX));
@@ -209,7 +227,7 @@ describe("what 1.0 ran on a database", () => {
     expect(await adapter.listAppliedMigrations(databaseWith(row(twin)), "db", [root])).toEqual([twin]);
 
     expect(
-      await readMigrationStatus({ connector: databaseWith(row(twin)), migrations: adapter }, "db", root, { mainWorktreePath: root })
+      await readMigrationStatus({ connector: databaseWith(row(twin)), migrations: adapter, naming }, "db", root, { mainWorktreePath: root })
     ).toMatchObject({
       ahead: [twin],
       pending: [SALE],
@@ -268,7 +286,7 @@ describe("what an older version ran, before 1.0 notes the names", () => {
 
 describe("a project on its way to 1.0", () => {
   const status = (pg: FakePg, worktree: string, main: string, rest: Partial<MigrationReference> = {}) =>
-    readMigrationStatus({ connector: pg, migrations: adapter }, "db", worktree, { mainWorktreePath: main, ...rest });
+    readMigrationStatus({ connector: pg, migrations: adapter, naming }, "db", worktree, { mainWorktreePath: main, ...rest });
 
   it("has the same migrations on both sides of the upgrade, under two names", async () => {
     const [before, after] = [await older(INIT, SALE), await upgraded(INIT, SALE)];
@@ -349,7 +367,7 @@ describe("a project on its way to 1.0", () => {
     }
   });
 
-  it("tells which checkouts and refs lack the upgrade, and which databases had it", async () => {
+  it("tells which checkouts and refs lack the upgrade", async () => {
     const [before, after] = [await older(INIT), await upgraded(INIT)];
 
     expect(await Promise.all([before, after, await empty()].map((dir) => adapter.lacksUpgrade(dir)))).toEqual([true, false, false]);
@@ -359,13 +377,6 @@ describe("a project on its way to 1.0", () => {
       expect(await adapter.lacksUpgrade(dir, { reader: refOf([INIT], false), ref: "main" })).toBe(true);
       expect(await adapter.lacksUpgrade(dir, { reader: refOf([INIT], true), ref: "main" })).toBe(false);
     }
-
-    expect(await adapter.listUpgrades(databaseWith(row(INIT)), "db")).toEqual(["the upgrade to Drizzle Kit 1.0"]);
-    expect(await adapter.listUpgrades(databaseWith(oldRow(INIT)), "db")).toEqual([]);
-    const unreachable = databaseWith();
-
-    unreachable.drizzleApplied.set("db", "error");
-    expect(await adapter.listUpgrades(unreachable, "db")).toBeNull();
   });
 
   it("can't be promoted to a main branch that lacks the upgrade, in its checkout or elsewhere", async () => {
@@ -377,14 +388,35 @@ describe("a project on its way to 1.0", () => {
     expect(await status(databaseWith(row(INIT)), after, after, elsewhere(true))).toMatchObject(lacking);
     expect(await status(databaseWith(row(INIT)), after, after, elsewhere(false))).toMatchObject({ state: "in_sync" });
     expect(await status(databaseWith(oldRow(INIT)), after, before)).toMatchObject({ state: "in_sync" });
-    // Read a moment later, so it can be gone by then.
-    const gone = Object.assign(new DrizzleMigrationAdapter(), { listUpgrades: () => Promise.resolve(null) });
-    const reference = { mainWorktreePath: before };
+  });
 
-    expect(await readMigrationStatus({ connector: databaseWith(row(INIT)), migrations: gone }, "db", after, reference)).toMatchObject({
-      promotable: false,
-      state: "unknown",
-    });
+  it("can be promoted to a main branch that lacks the upgrade when the base had it already", async () => {
+    // Somebody tried 1.0 on the base. All that is copied from it has the names, and there is nothing to keep from it.
+    const before = await older(INIT, SALE);
+    const pg = databaseWith(row(INIT), oldRow(SALE));
+
+    pg.dbs.add("base");
+    pg.drizzleApplied.set("base", [row(INIT)]);
+    expect(await status(pg, before, before)).toMatchObject({ state: "in_sync" });
+    pg.drizzleApplied.set("base", "error");
+    expect(await status(pg, before, before)).toMatchObject({ ahead: ["the upgrade to Drizzle Kit 1.0"] });
+  });
+
+  it("has not run what an older version ran after 1.0, which 1.0 runs again", async () => {
+    // As on a branch of before the upgrade, with a copy of a base that has it.
+    const pg = databaseWith(row(INIT), oldRow(SALE));
+    const [before, after] = [await older(INIT, SALE), await upgraded(INIT, SALE)];
+
+    for (const worktree of [before, after]) {
+      expect(await status(pg, worktree, after)).toMatchObject({ ahead: [], pending: [SALE], promotable: false });
+    }
+
+    // Its worktree went on to something else.
+    expect(await status(pg, await upgraded(INIT), after)).toMatchObject({ behind: [SALE], promotable: false });
+    // First its code has to be on main.
+    expect(await status(pg, before, await upgraded(INIT))).toMatchObject({ ahead: ["0001_add_sale"], pending: [] });
+    // A merge goes by what was run.
+    expect(await adapter.listAppliedMigrations(pg, "db", [after])).toEqual([INIT, SALE]);
   });
 
   it("knows a migration again that was noted by its older name", () => {

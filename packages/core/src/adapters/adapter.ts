@@ -24,6 +24,15 @@ export interface PassedOver {
   record: string;
 }
 
+/** What a promote would replace, and the main branch that goes with it. */
+export interface PromoteTarget {
+  baseDbName: string;
+  /** As {@link MigrationAdapter.lacksUpgrade} has it for that branch. */
+  lacksUpgrade: boolean;
+  /** The migrations of that branch. */
+  migrations: string[];
+}
+
 export interface MigrationAdapter {
   /**
    * Whether this adapter enforces the promote guard + snapshot drift checks.
@@ -49,8 +58,16 @@ export interface MigrationAdapter {
    * Invariant: callers comparing two databases' applied lists (e.g. via
    * {@link ./worktree-migrations.missingFrom}) must pass the SAME journalDirs to
    * both calls so both lists live in one namespace.
+   *
+   * With `onto`, as the main branch has to see it once `dbName` is promoted: an upgrade of the tool that it lacks counts as one
+   * more migration, and a migration that the upgraded tool would run again counts as not run.
    */
-  listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null>;
+  listAppliedMigrations(
+    connector: PgConnector,
+    dbName: string,
+    journalDirs?: readonly string[],
+    onto?: PromoteTarget
+  ): Promise<string[] | null>;
   /**
    * Migration names committed on `ref` — same namespace as {@link listOnDiskMigrations}.
    * `[]` when the ref/path is unreadable or the adapter tracks nothing.
@@ -81,8 +98,6 @@ export interface MigrationAdapter {
    * the tool notes what it ran. Not there for a tool that never changed that.
    */
   lacksUpgrade?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean>;
-  /** What to call such an upgrade once it was used on `dbName`, `[]` before that, and `null` when that can't be read. */
-  listUpgrades?(connector: PgConnector, dbName: string): Promise<string[] | null>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

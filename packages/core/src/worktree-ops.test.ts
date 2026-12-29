@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MigrationAdapter } from "./adapters/adapter";
+import type { MigrationAdapter, PromoteTarget } from "./adapters/adapter";
 import { DrizzleMigrationAdapter } from "./adapters/drizzle";
 import { NoneAdapter } from "./adapters/none";
 import { PrismaMigrationAdapter } from "./adapters/prisma";
@@ -2028,8 +2028,10 @@ describe("promoteWorktreeDb — success", () => {
 
     const adapter = Object.assign(new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] }), {
       lacksUpgrade: () => Promise.resolve(true),
-      listUpgrades: () => Promise.resolve(["the upgrade"]),
     });
+
+    adapter.listAppliedMigrations = (_connector, _database, _dirs, onto?: PromoteTarget) =>
+      Promise.resolve([...(onto?.lacksUpgrade ? ["the upgrade"] : []), "m1"]);
 
     const { ctx } = makeCtx(pg, adapter);
     const refusal = { code: "MIGRATIONS_AHEAD", message: expect.stringMatching(/Merge first:\nthe upgrade$/) };
@@ -2040,6 +2042,24 @@ describe("promoteWorktreeDb — success", () => {
     await expect(promoteWorktreeDb(ctx, { ...paths, mainBranch })).rejects.toMatchObject(refusal);
     expect(pg.dumps).toEqual([]);
     expect(await promoteWorktreeDb(ctx, { ...paths, mainBranch: { ...mainBranch, lacksUpgrade: false } })).toMatch(/_bak_/);
+  });
+
+  it("does not promote a migration that an upgraded tool would run again, and says how to bring it over", async () => {
+    const pg = new FakePg();
+
+    pg.dbs.add("app_dev").add("app_dev_wt_x");
+
+    for (const worktree of [["m1", "m2"], ["m1"]]) {
+      const adapter = new FakeAdapter({ "/main": ["m1", "m2"], "/wt": worktree }, {});
+
+      adapter.listAppliedMigrations = (_connector, _database, _dirs, onto?: PromoteTarget) => Promise.resolve(onto ? ["m1"] : ["m1", "m2"]);
+
+      await expect(promoteWorktreeDb(makeCtx(pg, adapter).ctx, paths)).rejects.toMatchObject({
+        code: "MIGRATIONS_PENDING",
+        message:
+          'refusing to promote: an older version of the migration tool ran 1 migration(s) in "app_dev_wt_x" after a newer one was used there, which would run them again. Run them on "app_dev" with the newer version and merge the rows instead:\nm2',
+      });
+    }
   });
 
   it("does not promote what Drizzle ran on only one of the two databases when it does not know the folder", async () => {

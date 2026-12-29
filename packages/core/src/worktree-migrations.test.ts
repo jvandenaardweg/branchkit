@@ -203,7 +203,7 @@ describe("readMigrationStatus", () => {
     listOnDiskMigrations: (dir: string) => Promise.resolve(onDisk[dir] ?? []),
   });
 
-  const ports = { connector: new FakePg(), migrations };
+  const ports = { connector: new FakePg(), migrations, naming: { baseDbName: "app_dev" } };
 
   it("judges a worktree's database by the main checkout and origin", async () => {
     expect(await readMigrationStatus(ports, "db", "/wt", { mainWorktreePath: "/main" })).toMatchObject({ state: "in_sync" });

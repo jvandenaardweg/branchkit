@@ -1543,6 +1543,18 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
   const count = blocker.migrations.length;
   const list = blocker.migrations.join("\n");
 
+  if (blocker.reason === "pending" || blocker.reason === "behind") {
+    const ran = await ctx.migrations.listAppliedMigrations(ctx.connector, copy, [mainWorktreePath, worktreePath]);
+    const again = blocker.migrations.filter((name) => ran?.includes(name));
+
+    if (again.length > 0) {
+      throw new RefusalError(
+        `refusing to promote: an older version of the migration tool ran ${again.length} migration(s) in "${source}" after a newer one was used there, which would run them again. Run them on "${ctx.naming.baseDbName}" with the newer version and merge the rows instead:\n${again.join("\n")}`,
+        { code: "MIGRATIONS_PENDING" }
+      );
+    }
+  }
+
   switch (blocker.reason) {
     case "ahead":
       if (assessment.aheadMergedUpstream.length === count) {
