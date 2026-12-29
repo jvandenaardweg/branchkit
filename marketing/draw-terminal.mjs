@@ -1,11 +1,14 @@
 // Draws terminal.png from session.ansi, which record-session.sh records. Run `node marketing/draw-terminal.mjs` after changing
 // something here, look at the picture and commit it. Needs Google Chrome.
-import { readFileSync } from "node:fs";
+// The picture is on the website, at branchkit.dev/screenshots/terminal.png. The copy next to this script stays, because other
+// sites can link to it on GitHub.
+import { copyFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
 const HERE = import.meta.dirname;
 const WWW = join(HERE, "../apps/www");
+const PICTURE = join(WWW, "public/screenshots/terminal.png");
 const { chromium } = createRequire(join(WWW, "package.json"))("playwright-core");
 
 /** In CSS pixels. The picture has twice as many. */
@@ -194,8 +197,9 @@ try {
     throw new Error("The session doesn't fit in the picture: make the text smaller, or leave out more lines.");
   }
 
-  await page.screenshot({ path: join(HERE, "terminal.png") });
-  console.log(`Drew marketing/terminal.png, ${WIDTH * 2} × ${HEIGHT * 2}`);
+  await page.screenshot({ path: PICTURE });
+  copyFileSync(PICTURE, join(HERE, "terminal.png"));
+  console.log(`Drew apps/www/public/screenshots/terminal.png and its copy in marketing, ${WIDTH * 2} × ${HEIGHT * 2}`);
 } finally {
   await browser.close();
 }
