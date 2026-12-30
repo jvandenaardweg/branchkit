@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.3](https://github.com/jvandenaardweg/branchkit/compare/v0.11.2...v0.11.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cli:** compare the migrations of every folder in merge, sync and diff ([#270](https://github.com/jvandenaardweg/branchkit/issues/270)) ([491192b](https://github.com/jvandenaardweg/branchkit/commit/491192bd8e554bf3460dbf19d467c9d91661a13c))
+
 ## [0.11.2](https://github.com/jvandenaardweg/branchkit/compare/v0.11.1...v0.11.2) (2026-12-29)
 
 

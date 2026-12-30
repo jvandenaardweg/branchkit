@@ -1,6 +1,6 @@
 {
   "name": "@branchkit/cli",
-  "version": "0.11.2",
+  "version": "0.11.3",
   "private": true,
   "description": "The Branchkit CLI: database branching for local Postgres, for you and your AI agents.",
   "author": "Jordy van den Aardweg",
