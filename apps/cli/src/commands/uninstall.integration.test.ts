@@ -288,13 +288,14 @@ suite("uninstall against a real Postgres", () => {
   });
 
   it("names a line of the hook that somebody added, and leaves it", async () => {
+    // Before the hook is there: git would run it, and it needs an installed Branchkit.
+    await worktree("add-sale");
     const hook = join(repo, ".git", "hooks", "post-checkout");
 
     mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
     writeFileSync(hook, "#!/bin/sh\necho mine\n");
     appendFileSync(hook, 'branchkit hook post-checkout "$@"\n');
     chmodSync(hook, 0o755);
-    await worktree("add-sale");
 
     expect((await uninstall("--yes")).kept).toEqual([expect.stringContaining("post-checkout: it has a line with `branchkit hook`")]);
     expect(readFileSync(hook, "utf8")).toContain("branchkit hook");
