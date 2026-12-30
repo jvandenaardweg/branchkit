@@ -60,6 +60,11 @@ jobs:
       - name: Build pg_dump and pg_restore
         run: apps/cli/scripts/pg-tools.sh darwin-arm64
 
+      # Before the test, so that a Mac without a network does not count as a broken program.
+      - name: Download what the tests need
+        run: apps/cli/scripts/test-on-mac.sh download
+        timeout-minutes: 5
+
       - name: Test
         id: test
         run: apps/cli/scripts/test-on-mac.sh darwin-arm64

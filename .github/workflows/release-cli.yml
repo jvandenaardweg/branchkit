@@ -134,8 +134,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release edit "$TAG" --prerelease
+          # Only one with its files: a newer release can be there already, and get them after this run.
           previous="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not)
-            | .tag_name | select(startswith("v") and . != env.TAG)][0]')"
+            | select(any(.assets[]; .name == "install.sh")) | .tag_name | select(startswith("v") and . != env.TAG)][0]')"
           gh release edit "$previous" --latest
           echo "::error::$TAG fails on Apple silicon, so $previous is the latest release again. Who has $TAG keeps it until the next version. Was it not the program? Then publish it again: gh workflow run release-cli.yml --ref $TAG -f tag=$TAG"
 
