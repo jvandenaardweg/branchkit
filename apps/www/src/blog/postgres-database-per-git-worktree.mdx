@@ -171,7 +171,7 @@ From now on, an agent asks you a question before it changes your dev database: a
 
 We tried both ways twice, each time with two Claude Code agents at once: one for the rename, and one for a new column. On one shared database, the agent with the rename stopped halfway, because its migration would break the other apps. With Branchkit both finished, each in a database of its own, and `shop_dev` didn’t change.
 
-Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. Git leaves `.env` out of a new worktree, and `branchkit new` only adds the address of the database, not your other settings. So let a setup script copy that file. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) has one, which Claude Code and Codex run by themselves.
+Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. Git leaves `.env` out of a new worktree, and `branchkit new` only adds the address of the database, not your other settings. So let a setup script copy that file. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) has one, which most coding agents can run by themselves.
 
 <H3 id="new">Start a branch with its own database</H3>
 
