@@ -3,7 +3,7 @@
  * and what a promote brings in and discards. The comparison is @branchkit/core's; this module
  * puts its parts together, and ./diff-lines lays them out.
  */
-import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { byAge, type MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { branchOfPrimary } from "@branchkit/core/branch-id";
 import {
   computeDataDiff,
@@ -17,10 +17,11 @@ import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import { computeSchemaDiff, type SchemaDiff } from "@branchkit/core/schema-diff";
 import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { readDbMeta } from "@branchkit/core/worktree-ops";
+import type { MigrationHistory } from "@branchkit/node/merge/start-schema";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
-import { findLogs } from "./drizzle-logs";
+import { findMigrationLogs } from "./migration-logs";
 import { comparedSoFar, tableName } from "./output/diff-lines";
 
 export interface SchemaComparison {
@@ -39,22 +40,65 @@ export interface BranchDiff extends SchemaComparison {
   data: DataDiff;
 }
 
-/** `journals`: the checkouts to read migration names from. */
-export async function compareMigrations(
-  { ctx, naming }: CliContext,
+/** A migration that one of two databases lacks. */
+export interface Lacked {
+  adapter: MigrationAdapter;
+  /** Undefined when no checkout has it. */
+  folder?: string;
+  /** What it is called: with its folder where another one has the same name. */
+  label: string;
+  madeAt: string;
+  name: string;
+}
+
+/** What was run on only one of the base and `name`, the oldest first; null when that can't be read. `dirs`: the checkouts to read names from. */
+export async function compareHistories(
+  context: CliContext,
   name: string,
-  journals: string[],
-  migrations: MigrationAdapter
-): Promise<SchemaComparison["migrations"]> {
-  if (!migrations.guardsPromote) {
+  dirs: string[],
+  histories: MigrationHistory[]
+): Promise<Record<"onlyInBase" | "onlyInBranch", Lacked[]> | null> {
+  const { ctx, naming } = context;
+
+  const read = await Promise.all(
+    histories.map(async ({ adapter }) => {
+      const [base, branch] = await Promise.all(
+        [naming.baseDbName, name].map((db) => adapter.listAppliedMigrations(ctx.connector, db, dirs))
+      );
+
+      return base && branch ? { adapter, onlyInBase: missingFrom(branch, base), onlyInBranch: missingFrom(base, branch) } : null;
+    })
+  );
+
+  const compared = read.filter((one) => one !== null);
+
+  if (compared.length < read.length) {
     return null;
   }
 
-  const [base, branch] = await Promise.all(
-    [naming.baseDbName, name].map((db) => migrations.listAppliedMigrations(ctx.connector, db, journals))
-  );
+  const lackedOf = async (side: "onlyInBase" | "onlyInBranch"): Promise<Lacked[]> => {
+    const lists = compared.map(({ adapter, [side]: names }) =>
+      Promise.all(
+        names.map(async (one) => {
+          // One that no checkout has, last.
+          const { folder, madeAt = "9" } = (await adapter.locate?.(dirs, one)) ?? {};
 
-  return base === null || branch === null ? null : { onlyInBase: missingFrom(branch, base), onlyInBranch: missingFrom(base, branch) };
+          return { adapter, folder, madeAt, name: one };
+        })
+      )
+    );
+
+    const lacked = byAge(await Promise.all(lists));
+    const last = lacked.map((one) => one.name.slice(one.name.lastIndexOf("/") + 1));
+
+    return lacked.map((one, index) => {
+      const isTwice = last.indexOf(last[index]) !== last.lastIndexOf(last[index]);
+
+      return { ...one, label: isTwice && one.folder !== undefined ? `${one.folder}/${last[index]}` : one.name };
+    });
+  };
+
+  return { onlyInBase: await lackedOf("onlyInBase"), onlyInBranch: await lackedOf("onlyInBranch") };
 }
 
 /**
@@ -73,18 +117,22 @@ export async function compareSchemas(
     branchOfPrimary(name, await readDbMeta(ctx.connector, name), await listLocalBranches(mainWorktreeRoot));
 
   const journals = worktreePath === null ? [mainWorktreeRoot] : [worktreePath, mainWorktreeRoot];
-  const compare = (folder: MigrationAdapter): ReturnType<typeof compareMigrations> => compareMigrations(context, name, journals, folder);
 
-  const [branch = null, checked, { logs, unchecked }, { diff, tables }] = await Promise.all([
+  const found = findMigrationLogs(context, name, journals);
+
+  const [branch = null, compared, { histories, logs, severalFolders }, { diff, tables }] = await Promise.all([
     worktreePath === null ? notCheckedOut() : readWorktreeIdentity(worktreePath).then((identity) => identity.branch),
-    compare(ctx.migrations),
-    findLogs(context, name, journals),
+    found.then(({ histories: all }) => compareHistories(context, name, journals, all)),
+    found,
     computeSchemaDiff(ctx.connector, naming.baseDbName, name),
   ]);
 
-  const read = [checked, ...(await Promise.all(unchecked.map(compare)))].filter((one) => one !== null);
-  const all = (side: "onlyInBase" | "onlyInBranch"): string[] => read.flatMap((one) => one[side]);
-  const migrations = read.length === 0 ? null : { onlyInBase: all("onlyInBase"), onlyInBranch: all("onlyInBranch") };
+  const labels = (lacked: Lacked[]): string[] => lacked.map(({ label }) => label);
+
+  const migrations =
+    compared === null || (histories.length === 0 && !severalFolders)
+      ? null
+      : { onlyInBase: labels(compared.onlyInBase), onlyInBranch: labels(compared.onlyInBranch) };
 
   const left = new Set(logs.map(tableKey));
   const isData = (ref: DataDiffTableRef): boolean => !left.has(tableKey(ref));

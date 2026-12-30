@@ -24,6 +24,34 @@ export interface PassedOver {
   record: string;
 }
 
+/** A migration as it is in a checkout. */
+export interface LocatedMigration {
+  /** The migrations folder that it is in, relative to the top of the checkout. */
+  folder: string;
+  /** When it was made, as digits that sort by time. Empty when nothing says that, as for a baseline `0_init`. */
+  madeAt: string;
+  /** Null for a tool without SQL files. */
+  sql: string | null;
+}
+
+/** The time at the start of the name of a migration, for {@link LocatedMigration.madeAt}. */
+export const timeInName = (name: string): string => /^\d{8}T?\d{4,6}/.exec(name)?.[0].replace("T", "") ?? "";
+
+/** What is in `lists` as one list, the oldest first. Each keeps its own order: in that one it was run. */
+export function byAge<T extends Pick<LocatedMigration, "madeAt">>(lists: T[][]): T[] {
+  const aged = lists.flatMap((list) => {
+    let age = "";
+
+    return list.map((item) => {
+      age = item.madeAt > age ? item.madeAt : age;
+
+      return { age, item };
+    });
+  });
+
+  return aged.toSorted((one, other) => Number(one.age > other.age) - Number(one.age < other.age)).map(({ item }) => item);
+}
+
 /** What a promote would replace, and the main branch that goes with it. */
 export interface PromoteTarget {
   baseDbName: string;
@@ -88,6 +116,13 @@ export interface MigrationAdapter {
    * to refuse the latter instead of failing open.
    */
   hasMigrationsSource(worktreeDir: string): Promise<boolean>;
+  /** The migration `name` in the first of the checkouts `dirs` that has it; null when none has. */
+  locate?(dirs: readonly string[], name: string): Promise<LocatedMigration | null>;
+  /**
+   * Those of {@link listAppliedMigrations} that somebody only marked as run in `dbName`, such as a baseline of the tables that a
+   * database had before the tool. Not there for a tool that doesn't note that.
+   */
+  listMarkedMigrations?(connector: PgConnector, dbName: string): Promise<string[]>;
   /**
    * Of the migrations `names`, which `dbName` lacks, those that {@link migrateCommand} passes over there. Not there for a tool
    * that runs whatever a database lacks. `journalDirs`: as in {@link listAppliedMigrations}.

@@ -611,7 +611,7 @@ suite("the commands of a checkout when something is off", () => {
       const { code, err } = await inFeature(["promote", "--yes"], true);
 
       expect(code).toBe(2);
-      expect(err).toContain("this repo has several migration folders, and Branchkit can check only one");
+      expect(err).toContain("this repo has several migration folders, and a promote can check only one");
       expect(JSON.parse((await inFeature(["promote", "--yes", "--json"])).out)).toMatchObject({ code: "MIGRATIONS_UNCHECKED" });
       expect(err).toMatch(/ checked: +prisma\/migrations\n +not checked: +packages\/shop\/prisma\/migrations\n/);
       expect(await dbNames()).toEqual(["shop", own, "shop_snapshot"]);
@@ -619,7 +619,7 @@ suite("the commands of a checkout when something is off", () => {
 
       expect(status).toMatchObject({
         code: 0,
-        out: expect.stringContaining("not checked: the migrations in packages/shop/prisma/migrations."),
+        out: expect.stringContaining("not checked here: the migrations in packages/shop/prisma/migrations."),
       });
 
       // The way that the refusal names.

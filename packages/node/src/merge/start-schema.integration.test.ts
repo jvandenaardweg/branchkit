@@ -6,7 +6,6 @@ import { join } from "node:path";
 
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { type DrizzleLogs, DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
-import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { writeFiles } from "@branchkit/core/testing/write-files";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
@@ -14,7 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { createConnector } from "../pg-client";
 import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
-import { migrateStart } from "./start-schema";
+import { migrateStart, type MigrationHistory } from "./start-schema";
 
 const SCHEMA = `
   CREATE TABLE _prisma_migrations (id text PRIMARY KEY DEFAULT gen_random_uuid(), migration_name text NOT NULL, finished_at timestamptz DEFAULT now(),
@@ -72,17 +71,18 @@ suite("the start of a branch, and migrations", () => {
 
   const bringAlong = async (
     db: MergeDatabases,
-    adapter: MigrationAdapter = new PrismaMigrationAdapter(),
+    adapter: MigrationAdapter | MigrationHistory[] = new PrismaMigrationAdapter(),
     logs?: DrizzleLogs
   ): Promise<MergeStart> =>
     migrateStart(
       {
-        adapter,
         connectionString: server.url,
         connector: createConnector(server.url),
         dirs: [dir],
+        histories: Array.isArray(adapter) ? adapter : [{ adapter }],
         logs,
         onEvent: ({ data, type }) => type.startsWith("step") && log.push(`${type} ${data}`),
+        severalFolders: Array.isArray(adapter),
       },
       await db.start(),
       db.names
@@ -97,6 +97,14 @@ suite("the start of a branch, and migrations", () => {
 
     return `"${process.execPath}" -e 'eval(Buffer.from("${Buffer.from(script).toString("base64")}", "base64").toString())'`;
   }
+
+  /** A tool without SQL files, as Prisma 8 is, that runs its migrations with `command`. */
+  const withoutSql = (prisma: PrismaMigrationAdapter, command: string): MigrationAdapter =>
+    Object.assign(Object.create(prisma) as MigrationAdapter, {
+      listAppliedMigrations: prisma.listAppliedMigrations.bind(prisma),
+      migrateCommand: command,
+      migrationsDir: () => null,
+    });
 
   it("runs what both databases have, so that only what people changed is merged", async () => {
     const db = await create();
@@ -956,7 +964,7 @@ suite("the start of a branch, and migrations", () => {
       const names = { ...db.names, base: "gone" };
 
       const request = {
-        adapter: new PrismaMigrationAdapter(),
+        histories: [{ adapter: new PrismaMigrationAdapter() }],
         connectionString: server.url,
         connector: createConnector(server.url),
         dirs: [dir],
@@ -1160,14 +1168,7 @@ suite("the start of a branch, and migrations", () => {
 
     await db.run("base", sql);
     await db.run("branch", sql);
-    const prisma = new PrismaMigrationAdapter();
-
-    const adapter = (command: string): MigrationAdapter =>
-      Object.assign(Object.create(prisma) as MigrationAdapter, {
-        listAppliedMigrations: prisma.listAppliedMigrations.bind(prisma),
-        migrateCommand: command,
-        migrationsDir: () => null,
-      });
+    const adapter = (command: string): MigrationAdapter => withoutSql(new PrismaMigrationAdapter(), command);
 
     await expect(bringAlong(db, adapter("true"))).rejects.toMatchObject({
       code: "MIGRATIONS_FAILED",
@@ -1187,6 +1188,188 @@ suite("the start of a branch, and migrations", () => {
     await rm(join(dir, "prisma/migrations/20260299000000_later"), { recursive: true });
     await bringAlong(db, adapter(runs(sql)));
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+  });
+
+  it("runs a tool's own command in the package with its config, in one of several folders", async () => {
+    const db = await create();
+
+    const sql =
+      "INSERT INTO customers (email) VALUES ('new@x.dev'); INSERT INTO _prisma_migrations (migration_name) VALUES ('20260207000000_note')";
+
+    await db.run("base", sql);
+    await db.run("branch", sql);
+    await writeFiles(dir, { "prisma/shop/prisma.config.ts": "", "prisma/users/schema.prisma": "" });
+
+    const prisma = new PrismaMigrationAdapter("prisma/shop/db/migrations/app");
+    const bring = (command: string): Promise<MergeStart> => bringAlong(db, [{ adapter: withoutSql(prisma, command), table: "shop" }]);
+
+    await writeFiles(dir, { "prisma/shop/db/migrations/app/20260299000000_later/migration.sql": "SELECT 1" });
+    await expect(bring("exit 3")).rejects.toThrow(`in ${dir}/prisma/shop first`);
+    await rm(join(dir, "prisma/shop/db/migrations/app/20260299000000_later"), { recursive: true });
+    // Not that a promote works without: with several folders it refuses.
+    await expect(bring("exit 3")).rejects.toThrow("and a merge needs that. `branchkit diff` shows the rows, to bring them over by hand");
+    await bring(`test -f prisma.config.ts && ${runs(sql)}`);
+    expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+  });
+
+  describe("in several folders", () => {
+    const CHANGE = "20260201000000_change";
+    const shop = { adapter: new PrismaMigrationAdapter(), table: "shop" };
+    const users = { adapter: new PrismaMigrationAdapter("prisma/users/migrations", undefined, "users"), table: "users" };
+
+    const createBoth = (): Promise<MergeDatabases> =>
+      create(`CREATE SCHEMA users; CREATE TABLE users._prisma_migrations (LIKE _prisma_migrations INCLUDING ALL);
+        CREATE TABLE users.role (id serial PRIMARY KEY, name text)`);
+
+    /** Runs a migration of the other folder in both databases. */
+    const migrateUsers = async (db: MergeDatabases, name: string, text: string): Promise<void> => {
+      await writeFiles(dir, { [`prisma/users/migrations/${name}/migration.sql`]: text });
+
+      for (const which of ["base", "branch"] as const) {
+        await db.run(which, `SET search_path = users; ${text}; INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
+      }
+    };
+
+    /** What was run on the start. */
+    const steps = async (db: MergeDatabases, histories: MigrationAdapter | MigrationHistory[]): Promise<string[]> => {
+      log.length = 0;
+      await bringAlong(db, histories);
+
+      return log.flatMap((line) => /^step:start run (.*) on the data/.exec(line)?.[1].split(", ") ?? []);
+    };
+
+    it("runs each migration once, also when two have the same name", async () => {
+      const db = await createBoth();
+      const text = "INSERT INTO role (name) VALUES ('admin')";
+
+      await migrate(db, ["base", "branch"], CHANGE, "ALTER TABLE customers ADD COLUMN age int");
+      expect(await steps(db, [shop, users])).toEqual([CHANGE]);
+      await migrateUsers(db, CHANGE, text);
+      expect(await steps(db, [shop, users])).toEqual([CHANGE]);
+      expect(await steps(db, [shop, users])).toEqual([]);
+      // Also in another order, when the table got another name, and when the project has a single folder now.
+      expect(await steps(db, [users, { ...shop, table: "moved" }])).toEqual([]);
+      expect(await steps(db, users.adapter)).toEqual([]);
+      expect(await db.run("start", "SELECT name FROM users.role")).toEqual([{ name: "admin" }]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+    });
+
+    it("runs none again that was run while the project had a single folder", async () => {
+      const db = await createBoth();
+
+      await migrate(db, ["base", "branch"], CHANGE, "UPDATE orders SET total = total * 100");
+      expect(await steps(db, shop.adapter)).toEqual([CHANGE]);
+      await migrateUsers(db, "20260201000000_role", "INSERT INTO role (name) VALUES ('admin')");
+      expect(await steps(db, [users, shop])).toEqual(["20260201000000_role"]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+    });
+
+    it("runs them in the order in which they were made, as one can build on one of another folder", async () => {
+      const db = await createBoth();
+
+      await migrate(db, ["base", "branch"], "20260201000000_code", "ALTER TABLE customers ADD COLUMN code int UNIQUE");
+      await migrateUsers(db, "20260202000000_link", "ALTER TABLE role ADD COLUMN code int REFERENCES public.customers (code)");
+      await migrate(db, ["base", "branch"], "20260203000000_role", "ALTER TABLE customers ADD COLUMN role int REFERENCES users.role");
+      expect(await steps(db, [users, shop])).toEqual(["20260201000000_code", "20260202000000_link", "20260203000000_role"]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+    });
+
+    it("makes the schema of a folder that is new, as Prisma does", async () => {
+      const db = await create();
+      const text = "CREATE TABLE role (id serial PRIMARY KEY, name text)";
+
+      await writeFiles(dir, { "prisma/users/migrations/0_init/migration.sql": text });
+
+      for (const which of ["base", "branch"] as const) {
+        await db.run(
+          which,
+          `CREATE SCHEMA users; CREATE TABLE users._prisma_migrations (LIKE _prisma_migrations INCLUDING ALL); SET search_path = users; ${text};
+            INSERT INTO _prisma_migrations (migration_name) VALUES ('0_init')`
+        );
+      }
+
+      await db.run("branch", "INSERT INTO users.role (name) VALUES ('admin')");
+      expect(await steps(db, [shop, users])).toEqual(["0_init"]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ inserted: 1 }] });
+    });
+
+    it("leaves out the baseline of a tool that is new since the branch began: its tables were there", async () => {
+      const db = await create("CREATE TABLE role (id serial PRIMARY KEY, name text)");
+      const baseline = "CREATE TABLE role (id serial PRIMARY KEY, name text)";
+      const more = "ALTER TABLE role ADD COLUMN rank int";
+
+      await writeFiles(dir, { "prisma/users/migrations/0_init/migration.sql": baseline });
+      await writeFiles(dir, { "prisma/users/migrations/20260202000000_rank/migration.sql": more });
+
+      for (const which of ["base", "branch"] as const) {
+        await db.run(which, "CREATE SCHEMA users; CREATE TABLE users._prisma_migrations (LIKE _prisma_migrations INCLUDING ALL)");
+        await db.run(which, "ALTER TABLE users._prisma_migrations ADD COLUMN applied_steps_count int");
+        await db.run(which, "INSERT INTO users._prisma_migrations (migration_name, applied_steps_count) VALUES ('0_init', 0)");
+        await db.run(which, "INSERT INTO users._prisma_migrations (migration_name, applied_steps_count) VALUES ('20260202000000_rank', 1)");
+        await db.run(which, more);
+      }
+
+      const adapter = new PrismaMigrationAdapter("prisma/users/migrations", undefined, "users");
+
+      await writeFiles(dir, { "prisma/users/migrations/20260202000000_rank/migration.sql": `SET search_path = public; ${more}` });
+      expect(await steps(db, [shop, { adapter, table: "users" }])).toEqual(["20260202000000_rank"]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+    });
+
+    describe("of Drizzle before 1.0, in one table", () => {
+      const [LOG, RAISE] = ["drizzle.__drizzle_migrations", "UPDATE orders SET total = total * 100"];
+
+      const createLog = async (): Promise<MergeDatabases> =>
+        create(`CREATE SCHEMA drizzle; CREATE TABLE ${LOG} (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);`);
+
+      /** One in the folder `folder`, made on `day`. */
+      const write = (folder: string, day: number, sql: string): Promise<string> =>
+        writeFiles(dir, {
+          [`prisma/${folder}/0001_raise.sql`]: sql,
+          [`prisma/${folder}/meta/_journal.json`]: JSON.stringify({
+            entries: [{ idx: 1, tag: "0001_raise", when: Date.UTC(2026, 0, day) }],
+          }),
+        });
+
+      const run = async (db: MergeDatabases, day: number, sql: string): Promise<void> => {
+        for (const which of ["base", "branch"] as const) {
+          await db.run(which, `${sql}; INSERT INTO ${LOG} (hash, created_at) VALUES ('raise', ${Date.UTC(2026, 0, day)})`);
+        }
+      };
+
+      const drizzle = (folder: string, ...beside: string[]): DrizzleMigrationAdapter =>
+        new DrizzleMigrationAdapter(`prisma/${folder}`, undefined, { beside: beside.map((one) => `prisma/${one}`) });
+
+      const several = (...folders: [string, ...string[]]): MigrationHistory[] => [shop, { adapter: drizzle(...folders), table: LOG }];
+
+      it("knows one that is called by its folder, once that folder was moved", async () => {
+        const db = await createLog();
+
+        await write("a", 5, "SELECT 1");
+        await write("b", 6, RAISE);
+        await run(db, 6, RAISE);
+        expect(await steps(db, several("a", "b"))).toEqual(["prisma/b/0001_raise"]);
+        await write("c", 6, RAISE);
+        expect(await steps(db, several("a", "c"))).toEqual([]);
+        expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+      });
+
+      it.each([
+        ["while the project had several folders", () => several("b", "c")],
+        ["while it had a single one", () => drizzle("b")],
+      ])("knows one that was run %s, once another folder has one with its name", async (_, before) => {
+        const db = await createLog();
+
+        await write("b", 6, RAISE);
+        await run(db, 6, RAISE);
+        expect(await steps(db, before())).toEqual(["0001_raise"]);
+        await write("a", 7, "UPDATE customers SET plan = plan || '!'");
+        await run(db, 7, "UPDATE customers SET plan = plan || '!'");
+        // The name now says the one of the other folder.
+        expect(await steps(db, several("a", "b"))).toEqual(["0001_raise"]);
+        expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+      });
+    });
   });
 
   it("runs a migration in the schema of the connection string, as Prisma does", async () => {
@@ -1209,7 +1392,7 @@ suite("the start of a branch, and migrations", () => {
     const db = await create();
 
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
-    await bringAlong(db, new NoneAdapter());
+    await bringAlong(db, []);
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ updated: 1 }] });
     await db.run("base", "DROP TABLE _prisma_migrations");
 

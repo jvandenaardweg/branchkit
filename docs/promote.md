@@ -72,8 +72,9 @@ check, and it says so. It still refuses when Drizzle ran a migration on only one
 branch has the first migration of the project, so merge the code first. If your main branch has migrations already, Branchkit
 didn't find them. Name their folder with `migrations` in [`branchkit.json`](settings.md#share-the-settings-with-your-team).
 
-It can check only one folder with migrations, so in a project with several it refuses and names them. Use [`merge`](merge.md)
-there.
+It can check only one folder with migrations, so in a project with
+[several](prisma-and-drizzle.md#several-folders-with-migrations) it refuses and names them. Use [`merge`](merge.md) there, which
+checks all of them.
 
 ## Details
 

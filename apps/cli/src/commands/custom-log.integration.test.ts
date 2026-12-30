@@ -238,7 +238,11 @@ suite("a log of Drizzle with another name", () => {
 
       expect(code).toBe(2);
       expect(err).toContain(`shop lacks migrations that ${own} has: ${nameOf("store", 3)}`);
-      expect(err).toContain("npx drizzle-kit migrate` (from the folder with the Drizzle config of packages/b/drizzle) in");
+
+      expect(err).toContain(
+        `npx drizzle-kit migrate\` in the folder of ${project.repo} with the Drizzle config of packages/b/drizzle, then`
+      );
+
       expect(err).not.toContain("psql");
       expect(err).not.toContain(`${own} lacks`);
     }, 60_000);

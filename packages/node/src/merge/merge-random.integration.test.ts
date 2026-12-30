@@ -855,13 +855,13 @@ suite.each([
     }
 
     const adapter = Object.assign(new PrismaMigrationAdapter(), {
-      readMigrationSql: (_dir: string, name: string) => Promise.resolve(migrations.get(name) ?? null),
+      locate: (_dirs: readonly string[], name: string) => Promise.resolve({ folder: "", madeAt: "", sql: migrations.get(name) ?? null }),
     });
 
     const { url } = mixed;
 
     await migrateStart(
-      { adapter, connectionString: url, connector: createConnector(url), dirs: ["."], onEvent: () => {} },
+      { histories: [{ adapter }], connectionString: url, connector: createConnector(url), dirs: ["."], onEvent: () => {} },
       await mixed.start(),
       mixed.names
     );

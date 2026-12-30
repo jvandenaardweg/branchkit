@@ -250,6 +250,20 @@ If none of them are, for example because you made all your migrations again, Bra
 own. `branchkit ls` then shows your migrations as `pending`, and `promote` refuses. `merge` stops when something changed in that
 table, and names it. To merge the other tables, add `--skip` with that name.
 
+### Several folders with migrations
+
+A project can have more than one folder with migrations for the same database, for example one of Prisma and one of Drizzle.
+`merge`, `sync` and `diff` compare the migrations of all of them. When one ran on only one of the two databases, `merge` stops. It
+names the migration, the command that runs it and where to run that. A folder of which nothing ran on either database can be for
+another database, so `merge` says nothing about it.
+
+With Prisma 7 in such a project, run `branchkit run -- npx prisma migrate deploy` where this page says `migrate dev`. When
+`migrate dev` finds tables that another tool made, it wants to delete everything in the schema first. It asks before it does.
+
+`ls` and `status` go by the migrations of one folder, and `status` names the others. Because of that, [`promote`
+refuses](promote.md#when-it-refuses). To choose another folder, name it with `migrations` in
+[`branchkit.json`](settings.md#share-the-settings-with-your-team).
+
 ### Versions
 
 We tested this page with Prisma 7.10.1, Prisma 8.0.1, Drizzle Kit 0.31.11 and Drizzle Kit 1.0.0-rc.6. That last one is a release

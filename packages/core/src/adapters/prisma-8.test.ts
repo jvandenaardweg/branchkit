@@ -8,7 +8,7 @@ import type { PgConnector, SqlClient } from "../pg-ports";
 import { interceptQueries } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { DirEntry, RefTreeReader } from "./adapter";
-import { findPrisma8MigrationsPath, Prisma8MigrationAdapter } from "./prisma-8";
+import { findPrisma8Folder, findPrisma8MigrationsPath, Prisma8MigrationAdapter } from "./prisma-8";
 
 const INIT = "20260101T0900_init";
 const COUPON = "20260102T0900_coupon";
@@ -224,6 +224,13 @@ describe("listAppliedMigrations", () => {
     expect(await adapter.listAppliedMigrations(connect({ ledger: [[INIT, null, "h1"]], signature: "h1" }), "db", [root])).toEqual([]);
   });
 
+  it("finds a migration in any of the checkouts, which has no SQL", async () => {
+    const [main, branch] = [await repo([[INIT, null, "h1"]]), await repo([[COUPON, "h1", "h2"]])];
+
+    expect(await adapter.locate([main, branch], COUPON)).toEqual({ folder: "migrations/app", madeAt: "202601020900", sql: null });
+    expect(await adapter.locate([main], COUPON)).toBeNull();
+  });
+
   it("does not call a database that `db update` moved in sync", async () => {
     const root = await repo([[INIT, null, "h1"]]);
 
@@ -380,4 +387,33 @@ it("has Prisma 8's own command run, and guards a promote", () => {
 it("offers no SQL to inspect, because Prisma 8 migrations are not .sql files", async () => {
   expect(adapter.migrationsDir()).toBeNull();
   expect(await adapter.readMigrationSql()).toBeNull();
+});
+
+describe("the folder that Prisma 8 ran on the databases of a project", () => {
+  const FOLDERS = ["migrations/app", "users/app"];
+
+  const find = async (...databases: Db[]): Promise<string | null> => {
+    const [root, other] = [await repo([[INIT, null, "h1"]]), await repo([[COUPON, "u0", "u1"]])];
+
+    await rename(join(other, "migrations"), join(root, "users"));
+
+    const connector: PgConnector = { withClient: (name, fn) => connect(databases[Number(name)]).withClient(name, fn) };
+
+    return findPrisma8Folder(connector, [...databases.keys()].map(String), FOLDERS, [join(root, "gone"), root]);
+  };
+
+  it("is the one with the contract that one of them has, which a migration leads to or from", async () => {
+    const ledger: Db["ledger"] = [[COUPON, null, "u1"]];
+
+    expect(await find({ ledger, signature: "u1" })).toBe("users/app");
+    expect(await find({}, { ledger, signature: "u0" })).toBe("users/app");
+    expect(await find({ ledger, signature: "h1" }, { signature: "u1" })).toBe("migrations/app");
+  });
+
+  it("is the first when nobody has that contract, and none when nothing was run", async () => {
+    expect(await find({ ledger: [["", null, "h9"]], signature: "h9" })).toBe("migrations/app");
+    // Only signed: that runs nothing.
+    expect(await find({ signature: "u1" }, {})).toBeNull();
+    expect(await findPrisma8Folder(connect({ ledger: [["", null, "h9"]], signature: "h9" }), ["db"], [], [])).toBeNull();
+  });
 });

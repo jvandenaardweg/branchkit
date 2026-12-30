@@ -36,6 +36,31 @@ describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
     ]);
   });
 
+  it("finds a migration in its own folder first, and then in those beside it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "branchkit-prisma-"));
+
+    await writeFiles(root, {
+      "shop/migrations/0_init/migration.sql": "-- shop",
+      "users/migrations/0_init/migration.sql": "-- users",
+      "users/migrations/20260102030405_users/migration.sql": "-- more",
+    });
+
+    const adapter = new PrismaMigrationAdapter("shop/migrations", undefined, undefined, ["users/migrations"]);
+    const locate = (name: string) => adapter.locate([join(root, "gone"), root], name);
+
+    expect(await locate("0_init")).toEqual({ folder: "shop/migrations", madeAt: "", sql: "-- shop" });
+    expect(await locate("20260102030405_users")).toEqual({ folder: "users/migrations", madeAt: "20260102030405", sql: "-- more" });
+    expect(await locate("20260103000000_gone")).toBeNull();
+  });
+
+  it("lists what somebody only marked as run", async () => {
+    const connector = fakeConnector((text) =>
+      Promise.resolve({ rows: text.includes(`"log"."_prisma_migrations"`) ? [{ name: "0_init" }] : [] })
+    );
+
+    expect(await new PrismaMigrationAdapter(undefined, undefined, "log").listMarkedMigrations(connector, "db")).toEqual(["0_init"]);
+  });
+
   it("treats a missing _prisma_migrations table (42P01) as no migrations applied", async () => {
     const adapter = new PrismaMigrationAdapter();
 
