@@ -128,7 +128,7 @@ suite("prune against a real Postgres", () => {
     expect(asJson.code).toBe(2);
 
     expect(JSON.parse(asJson.out)).toEqual({
-      error: expect.stringMatching(/This DROPS 1 database .* Pass --yes/),
+      error: expect.stringMatching(/This DROPS 1 database .* then pass --yes/),
       code: "NEEDS_YES",
       refused: true,
     });

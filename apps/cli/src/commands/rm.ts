@@ -7,19 +7,25 @@ import { isMadeForBranch } from "@branchkit/core/worktree-link";
 import { listCheckpoints } from "@branchkit/core/worktree-ops";
 
 import { dropBranchDb } from "../actions/branch-db";
+import { notInBase } from "../actions/lost-rows";
 import type { CliContext } from "../context";
 import { goneLines, otherSettings } from "../env-owner";
 import { type Globals, type Io, print } from "../io";
 import { escaped } from "../output/text";
-import { askAbout, holderOf, onBranch, pointBack, sameBranch, type Target, warnLeftBehind } from "./target";
+import { askAbout, holderOf, onBranch, pointBack, sameBranch, sayLost, type Target, warnLeftBehind } from "./target";
 
 /** `rm` — destructive: drop the database of a worktree or branch, and its checkpoints. */
 export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
   /** The names of the checkpoints that went with it; null when nobody agreed. */
-  const drop = async (context: CliContext, dbName: string): Promise<Awaited<ReturnType<typeof dropBranchDb>> | null> => {
+  const drop = async (
+    context: CliContext,
+    dbName: string,
+    find: () => Promise<string | null>
+  ): Promise<Awaited<ReturnType<typeof dropBranchDb>> | null> => {
     const ask = await askAbout(context, globals, io, [dbName]);
 
     await warnLeftBehind(context, io, dbName);
+    await sayLost(globals, io, find);
 
     return (await ask(`This DROPS database "${dbName}" and its checkpoints.`)) ? dropBranchDb(context, dbName) : null;
   };
@@ -41,7 +47,7 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
       return;
     }
 
-    const checkpoints = await drop(target, dbName);
+    const checkpoints = await drop(target, dbName, async () => (exists ? notInBase(target, dbName, target.worktreePath) : null));
 
     if (checkpoints === null) {
       return;
@@ -75,7 +81,7 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
       });
     }
 
-    const checkpoints = await drop(context, dbName);
+    const checkpoints = await drop(context, dbName, () => notInBase(context, dbName, null));
 
     if (checkpoints !== null) {
       print(globals, io, { checkpoints, database: dbName, dropped: true }, `dropped ${dbName}`);

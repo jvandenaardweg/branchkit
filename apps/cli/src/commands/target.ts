@@ -232,6 +232,15 @@ export async function warnLeftBehind({ ctx, naming }: CliContext, io: Io, dbName
   }
 }
 
+/** Says what `find` finds that is lost, to who still has to say yes: with `--yes` nobody reads it, and it can take a while. */
+export async function sayLost(globals: Globals, io: Io, find: () => Promise<string | null>): Promise<void> {
+  const text = globals.yes ? null : await find();
+
+  if (text !== null) {
+    io.err(escaped(text));
+  }
+}
+
 /** This checkout's own database, for a command that can't do without: refuses to `what` when it has none. */
 export async function ownDb(target: Target, what: string): Promise<string> {
   const { checkout } = target;

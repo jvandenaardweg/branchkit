@@ -477,7 +477,7 @@ suite("merge when something is off", () => {
         expect({ code, json: JSON.parse(out) }).toEqual({
           code: 2,
           json: {
-            error: expect.stringContaining(` Pass --yes --plan ${plan} once the user has agreed to this`),
+            error: expect.stringContaining(` Ask first, then pass --yes --plan ${plan}`),
             code: "NEEDS_YES",
             refused: true,
           },

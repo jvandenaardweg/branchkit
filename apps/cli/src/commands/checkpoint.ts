@@ -5,10 +5,11 @@ import { RefusalError } from "@branchkit/core/errors";
 import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import { dropCheckpoint, existingCheckpoint, listCheckpoints, restoreCheckpoint, saveCheckpoint } from "@branchkit/core/worktree-ops";
 
+import { notInCheckpoint } from "../actions/lost-rows";
 import { type Globals, type Io, print } from "../io";
 import { formatAge } from "../output/text";
 import { table } from "../output/text-width";
-import { askAbout, closingClients, ownDb, type Target, withTarget } from "./target";
+import { askAbout, closingClients, ownDb, sayLost, type Target, withTarget } from "./target";
 
 const noCheckpoints = ({ baseDbName }: NamingConfig): string =>
   `the primary checkout works on the base database ${baseDbName}, which has no checkpoints — they belong to a branch's own database`;
@@ -47,6 +48,8 @@ export function runCheckpointRestore(globals: Globals, io: Io, name: string): Pr
     const prompt = `This ROLLS BACK database "${dbName}" to checkpoint "${checkpoint}" — everything written since is lost.`;
     const checkpointDb = await existingCheckpoint(target.ctx, dbName, name);
     const ask = await askAbout(target, globals, io, [dbName, checkpointDb]);
+
+    await sayLost(globals, io, () => notInCheckpoint(target, dbName, checkpointDb, checkpoint));
 
     if (!(await ask(prompt))) {
       return;

@@ -32,7 +32,7 @@ branchkit reset --json | jq
 
 ```json
 {
-  "error": "nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Pass --yes once the user has agreed to this",
+  "error": "nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Ask first, then pass --yes",
   "code": "NEEDS_YES",
   "refused": true
 }

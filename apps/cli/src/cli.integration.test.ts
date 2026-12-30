@@ -1545,7 +1545,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect(err).toContain("1 new · 1 changed · 1 only in base");
 
       expect(err).toMatch(
-        / · 1 base row will be overwritten · 1 base row will be lost\nerror: nothing is done yet\. This REPLACES e2e_promote .* Pass --yes/
+        / · 1 base row will be overwritten · 1 base row will be lost\nerror: nothing is done yet\. This REPLACES e2e_promote .* Ask first, then pass --yes/
       );
 
       expect(await names("e2e_promote")).toBe("1a 2b 9z");
@@ -2044,7 +2044,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
 
       expect(await mergeIn(main, ...settled)).toMatchObject({
         code: 2,
-        json: { error: expect.stringContaining("Pass --yes"), code: "NEEDS_YES", refused: true },
+        json: { error: expect.stringContaining("then pass --yes"), code: "NEEDS_YES", refused: true },
       });
 
       const declined = await mergeText(main, false, ...settled);
@@ -2102,7 +2102,14 @@ warning: ${stayBehind}`,
         };
 
         await runCli([command, "--worktree", worktree, "--url", uriFor(BASE)], io);
-        expect(asked).toEqual([`warning: ${warning}`, expect.stringMatching(/^This (?:DROP|REPLACE)S database/), "aborted"]);
+
+        expect(asked).toEqual([
+          `warning: ${warning}`,
+          expect.stringMatching(/^→ compare /),
+          expect.stringMatching(/^only in e2e_merge_dev_prices, compared with e2e_merge: /),
+          expect.stringMatching(/^This (?:DROP|REPLACE)S database/),
+          "aborted",
+        ]);
       }
 
       const taken = [{ deleted: 1, inserted: 0, table: "item", updated: 2 }];
@@ -2491,7 +2498,7 @@ warning: ${stayBehind}`,
       expect({ code, json }, command.join(" ")).toEqual({
         code: 2,
         json: {
-          error: expect.stringMatching(new RegExp(`^nothing is done yet\\. ${question}.* Pass --yes`)),
+          error: expect.stringMatching(new RegExp(`^nothing is done yet\\. ${question}.* Ask first, then pass --yes`)),
           code: "NEEDS_YES",
           refused: true,
         },
