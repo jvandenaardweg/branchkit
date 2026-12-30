@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.4](https://github.com/jvandenaardweg/branchkit/compare/v0.11.3...v0.11.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cli:** don't point to a merge that refuses in diff ([#273](https://github.com/jvandenaardweg/branchkit/issues/273)) ([9da1da8](https://github.com/jvandenaardweg/branchkit/commit/9da1da8f036b1b08dff8ef30ab1104e7ba1f0b9d))
+
 ## [0.11.3](https://github.com/jvandenaardweg/branchkit/compare/v0.11.2...v0.11.3) (2026-12-30)
 
 
