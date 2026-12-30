@@ -118,6 +118,14 @@ describe("a page", () => {
     }
   });
 
+  it("lets the browser get the next page while someone points at its link", async () => {
+    for (const path of ["/", "/docs", "/blog"]) {
+      const [, rules] = (await render(path)).match(/<script type="speculationrules"[^>]*>(.*?)<\/script>/) ?? [];
+
+      expect(JSON.parse(rules).prefetch).toMatchObject([{ eagerness: "moderate" }]);
+    }
+  });
+
   it("lists every article under /blog", async () => {
     const html = await render("/blog");
 

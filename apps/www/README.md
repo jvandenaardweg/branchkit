@@ -191,6 +191,10 @@ Cloudflare's Web Analytics shows page views, which sites visitors come from and 
 in the Cloudflare dashboard, not in this repo: Cloudflare adds its script to every page on the way to the visitor, so it isn't
 in the build. It sets no cookies. Ad blockers stop it, so it misses some visitors.
 
+Chrome and Edge get a page as soon as someone points at a link to it (`PREFETCH` in `src/routes/__root.tsx`). Cloudflare's own count of
+requests has those too, also when nobody opens the page. Such a request has `prefetch` in its `Sec-Purpose` header, and asks for the page without its
+scripts. Web Analytics counts a page only once it is opened.
+
 ## Keeping our own tests out of the numbers
 
 Everything we run against branchkit.dev ourselves has `branchkit-test` in its user agent: page checks,
