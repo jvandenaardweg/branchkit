@@ -101,7 +101,10 @@ it.each(ARTICLES)("shows the JSON in %s with one field per line", (file) => {
     const json = parse(code);
 
     if (typeof json === "object") {
-      expect(code).toBe(JSON.stringify(json, null, 2));
+      // The formatter keeps a list with one text on its line.
+      const pretty = JSON.stringify(json, null, 2).replaceAll(/\[\s+("[^"\n]*")\s+\]/g, "[$1]");
+
+      expect(code).toBe(pretty);
     }
   }
 });
