@@ -2,16 +2,19 @@
  * `branchkit use-base`: this worktree, or in the primary checkout its branch, stays on the base.
  */
 import { chooseBase, onBaseAnyhow } from "../actions/branch-db";
-import { locateRepo } from "../context";
-import { folderOf, type Globals, type Io, print } from "../io";
+import { type Globals, type Io, print } from "../io";
 import { escaped } from "../output/text";
-import { holderOf, rememberUrl, reportRailsTests, reportRedirect, sameBranch, withTarget } from "./target";
+import { atBranch, holderOf, rememberUrl, reportRailsTests, reportRedirect, sameBranch, withTarget } from "./target";
 
-/** `use-base` — keep this worktree, or this branch in the primary checkout, on the shared base database, and remember that so nothing asks again. */
-export async function runUseBase(globals: Globals, io: Io): Promise<void> {
-  const place = await locateRepo(folderOf(globals));
+/**
+ * `use-base` — keep this worktree, or this branch in the primary checkout, on the shared base database, and remember that so nothing asks
+ * again. `name`: the branch to do that for from here.
+ */
+export async function runUseBase(globals: Globals, io: Io, name?: string): Promise<void> {
+  const at = await atBranch(globals, name);
+  const { place } = at;
 
-  await withTarget({ ...globals, place: { ...place, identity: onBaseAnyhow(place.identity) } }, io, async (target) => {
+  await withTarget({ ...at, place: { ...place, identity: onBaseAnyhow(place.identity) } }, io, async (target) => {
     const { checkout, naming } = target;
     const { baseDbName } = naming;
     const refusal = "refusal" in checkout ? checkout.refusal : null;

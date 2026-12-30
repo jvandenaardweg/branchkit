@@ -31,12 +31,25 @@ interface Asked {
   words: string[];
 }
 
+/** `typed` with the branch in front of the table, for who typed them the other way round: `diff products add-sale`. */
+async function branchFirst(target: Target, typed: string[]): Promise<string[]> {
+  const [first, second, ...rest] = typed;
+  const { ctx, mainWorktreeRoot } = target;
+
+  const isOne = async (name: string): Promise<boolean> =>
+    (await isBaseName(target, name)) || (await findBranchDb(ctx, mainWorktreeRoot, name)).exists;
+
+  return second !== undefined && (await isOne(second)) && !(await isOne(first)) ? [second, first, ...rest] : typed;
+}
+
 /**
  * Where the primary checkout works on the base, the first word is the branch, as with `merge`. Elsewhere it is a table of the
  * checkout's own database, unless that has none: then the branch it can be too. `table`: the one of `--table`, so the first word is none.
  */
-async function whatIsAsked(target: Target, typed: string[], table: string | undefined): Promise<Asked> {
+async function whatIsAsked(target: Target, given: string[], table: string | undefined): Promise<Asked> {
   const { checkout, ctx, mainWorktreeRoot, naming, worktreePath } = target;
+  // With a database of its own, the second word can be the key of a row: that is looked up first.
+  const typed = checkout.state === "own" || table !== undefined ? given : await branchFirst(target, given);
   const [first, ...rest] = typed;
   const { baseDbName } = naming;
   const wordsOf = (words: string[]): string[] => (table === undefined ? words : [table, ...words]);
@@ -107,7 +120,8 @@ async function noteSides(io: Io, target: Target, { branchArg, schemas: { compari
  * `diff` — what a branch's database has that the base has not, and the other way round, in three steps:
  * the tables that differ, one table, and one row of it by its primary key. Only reads.
  * Row values are printed only for that one row: agents may run the bare command unasked.
- * `typed`: the branch, the table and the key. The branch is only needed while the primary checkout works on the base.
+ * `typed`: the branch, the table and the key. The branch is only needed while the primary checkout works on the base, and can come
+ * after the table.
  * `opts.table`: the table, when that is not one of them.
  */
 export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table?: string }): Promise<void> {
@@ -143,6 +157,11 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
     if (pk.length > 0) {
       const { base, branch, database } = comparison;
       const { pkColumns, row } = await readRow(ctx.connector, naming.baseDbName, dbName, ref, pk);
+      const turned = row === null && opts.table === undefined ? await branchFirst(context, typed) : typed;
+
+      if (turned !== typed) {
+        return runDiff(globals, io, turned, opts);
+      }
 
       if (pkColumns.length === 0) {
         throw new RefusalError(`${name} has no primary key that both databases have, so none of its rows can be looked up`, {

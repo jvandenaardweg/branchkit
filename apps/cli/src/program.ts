@@ -56,9 +56,6 @@ function unknownVerbText(program: Command, typed: string[]): string {
   return instead === null ? error : `${error}\n${instead}`;
 }
 
-/** The verbs for one branch that don't take its name as an argument. */
-const ACTS_HERE = new Set(["env", "use-base"]);
-
 /** Commander's `error`, with what to do instead for a word that is no verb here, and for a branch after a verb that takes none. */
 function withAdvice(program: Command, error: string): string {
   const [typed] = program.args;
@@ -80,11 +77,12 @@ function withAdvice(program: Command, error: string): string {
     return `${error}${insteadOfCheckpoint(program.args[1])}`;
   }
 
-  if (!error.startsWith("error: too many arguments") || !ACTS_HERE.has(typed)) {
-    return error;
+  // After `save`, `restore` and `rm` comes the name of the checkpoint, so the branch is an option there.
+  if (typed === "checkpoint" && error.startsWith("error: too many arguments") && program.args[1] !== "ls") {
+    return `${error}For the database of another branch: \`branchkit checkpoint ${program.args[1]} <name> --worktree <branch>\``;
   }
 
-  return `${error}It acts on the worktree it runs in. For another branch: \`branchkit ${typed} --worktree <branch>\``;
+  return error;
 }
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
@@ -217,11 +215,9 @@ export function buildProgram(io: Io): Command {
     );
 
   program
-    .command("use-base")
-    .description(
-      "keep this worktree, or this branch in the primary checkout, on the shared base database, and remember that; `new` changes it later"
-    )
-    .action(run(async (globals) => (await import("./commands/use-base")).runUseBase(globals, io)));
+    .command("use-base [branch]")
+    .description("keep a branch or worktree on the shared base database, and remember that; `new` changes it later")
+    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/use-base")).runUseBase(globals, io, branch)));
 
   program
     .command("run")
@@ -230,9 +226,9 @@ export function buildProgram(io: Io): Command {
     .action(run<[string[]]>(async (globals, command) => (await import("./commands/run")).runRun(globals, io, command)));
 
   program
-    .command("env")
-    .description('print this worktree\'s database variables for a shell: eval "$(branchkit env)"')
-    .action(run(async (globals) => (await import("./commands/run")).runEnv(globals, io)));
+    .command("env [branch]")
+    .description('print the database variables of a branch for a shell: eval "$(branchkit env)"')
+    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/run")).runEnv(globals, io, branch)));
 
   program
     .command("status [branch]")
@@ -415,9 +411,11 @@ export function buildProgram(io: Io): Command {
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRestore(globals, io, name)));
 
   checkpoint
-    .command("ls")
-    .description("list this database's checkpoints")
-    .action(run(async (globals) => (await import("./commands/checkpoint")).runCheckpointLs(globals, io)));
+    .command("ls [branch]")
+    .description("list the checkpoints of a branch's database")
+    .action(
+      run<[string | undefined]>(async (globals, branch) => (await import("./commands/checkpoint")).runCheckpointLs(globals, io, branch))
+    );
 
   checkpoint
     .command("rm <name>")

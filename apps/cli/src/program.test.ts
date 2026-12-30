@@ -63,7 +63,7 @@ describe("--json", () => {
       result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", code: "USAGE", refused: true },
     });
 
-    const { result } = await failure("env", "add-sale", "--json");
+    const { result } = await failure("checkpoint", "rm", "before", "add-sale", "--json");
 
     expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*--worktree <branch>/), code: "USAGE", refused: true });
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
@@ -143,16 +143,15 @@ describe("help", () => {
     });
   });
 
-  it("refuses a branch after a verb that takes none, and says how to name it there", async () => {
-    for (const verb of ["use-base", "env"]) {
-      expect(await cli(verb, "feature/x")).toMatchObject({
+  it("says how to name a branch after the name of a checkpoint", async () => {
+    for (const verb of ["save", "restore", "rm"]) {
+      expect(await cli("checkpoint", verb, "before", "add-sale")).toMatchObject({
         code: 2,
-        err: expect.stringContaining(`\nIt acts on the worktree it runs in. For another branch: \`branchkit ${verb} --worktree <branch>\``),
+        err: `error: too many arguments for '${verb}'. Expected 1 argument but got 2: before, add-sale.\nFor the database of another branch: \`branchkit checkpoint ${verb} <name> --worktree <branch>\``,
       });
     }
 
-    // Another `rm`, of which commander says the same.
-    expect((await cli("checkpoint", "rm", "a", "b")).err).toBe("error: too many arguments for 'rm'. Expected 1 argument but got 2: a, b.");
+    expect((await cli("checkpoint", "ls", "a", "b")).err).toBe("error: too many arguments for 'ls'. Expected 1 argument but got 2: a, b.");
   });
 
   it.each([

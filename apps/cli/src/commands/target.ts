@@ -46,7 +46,7 @@ export const holderOf = ({ named }: Named): string => named ?? "this worktree";
 
 /** A command about that same checkout, for who is where this one was typed. */
 export const sameBranch = (command: string, { named }: Named): string =>
-  `branchkit ${command}${named === undefined ? "" : ` ${command === "use-base" ? "--worktree " : ""}${quoted(named)}`}`;
+  `branchkit ${command}${named === undefined ? "" : ` ${quoted(named)}`}`;
 
 /** What to say of each database that a deleted branch left in this worktree, while that has none of its own. */
 export const leftOverLines = ({ leftOver = [] }: Checkout, target: Named = {}): string[] =>
@@ -166,6 +166,21 @@ export async function findNamed(globals: Globals, name: string, makes = false): 
           : new RefusalError(`there is no branch "${name}" yet\n${newBranch(quoted(name))}`, { code: "NOT_FOUND" });
       })
     : found;
+}
+
+/** `globals` for the folder of the branch `name`, or without a name for the one they are about. Refuses a branch that is in no folder. */
+export async function atBranch(globals: Globals, name: string | undefined): Promise<Globals & { place: RepoPlace }> {
+  if (name === undefined) {
+    return { ...globals, place: globals.place ?? (await locateRepo(folderOf(globals))) };
+  }
+
+  const { alone, named, place } = await findNamed(globals, name);
+
+  if (alone !== null) {
+    throw notCheckedOut(named, `has the database ${alone}, but `);
+  }
+
+  return { ...globals, named, place };
 }
 
 /**

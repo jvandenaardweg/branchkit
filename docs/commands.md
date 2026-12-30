@@ -14,8 +14,8 @@ the one your main branch uses.
 | `new [branch]` | Make the database of the branch when it isn't there yet, and [point the env files to it](env-files.md#what-new-changes-in-your-env-files). Drops data only with [`auto-prune`](clean-up.md#let-new-clean-up-by-itself). |
 | `new --from <branch>` | The same, but [start with a copy](checkpoints.md#start-from-another-branch) of another branch's database. |
 | `run <command>` | [Start a command](env-files.md) on the database of this branch, with or without a `--` before it. In the folder you cloned it [starts again](switch-branches.md#switch-to-another-branch) when you switch branches. |
-| `use-base` | Keep this worktree on [your dev database](switch-branches.md#when-a-worktree-has-no-database-yet), and remember that. In the folder you cloned, it does that [for the branch](switch-branches.md#branches-that-dont-need-a-database). |
-| `env` | Print the variables of the database for a shell: `eval "$(branchkit env)"`. |
+| `use-base [branch]` | Keep this worktree on [your dev database](switch-branches.md#when-a-worktree-has-no-database-yet), and remember that. In the folder you cloned, it does that [for the branch](switch-branches.md#branches-that-dont-need-a-database). |
+| `env [branch]` | Print the variables of the database for a shell: `eval "$(branchkit env)"`. |
 
 ## Look
 
@@ -36,7 +36,7 @@ the one your main branch uses.
 |---|---|
 | `checkpoint save <name>` | [Save the database](checkpoints.md) as it is now. |
 | `checkpoint restore <name>` | Go back to that moment. **Drops data.** |
-| `checkpoint ls` | List the checkpoints. |
+| `checkpoint ls [branch]` | List the checkpoints. |
 | `checkpoint rm <name>` | Drop a checkpoint. **Drops data.** |
 | `reset [branch]` | [Start again](checkpoints.md#start-again-with-a-fresh-copy) with a fresh copy of your dev database. **Drops data.** |
 
@@ -115,16 +115,19 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 ## Name another branch
 
 A command works on the branch you're on. Where it says `[branch]`, you can name another one and stay where you are:
-`branchkit status add-sale`. For `run`, `env`, `use-base` and `checkpoint`, write that as an option:
+`branchkit status add-sale`. After `run`, `checkpoint save`, `checkpoint restore` and `checkpoint rm` comes another word, so write the
+branch as an option there:
 
 ```bash
-branchkit checkpoint ls --worktree add-sale
+branchkit checkpoint save before-rename --worktree add-sale
 ```
+
+In `diff`, the branch can also come after the table: `branchkit diff products add-sale`.
 
 `merge <branch>` is the exception. It has to run on your main branch, or with `--worktree main`.
 
 For most commands, the branch you name has to be checked out in a folder. These also work without that: `status`, `diff`,
-`describe`, `merge`, `sync`, `protect`, `unprotect` and `rm`.
+`describe`, `merge`, `sync`, `protect`, `unprotect`, `rm` and `checkpoint ls`.
 
 ## Exit codes
 
