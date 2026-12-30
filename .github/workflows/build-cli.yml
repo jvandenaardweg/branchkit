@@ -5,22 +5,22 @@ name: Build CLI
 # the programs on their systems against a real Postgres. release-cli.yml calls it for a tag.
 
 on:
-  # A pull request that only changes the lockfile or these docs does not wait for this: `main` builds it after the merge.
-  # The other Markdown files go into the program.
+  # Only for a pull request that changes how the programs are built, installed or released. For any other one test-program.yml
+  # tests the program on one system, and `main` does all of this after the merge: with it, one push starts more jobs than
+  # GitHub runs at a time, and then every pull request waits.
   pull_request:
     paths:
       - .github/workflows/build-cli.yml
       - .github/workflows/release-cli.yml
-      - apps/cli/**
-      - packages/core/**
-      - packages/node/**
-      - "!**/README.md"
-      - "!**/CLAUDE.md"
+      - .github/workflows/test-apple-silicon.yml
+      - apps/cli/install.sh
+      - apps/cli/scripts/**
   push:
     branches: [main]
     paths:
       - .github/workflows/build-cli.yml
       - .github/workflows/release-cli.yml
+      - .github/workflows/test-apple-silicon.yml
       - apps/cli/**
       - packages/core/**
       - packages/node/**
@@ -46,6 +46,9 @@ jobs:
   # They run code from npm packages, so they can't sign, publish or change the repository.
   linux:
     name: programs (${{ matrix.target }})
+    # Not on `main` for the commit of a release: the release builds and tests that same commit.
+    if: &not-twice >-
+      ${{ inputs.tag || !startsWith(github.event.head_commit.message, 'chore(main): release ') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
@@ -178,6 +181,7 @@ jobs:
   # https://github.com/actions/runner-images/issues/15596
   mac:
     name: ${{ matrix.uploads && 'programs (darwin-x64 darwin-arm64)' || format('test (darwin-x64, {0})', matrix.tests) }}
+    if: *not-twice
     runs-on: macos-15-intel
     timeout-minutes: 25
     # Two Macs side by side, as the tests take twice as long on one. Both build the programs: a Mac that waits for those of another
@@ -211,51 +215,12 @@ jobs:
       - name: Test on a Mac
         run: apps/cli/scripts/test-on-mac.sh darwin-x64 ${{ matrix.tests }}
 
-  # The other program for a Mac. A pull request does not wait for this kind of Mac: often GitHub has none free, and cancels
-  # the job after 15 minutes. A release does, and restart-lost-jobs.yml starts it again.
+  # The other program for a Mac. Neither a pull request nor a release waits for this kind of Mac, as GitHub often has none free:
+  # release-cli.yml does this test itself, beside publishing.
   apple-silicon:
-    name: test (darwin-arm64)
     needs: mac
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-        timeout-minutes: 5
-        with:
-          ref: ${{ inputs.tag }}
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-        timeout-minutes: 5
-
-      - uses: actions/setup-node@v7
-        timeout-minutes: 5
-        with:
-          node-version-file: .nvmrc
-          cache: ${{ !inputs.tag && 'pnpm' || '' }}
-
-      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
-        timeout-minutes: 5
-
-      - uses: actions/download-artifact@v8
-        timeout-minutes: 5
-        with:
-          name: programs-macos-15-intel
-          path: apps/cli/out
-
-      - name: Unpack the program
-        run: |
-          mkdir apps/cli/out/darwin-arm64
-          tar -xzf apps/cli/out/branchkit-darwin-arm64.tar.gz -C apps/cli/out/darwin-arm64
-          codesign --verify --strict apps/cli/out/darwin-arm64/branchkit
-
-      # The tests use some of their own, beside the ones in the program.
-      - name: Build pg_dump and pg_restore
-        run: apps/cli/scripts/pg-tools.sh darwin-arm64
-
-      - name: Test
-        run: apps/cli/scripts/test-on-mac.sh darwin-arm64
+    if: github.event_name != 'pull_request' && !inputs.tag
+    uses: ./.github/workflows/test-apple-silicon.yml
 
   release-files:
     needs: [linux, mac]

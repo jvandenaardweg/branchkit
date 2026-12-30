@@ -1,0 +1,64 @@
+name: Test program
+
+# What a pull request tests of the program that people install: the one for Linux on x64, with the end-to-end tests. ci.yml runs all
+# tests on the source. After the merge, build-cli.yml builds and tests the programs for every system.
+
+on:
+  # A pull request that only changes the lockfile or these docs does not wait for this. The other Markdown files go into the
+  # program.
+  pull_request:
+    paths:
+      - .github/workflows/test-program.yml
+      - apps/cli/**
+      - packages/core/**
+      - packages/node/**
+      - "!**/README.md"
+      - "!**/CLAUDE.md"
+
+concurrency:
+  group: test-program-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: program (linux-x64, end to end, ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # Prisma and Drizzle are for these tests.
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..." --filter="./tests/fixtures/**"
+
+      # The same key as in build-cli.yml, so that a pull request takes the ones of `main`.
+      - name: Cache pg_dump and pg_restore
+        uses: actions/cache@v6
+        with:
+          path: apps/cli/out/pg-tools
+          key: pg-tools-linux-x64-${{ hashFiles('apps/cli/scripts/pg-tools.sh') }}
+
+      # Takes seconds, so each part builds its own and waits for no other job.
+      - name: Build
+        run: node apps/cli/scripts/one-file.mjs linux-x64
+
+      - name: Test
+        env:
+          BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/linux-x64/branchkit
+          BRANCHKIT_TEST_PG: 19
+        run: pnpm --filter=@branchkit/cli exec vitest run src/e2e --shard=${{ matrix.shard }}
