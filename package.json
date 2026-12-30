@@ -5,11 +5,6 @@
   "description": "Branchkit — per-worktree Postgres database manager (monorepo).",
   "license": "Apache-2.0",
   "author": "Jordy van den Aardweg",
-  "workspaces": [
-    "apps/*",
-    "packages/*",
-    "tests/fixtures/*"
-  ],
   "scripts": {
     "prepare": "lefthook install",
     "build": "turbo run build",

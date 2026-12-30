@@ -33,7 +33,7 @@ const namesOf = (command: Command): string[] => [command.name(), ...command.alia
 
 /** The command that `verb` runs. */
 const commandOf = (program: Command, verb: string | undefined): Command | undefined =>
-  program.commands.find((command) => verb !== undefined && namesOf(command).includes(verb));
+  verb === undefined ? undefined : program.commands.find((command) => namesOf(command).includes(verb));
 
 /** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
 function meantOption(program: Command): string | null {
