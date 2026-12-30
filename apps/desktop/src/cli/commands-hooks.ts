@@ -41,8 +41,8 @@ interface WorktreeRemovePayload {
 function parsePayload<T>(stdin: string): T {
   try {
     return JSON.parse(stdin) as T;
-  } catch {
-    throw new Error("expected a JSON payload on stdin (this command is meant to run as a Claude Code hook)");
+  } catch (error) {
+    throw new Error("expected a JSON payload on stdin (this command is meant to run as a Claude Code hook)", { cause: error });
   }
 }
 
