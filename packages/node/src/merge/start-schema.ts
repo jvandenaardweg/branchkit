@@ -27,11 +27,15 @@ import { keepQuiet } from "./write";
 /** What a migration tool ran on the databases of a project, by one of the tables in which it notes that. */
 export interface MigrationHistory {
   adapter: MigrationAdapter;
+  /** Whether the tool's own command does nothing good without being told which config to take. */
+  needsConfig?: boolean;
   /** Its name. Not known, and not needed, when there is one history. */
   table?: string;
 }
 
 interface StartMigrations {
+  /** The folder that the project is checked with. It was the only one of which something ran on the start before there could be several. */
+  checkedFolder?: string;
   connectionString: string;
   connector: PgConnector;
   /** The checkouts to look for migrations in. A tool's own command runs in the first one, in the package with its config. */
@@ -99,6 +103,8 @@ const NEEDS_NO_TRANSACTION = new Set(["25001", "2D000"]);
 
 /** A migration that a tool ran on the branch since that began, and not on the start. */
 interface Missing extends Omit<LocatedMigration, "folder"> {
+  /** Whether it is of the folder that the project is checked with. */
+  isChecked: boolean;
   /** All that the tool ran on the branch. */
   applied: string[];
   history: MigrationHistory;
@@ -181,10 +187,14 @@ function withoutKnown(missing: Missing[], notes: Note[]): Missing[] {
 
   const isRenamed = (note: Note, { history, name }: Missing): boolean => Boolean(history.adapter.isRenamed?.(tail(note.name), tail(name)));
 
+  /** From before the project had several folders, and of the one that it had. */
+  const isOfChecked = (note: Note, { isChecked }: Missing): boolean => note.table === undefined && isChecked;
+
   // The surest first.
   const ways = [
     (note: Note, one: Missing) => isOf(note, one) && note.name === one.name,
     (note: Note, one: Missing) => isOf(note, one) && isSame(note, one),
+    (note: Note, one: Missing) => isOfChecked(note, one) && (isSame(note, one) || isRenamed(note, one)),
     (note: Note, one: Missing) => canBeOf(note, one) && isSame(note, one),
     (note: Note, one: Missing) => canBeOf(note, one) && isRenamed(note, one),
   ];
@@ -226,7 +236,10 @@ export async function migrateStart(
   start: MergeStart,
   databases: { base: string; branch: string }
 ): Promise<MergeStart> {
-  const { connectionString, connector, dirs, histories, logs, onEvent, severalFolders } = migrations;
+  const { checkedFolder, connectionString, connector, dirs, histories, logs, onEvent, severalFolders } = migrations;
+
+  /** What is left when a migration can't be run on the start. */
+  const otherWay = severalFolders ? ". `branchkit diff` shows the rows, to bring them over by hand" : ". A promote works without";
 
   const listApplied = async (adapter: MigrationAdapter, database: string): Promise<string[]> => {
     const applied = await adapter.listAppliedMigrations(connector, database, dirs);
@@ -254,9 +267,9 @@ export async function migrateStart(
 
       return Promise.all(
         missingFrom([...before, ...(marked ?? [])], applied).map(async (name) => {
-          const { madeAt = timeInName(name), sql = null } = (await adapter.locate?.(dirs, name)) ?? {};
+          const { folder, madeAt = timeInName(name), sql = null } = (await adapter.locate?.(dirs, name)) ?? {};
 
-          return { applied, history, madeAt, name, sql };
+          return { applied, history, isChecked: folder === checkedFolder, madeAt, name, sql };
         })
       );
     });
@@ -320,6 +333,15 @@ export async function migrateStart(
     const names = missing.map(({ name }) => name).join(", ");
 
     for (const task of tasks) {
+      const { adapter, needsConfig } = task.history;
+
+      if (needsConfig) {
+        throw new RefusalError(
+          `${task.name} was run since the branch began, and a merge can't run it on the data it began with: \`${adapter.migrateCommand}\` can take another one of the configs in ${cwdOf(adapter, dirs[0])}${otherWay}`,
+          { code: "MIGRATIONS_FAILED" }
+        );
+      }
+
       if (!hasSql(task)) {
         await assertNoneAhead(task, dirs[0], databases.branch);
       } else if (task.sql === null) {
@@ -353,10 +375,8 @@ export async function migrateStart(
           throw error;
         }
 
-        const way = severalFolders ? ". `branchkit diff` shows the rows, to bring them over by hand" : ". A promote works without";
-
         throw new RefusalError(
-          `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that${way}`,
+          `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that${otherWay}`,
           { cause: error, code: "MIGRATIONS_FAILED" }
         );
       }

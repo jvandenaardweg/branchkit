@@ -104,6 +104,7 @@ suite("several folders with migrations", () => {
 
   const [FIRST, SECOND] = ["shop/migrations", "users/migrations"];
   const [PRODUCT, CUSTOMER] = ["product", "customer"].map((table) => `CREATE TABLE ${table} (id serial PRIMARY KEY, name text)`);
+  const CHANGE = "INSERT INTO customer (name) VALUES ('seeded')";
   const both = (): string[] => [project.repo, project.feature];
 
   /** The two folders with a migration each that the base ran, and a branch of that. */
@@ -226,6 +227,31 @@ suite("several folders with migrations", () => {
     expect(err).toContain(`in ${project.repo}, then merge the data\n\`npx drizzle-kit migrate\` never runs 0001_age on shop`);
   }, 60_000);
 
+  it("runs that statement at the top of the worktree, also after a command for one of its packages", async () => {
+    await start(prisma(), drizzle0);
+    await change([project.repo], ["shop"], FIRST, prisma(), "price", 4, "ALTER TABLE product ADD COLUMN price int");
+    await change([project.repo], ["shop"], SECOND, drizzle0, "city", 5, "ALTER TABLE customer ADD COLUMN city text");
+    await change([project.feature], [own], SECOND, drizzle0, "age", 6, "ALTER TABLE customer ADD COLUMN age int");
+    const { err } = await run("merge", "--yes");
+
+    expect(err).toContain(`\`branchkit run -- npx prisma migrate deploy\` in ${project.feature}/shop and then \`branchkit run -- psql`);
+    expect(err).toContain(`"\` in ${project.feature}, then merge the data`);
+  }, 60_000);
+
+  it("knows what the branch began with when a folder of Drizzle gets a table of its own", async () => {
+    await start(drizzle0, drizzle0);
+
+    for (const db of ["shop", own]) {
+      await sql(db, `CREATE TABLE log (LIKE ${LOG} INCLUDING ALL); INSERT INTO log SELECT * FROM ${LOG} WHERE created_at = ${whenOf(2)}`);
+      await sql(db, `DELETE FROM ${LOG} WHERE created_at = ${whenOf(2)}`);
+      await sql(db, `${CHANGE}; ${drizzle0.note("change", 3, CHANGE).replace(LOG, "log")}`);
+    }
+
+    write(both(), SECOND, drizzle0, "change", 3, CHANGE);
+    await sql(own, "INSERT INTO product (name) VALUES ('chair')");
+    expect(await json("merge", "--yes")).toMatchObject({ merged: true, tables: [{ inserted: 1, table: "product" }] });
+  }, 60_000);
+
   it.each([
     ["Prisma", prisma()],
     ["Drizzle before 1.0", drizzle0],
@@ -288,8 +314,12 @@ suite("several folders with migrations", () => {
 
   it("stops at the first migrations of a project, while only the branch has their folder", async () => {
     await change([project.feature], [own], FIRST, prisma(), "init", 1, "CREATE VIEW cheap AS SELECT 1 AS one");
+    writeFileSync(join(project.feature, "shop", "package.json"), "");
     await sql(own, "INSERT INTO item VALUES (3)");
-    expect(await json("merge", "--yes")).toMatchObject({ code: "MIGRATIONS_DIFFER" });
+    const { code, error } = await json("merge", "--yes");
+
+    expect(code).toBe("MIGRATIONS_DIFFER");
+    expect(error).toContain(`\`branchkit run -- npx prisma migrate deploy\` in ${project.repo}/shop, then merge the data`);
   }, 60_000);
 
   it("stops when it can't read what was run on one of the databases", async () => {

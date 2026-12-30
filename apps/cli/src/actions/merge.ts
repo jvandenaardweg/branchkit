@@ -149,11 +149,12 @@ export async function openMerge<Takes extends Take[], T>(
   return withBranchLock(ctx, branch, async () => {
     signal?.throwIfAborted();
     const { connector, onEvent } = ctx;
+    const checkedFolder = context.migration.type === "none" ? undefined : context.migration.migrationsPath;
     const own = await privateStart(ctx, branch);
 
     signal?.throwIfAborted();
 
-    const start = await migrateStart({ connectionString, connector, dirs, histories, logs, onEvent, severalFolders }, own, {
+    const start = await migrateStart({ checkedFolder, connectionString, connector, dirs, histories, logs, onEvent, severalFolders }, own, {
       base,
       branch,
     });

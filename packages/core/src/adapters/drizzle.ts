@@ -358,7 +358,7 @@ const isUpgraded = (rows: AppliedRow[]): boolean => rows.some(({ name }) => name
 
 /** Which tables a folder notes its migrations in, as they go into SQL. */
 interface DrizzleTables {
-  /** Those of other folders. */
+  /** Those that it can't be in where it has none of its own. */
   others: readonly string[];
   /** The one that it has. Several when a project gave it another name in one of the databases: then what is in them tells. */
   own: readonly string[];
@@ -378,8 +378,9 @@ const readApplied = (
   connector.withClient(dbName, async (client) => {
     const { rows: all } = await client.query<LogTable>(LOGS_QUERY);
     const own = all.filter(({ isDefault, name }) => tables?.own.includes(name) ?? isDefault);
-    const isClear = tables === undefined ? all.length === own.length : own.length === 1;
-    const rest = all.filter(({ name }) => !tables?.others.includes(name));
+    // The one that it had before, in a database without its own.
+    const rest = tables && own.length > 0 ? own : all.filter(({ name }) => !tables?.others.includes(name));
+    const isClear = own.length < 2 && rest.length === own.length;
     const [log = own[0]] = isClear ? own : await findLogs(client, rest, await readLocal());
 
     // `name` is null in the table of a version before 1.0, which has no such column.
@@ -432,6 +433,8 @@ export async function compareDrizzleLogs(connector: PgConnector, base: string, b
 export interface DrizzleLog {
   /** The folder with the most in it, by its number. The first one when none is known to be in it. */
   folder: number;
+  /** Whether each of the databases has it: then one without it is of before the project had it. */
+  isInAll: boolean;
   /** As it goes into SQL. Two when each database has it under another name. */
   names: string[];
 }
@@ -454,7 +457,7 @@ type SeenLogs = Record<"alike" | "tables", LogTable[]> & { logs: KnownLog[][] };
 
 /** Which logs there are, by what is in the tables of the databases in `seen`. A copy of one that nothing is noted in anymore is none. */
 function togetherLogs(seen: SeenLogs[], folders: number): DrizzleLog[] {
-  const own = Array.from({ length: folders }, (_, folder) => {
+  const ofFolders = Array.from({ length: folders }, (_, folder) => {
     const logs = seen.map((one) => one.logs[folder]?.[0]);
 
     return { folder, known: Math.max(...logs.map((log) => log?.known ?? 0)), names: logs.map((log) => log?.name) };
@@ -462,7 +465,7 @@ function togetherLogs(seen: SeenLogs[], folders: number): DrizzleLog[] {
 
   const found: { folder: number; names: (string | undefined)[] }[] = [];
 
-  for (const { folder, names } of own.filter(({ known }) => known > 0).toSorted((one, other) => other.known - one.known)) {
+  for (const { folder, names } of ofFolders.filter(({ known }) => known > 0).toSorted((one, other) => other.known - one.known)) {
     // Folders share a table when they have one in common, and no database in which each has another one.
     const same = found.find(
       (one) =>
@@ -484,8 +487,12 @@ function togetherLogs(seen: SeenLogs[], folders: number): DrizzleLog[] {
   );
 
   return [
-    ...found.map(({ folder, names }) => ({ folder, names: [...new Set(names.filter((name) => name !== undefined))] })),
-    ...[...new Set(unknown)].map((name) => ({ folder: 0, names: [name] })),
+    ...found.map(({ folder, names }) => {
+      const own = names.filter((name) => name !== undefined);
+
+      return { folder, isInAll: own.length === names.length, names: [...new Set(own)] };
+    }),
+    ...[...new Set(unknown)].map((name) => ({ folder: 0, isInAll: false, names: [name] })),
   ];
 }
 

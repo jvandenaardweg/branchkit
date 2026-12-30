@@ -55,7 +55,7 @@ function whereToRun({ folder, name }: Lacked, checkout: string, dirs: string[], 
 
 /** The lines that say what a database lacks, and how it gets that. */
 async function describeLacking(
-  { ctx: { connector } }: CliContext,
+  { ctx: { connector }, migration }: CliContext,
   { checkout, database, here, how, lacked, other }: Side,
   dirs: string[],
   { folders, severalFolders }: MigrationLogs
@@ -81,11 +81,15 @@ async function describeLacking(
     }
   }
 
+  /** The files of psql are relative to the top of the checkout. */
+  const placeOf = (one: Lacked): string => (byHand.has(one) ? `in ${checkout}` : whereToRun(one, checkout, dirs, folders));
+  // The first folder of a project can be of a package too.
+  const isAnywhere = severalFolders || migration.type === "none";
+
   const commands = new Map(
     lacked.map((one) => {
-      const psql = byHand.get(one);
-      const command = psql ?? one.adapter.migrateCommand;
-      const place = psql !== undefined || !severalFolders ? here : whereToRun(one, checkout, dirs, folders);
+      const command = byHand.get(one) ?? one.adapter.migrateCommand;
+      const place = isAnywhere ? placeOf(one) : here;
 
       return [`${command} ${place}`, { command, place }];
     })

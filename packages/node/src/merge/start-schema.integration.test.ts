@@ -76,6 +76,7 @@ suite("the start of a branch, and migrations", () => {
   ): Promise<MergeStart> =>
     migrateStart(
       {
+        checkedFolder: "prisma/migrations",
         connectionString: server.url,
         connector: createConnector(server.url),
         dirs: [dir],
@@ -1208,6 +1209,12 @@ suite("the start of a branch, and migrations", () => {
     await rm(join(dir, "prisma/shop/db/migrations/app/20260299000000_later"), { recursive: true });
     // Not that a promote works without: with several folders it refuses.
     await expect(bring("exit 3")).rejects.toThrow("and a merge needs that. `branchkit diff` shows the rows, to bring them over by hand");
+
+    // It would take the first of several configs, which can be for another database.
+    await expect(bringAlong(db, [{ adapter: withoutSql(prisma, "exit 3"), needsConfig: true, table: "shop" }])).rejects.toThrow(
+      `\`exit 3\` can take another one of the configs in ${dir}/prisma/shop. \`branchkit diff\` shows the rows`
+    );
+
     await bring(`test -f prisma.config.ts && ${runs(sql)}`);
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
   });
@@ -1261,6 +1268,17 @@ suite("the start of a branch, and migrations", () => {
       expect(await steps(db, shop.adapter)).toEqual([CHANGE]);
       await migrateUsers(db, "20260201000000_role", "INSERT INTO role (name) VALUES ('admin')");
       expect(await steps(db, [users, shop])).toEqual(["20260201000000_role"]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+    });
+
+    it("knows that it was of the folder that is checked, also when another one has a migration with the same name", async () => {
+      const db = await createBoth();
+
+      await migrate(db, ["base", "branch"], CHANGE, "UPDATE orders SET total = total * 100");
+      expect(await steps(db, shop.adapter)).toEqual([CHANGE]);
+      await migrateUsers(db, CHANGE, "INSERT INTO role (name) VALUES ('admin')");
+      expect(await steps(db, [users, shop])).toEqual([CHANGE]);
+      expect(await db.run("start", "SELECT name FROM users.role")).toEqual([{ name: "admin" }]);
       expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
     });
 

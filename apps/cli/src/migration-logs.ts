@@ -11,7 +11,7 @@ import { PRISMA_MIGRATIONS_TABLE, PrismaMigrationAdapter, rankPrismaFolders, rea
 import { findPrisma8Folder, Prisma8MigrationAdapter } from "@branchkit/core/adapters/prisma-8";
 import { askGit } from "@branchkit/node/git";
 import type { MigrationHistory } from "@branchkit/node/merge/start-schema";
-import { packageDir } from "@branchkit/node/package-dir";
+import { commandDir, packageDir } from "@branchkit/node/package-dir";
 
 import type { CliContext } from "./context";
 import { foldersIn, type MigrationFolder } from "./migration-folders";
@@ -39,6 +39,14 @@ function areInOnePackage(one: string, other: string, dirs: string[]): boolean {
   const root = dirs.find((dir) => [one, other].every((folder) => existsSync(join(dir, folder))));
 
   return root === undefined || packageDir(root, one) === packageDir(root, other);
+}
+
+/** Whether the command of Prisma 8 for the folder `own` can take the config of another one of `folders`, which is beside its own. */
+function sharesConfigs(own: string, folders: string[], dirs: string[]): boolean {
+  const root = dirs.find((dir) => existsSync(join(dir, own))) as string;
+  const { configs, dir } = commandDir(root, own, "prisma");
+
+  return configs > 1 && folders.some((folder) => folder !== own && commandDir(root, folder, "prisma").dir === dir);
 }
 
 /** What Prisma ran on `databases`: one for each table of Prisma 7, and one for Prisma 8. */
@@ -73,7 +81,15 @@ async function prismaHistories(
   const old = tables.find(({ folders: [first], inBoth }) => prisma8 !== null && !inBoth && areInOnePackage(prisma8, first, dirs));
 
   return [
-    ...(prisma8 === null ? [] : [{ adapter: new Prisma8MigrationAdapter(prisma8, old?.folders[0], old?.schema), table: "prisma.ledger" }]),
+    ...(prisma8 === null
+      ? []
+      : [
+          {
+            adapter: new Prisma8MigrationAdapter(prisma8, old?.folders[0], old?.schema),
+            needsConfig: sharesConfigs(prisma8, folders.prisma8, dirs),
+            table: "prisma.ledger",
+          },
+        ]),
     ...tables
       .filter((table) => table !== old)
       .map(({ folders: [first, ...beside], name, schema }) => ({
@@ -87,10 +103,11 @@ async function prismaHistories(
 const drizzleHistories = (logs: DrizzleLog[], folders: string[]): MigrationHistory[] =>
   folders.length === 0
     ? []
-    : logs.map(({ folder, names: own }) => ({
+    : logs.map(({ folder, isInAll, names: own }) => ({
         adapter: new DrizzleMigrationAdapter(folders[folder], undefined, {
           beside: folders.filter((_, index) => index !== folder),
-          tables: { others: logs.flatMap(({ names }) => names).filter((name) => !own.includes(name)), own },
+          // The data that the branch began with can still have it in the table of another folder.
+          tables: { others: isInAll ? [] : logs.flatMap(({ names }) => names).filter((name) => !own.includes(name)), own },
         }),
         table: own[0],
       }));

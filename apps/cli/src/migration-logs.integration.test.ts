@@ -252,6 +252,10 @@ suite("what the migration tools of a project ran", () => {
       expect(await describeAll("a/migrations/app")).toEqual([]);
       await ran8([BASE, BRANCH], "h2");
       expect(await describeAll("a/migrations/app")).toEqual([["prisma.ledger", "b/migrations/app", undefined]]);
+      expect((await find("a/migrations/app")).histories[0].needsConfig).toBe(false);
+      // Its command takes the first one by itself, and that can be for the other folder.
+      await writeFiles(branch, { "prisma.b.config.ts": "", "prisma.config.ts": "" });
+      expect((await find("a/migrations/app")).histories[0].needsConfig).toBe(true);
     });
 
     it("is what the project is checked with after an upgrade, also while each checkout has one of the two folders", async () => {

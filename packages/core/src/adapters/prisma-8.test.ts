@@ -416,4 +416,11 @@ describe("the folder that Prisma 8 ran on the databases of a project", () => {
     expect(await find({ signature: "u1" }, {})).toBeNull();
     expect(await findPrisma8Folder(connect({ ledger: [["", null, "h9"]], signature: "h9" }), ["db"], [], [])).toBeNull();
   });
+
+  it("is the first when that can't be read, so that its adapter says so, and none in a project without Prisma 8", async () => {
+    const connector: PgConnector = { withClient: () => Promise.reject(new Error("permission denied for schema prisma")) };
+
+    expect(await findPrisma8Folder(connector, ["db"], ["migrations/app"], [])).toBe("migrations/app");
+    expect(await findPrisma8Folder(connector, ["db"], [], [])).toBeNull();
+  });
 });

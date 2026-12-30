@@ -180,7 +180,7 @@ async function readState(connector: PgConnector, dbName: string): Promise<Prisma
 
 /**
  * The one of `folders` whose migrations Prisma 8 ran on any of `databases`, which have the contract of a single project; null when it ran
- * none there. `dirs`: the checkouts.
+ * none there. The first one when that can't be read: its adapter then says so. `dirs`: the checkouts.
  */
 export async function findPrisma8Folder(
   connector: PgConnector,
@@ -188,9 +188,14 @@ export async function findPrisma8Folder(
   folders: string[],
   dirs: readonly string[]
 ): Promise<string | null> {
-  const states = await Promise.all(databases.map((database) => readState(connector, database)));
+  if (folders.length === 0) {
+    return null;
+  }
 
-  if (states.every(({ ledger }) => ledger.length === 0)) {
+  const read = await Promise.all(databases.map((database) => readState(connector, database).catch(() => null)));
+  const states = read.filter((state) => state !== null);
+
+  if (states.length === read.length && states.every(({ ledger }) => ledger.length === 0)) {
     return null;
   }
 
@@ -200,7 +205,7 @@ export async function findPrisma8Folder(
 
   const known = states.flatMap(({ signature }) => graphs.filter(({ graph }) => signature !== undefined && isIn(graph.flat(), signature)));
 
-  return known[0]?.folder ?? folders[0] ?? null;
+  return known[0]?.folder ?? folders[0];
 }
 
 /**
