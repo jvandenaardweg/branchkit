@@ -46,7 +46,7 @@ jobs:
       - uses: actions/download-artifact@v8
         timeout-minutes: 5
         with:
-          name: programs-macos-15-intel
+          name: programs-darwin-arm64
           path: apps/cli/out
 
       - name: Unpack the program

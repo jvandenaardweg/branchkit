@@ -118,7 +118,8 @@ jobs:
           retention-days: 3
 
       # The tests use some of their own, beside the ones in the program. In an archive, as an artifact loses what may be run.
-      - name: Pack pg_dump and pg_restore
+      - &pack-pg-tools
+        name: Pack pg_dump and pg_restore
         run: tar -czf pg-tools.tar.gz -C apps/cli/out pg-tools
 
       - uses: actions/upload-artifact@v7
@@ -179,23 +180,22 @@ jobs:
   # GitHub has Intel Macs free far more often than the others. Apple's tools build for both kinds there. Not macOS 26: some of
   # those freeze halfway, and then no limit works and nothing starts the job again.
   # https://github.com/actions/runner-images/issues/15596
+  #
+  # Two Macs side by side, each with one program and half of the tests, as one Mac takes minutes for each of the four. The second
+  # one gets the program for Intel from the first, so that all tests run on exactly the program that people download.
   mac:
-    name: ${{ matrix.uploads && 'programs (darwin-x64 darwin-arm64)' || format('test (darwin-x64, {0})', matrix.tests) }}
+    name: programs (${{ matrix.target }})
     if: *not-twice
     runs-on: macos-15-intel
-    timeout-minutes: 25
-    # Two Macs side by side, as the tests take twice as long on one. Both build the programs: a Mac that waits for those of another
-    # one gains nothing. A release has one Mac, so that all tests get exactly the program that people download.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include: >-
-          ${{ fromJSON(inputs.tag && '[{ "uploads": true, "tests": "" }]' || '[
-            { "uploads": true, "tests": "one-file e2e/terminal e2e/earlier-releases" },
-            { "uploads": false, "tests": "e2e/killed" }
-          ]') }}
+        include:
+          - { target: darwin-x64, tests: "one-file e2e/terminal e2e/earlier-releases" }
+          - { target: darwin-arm64, tests: "e2e/killed" }
     env:
-      TARGETS: darwin-x64 darwin-arm64
+      TARGETS: ${{ matrix.target }}
     steps:
       - *checkout
       - *assert-tag
@@ -204,13 +204,52 @@ jobs:
       - *install
       - *pg-tools
       - *build
+
+      # `overwrite`: this job can be started again after the upload.
       - uses: actions/upload-artifact@v7
-        if: matrix.uploads
         with:
-          name: programs-macos-15-intel
+          name: programs-${{ matrix.target }}
           path: apps/cli/out/*.tar.gz
           if-no-files-found: error
           retention-days: 3
+          overwrite: true
+
+      - *pack-pg-tools
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pg-tools-${{ matrix.target }}
+          path: pg-tools.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+      # When the other Mac never comes, restart-lost-jobs.yml starts both again.
+      - name: Wait for the program for Intel
+        if: matrix.target != 'darwin-x64'
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The tools are the last that the other Mac uploads.
+          until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=pg-tools-darwin-x64" --jq .total_count)" -gt 0 ]; do
+            sleep 5
+          done
+
+      - uses: actions/download-artifact@v8
+        if: matrix.target != 'darwin-x64'
+        timeout-minutes: 5
+        with:
+          pattern: "{programs,pg-tools}-darwin-x64"
+          path: apps/cli/out
+          merge-multiple: true
+
+      - name: Unpack the program for Intel
+        if: matrix.target != 'darwin-x64'
+        run: |
+          mkdir apps/cli/out/darwin-x64
+          tar -xzf apps/cli/out/branchkit-darwin-x64.tar.gz -C apps/cli/out/darwin-x64
+          tar -xzf apps/cli/out/pg-tools.tar.gz -C apps/cli/out
 
       - name: Test on a Mac
         run: apps/cli/scripts/test-on-mac.sh darwin-x64 ${{ matrix.tests }}
