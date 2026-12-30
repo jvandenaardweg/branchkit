@@ -111,7 +111,9 @@ export function defaultIo(): Io {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
 
       try {
-        const answer = (await rl.question(`${prompt} ${question ?? "Continue?"} ${enterIsYes ? "[Y/n]" : "[y/N]"} `)).trim();
+        const answer = (
+          await rl.question(`${[prompt, question ?? "Continue?", enterIsYes ? "[Y/n]" : "[y/N]"].filter(Boolean).join(" ")} `)
+        ).trim();
 
         return /^y(es)?$/i.test(answer) || (enterIsYes && answer === "");
       } catch (error) {

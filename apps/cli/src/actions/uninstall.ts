@@ -167,7 +167,7 @@ export async function partsInBase({ connectionStringForDb, ctx, naming }: CliCon
   const { baseDbName } = naming;
   const url = connectionStringForDb(baseDbName);
   const { all } = await listProjectDbs(ctx.connector, naming, null);
-  const short = `the notes in ${baseDbName}`;
+  const short = `notes in ${baseDbName}`;
   const hasRecord = all.some(({ meta, name }) => name === baseDbName && kindOf(meta) === "base");
 
   return [
@@ -188,7 +188,7 @@ async function removeFoundHook(repoDir: string): Promise<void> {
 export async function partsInGit({ identity, mainWorktreeRoot, settingsFile }: RepoPlace): Promise<Part[]> {
   const [records, hook] = await Promise.all([readCloneRecords(mainWorktreeRoot), findHook(mainWorktreeRoot)]);
   const shown = tilde(identity.commonDir, homedir());
-  const short = "the setup in .git";
+  const short = "settings in .git";
 
   return [
     ...(hook.isOwn ? [wholePart("the git hook", "the git hook", () => removeFoundHook(mainWorktreeRoot))] : []),

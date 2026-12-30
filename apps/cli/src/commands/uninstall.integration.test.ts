@@ -121,16 +121,23 @@ suite("uninstall against a real Postgres", () => {
     const before = envs.map((file) => readFileSync(file, "utf8"));
     const all = await databases();
 
-    const refused = await cli(["uninstall", "--worktree", repo]);
+    const moving: string[] = [];
+
+    const refused = await cli(["uninstall", "--worktree", repo], {
+      loading: (what) => {
+        moving.push(what?.() ?? "");
+      },
+    });
 
     expect(refused.code).toBe(2);
     expect(refused.err).toContain("This DROPS ");
-    expect(refused.err).toMatch(/Drops the databases of these branches:\n {2}add-sale +shop_dev_add_sale · .* · 1 checkpoint\n/);
-    expect(refused.err).toMatch(/\n {2}1 backup of shop_development · .* · \d{4}-\d\d-\d\d\n/);
-    expect(refused.err).toContain("\n  the notes in shop_development, the git hook, the setup in .git\n");
-    expect(refused.err.match(/→ compare/g)).toHaveLength(1);
-    expect(refused.err).toContain("only in shop_dev_fix_tax, compared with shop_development: ");
-    expect(refused.err).toContain("Your env files stay as they are");
+    expect(refused.err).toMatch(/Takes Branchkit out of .*:\n {2}add-sale +[\d.]+ MB · 1 checkpoint/);
+    expect(refused.err).toMatch(/\n {2}fix-tax +[\d.]+ MB · only here: .*products/);
+    expect(refused.err).toMatch(/\n {2}1 backup +[\d.]+ MB · \d{4}-\d\d-\d\d/);
+    expect(refused.err).toMatch(/\n {2}the setup .* notes in shop_development, the git hook, settings in \.git/);
+    expect(refused.err).toContain("Keeps shop_development and your env files. Put shop_development back afterwards in ");
+    expect(refused.err).not.toContain("→ compare");
+    expect(moving).toContain("compare 2 databases with shop_development");
     expect(refused.err).not.toContain("Removes Branchkit itself");
     expect(await databases()).toEqual(all);
 
@@ -193,7 +200,7 @@ suite("uninstall against a real Postgres", () => {
     ];
 
     expect(printed.map(({ code }) => code)).toEqual([2, 0, 1, 0]);
-    expect(printed[3].out).toContain("Put shop_development back in these env files");
+    expect(printed[3].out).toContain("Put shop_development back in:");
     expect(printed[2].err).toContain("`branchkit uninstall --keep-databases`");
     expect(JSON.stringify(printed)).not.toContain("hunter2secret");
     await sql("DROP ROLE shopper");
@@ -262,9 +269,7 @@ suite("uninstall against a real Postgres", () => {
   it("asks about what there is: only a setup, or only a backup", async () => {
     await ok("hook", "install", "--worktree", repo);
 
-    expect((await cli(["uninstall", "--worktree", repo])).err).toContain(
-      "This removes Branchkit's setup of this project. shop_development stays as it is."
-    );
+    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This only removes the setup.");
 
     expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: [], removed: ["the git hook"] });
     await sql("CREATE DATABASE shop_development_bak_20261201000000");
@@ -282,7 +287,7 @@ suite("uninstall against a real Postgres", () => {
 
     const asked = await cli(["uninstall", "--worktree", repo, "--keep-databases"]);
 
-    expect(asked.err).toContain("This removes Branchkit's setup of this project. The databases stay on your server.");
+    expect(asked.err).toContain("Keeps the databases on your server\nThis only removes the setup.");
     expect(await uninstall("--keep-databases", "--yes")).toMatchObject({ base: null, code: 0, databases: [], envFiles: [] });
     expect(inGit()).toEqual([]);
     expect(await databases()).toEqual(all);
@@ -298,6 +303,15 @@ suite("uninstall against a real Postgres", () => {
 
     expect(failed.code).toBe(1);
     expect(failed.failed.map(({ code }) => code)).toEqual(["GIT_CONFIG", "GIT_CONFIG"]);
+  });
+
+  it("says what of the setup is gone when that is not all of it", async () => {
+    await ok("promote", "--worktree", await worktree("add-sale"));
+    writeFileSync(join(repo, ".git", "config.lock"), "");
+    const { code, out } = await cli(["uninstall", "--worktree", repo, "--yes"]);
+
+    expect(code).toBe(1);
+    expect(out).toMatch(/^removed 3 databases and 1 backup, notes in shop_development\n\nNot removed:\n {2}the ids /);
   });
 
   it("names a line of the hook that somebody added, and leaves it", async () => {

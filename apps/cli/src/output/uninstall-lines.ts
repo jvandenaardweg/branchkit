@@ -1,10 +1,11 @@
 /** What `uninstall` says: short before its question and at the end, and all of it for a dry run. */
 import { formatSize } from "@branchkit/core/format-size";
+import type { ProjectDbKind } from "@branchkit/core/worktree-ops";
 
 import type { Part } from "../actions/parts";
 import type { DoomedDb, OtherProject, StaleEnv } from "../actions/uninstall";
 import { escaped, formatAge, plural, tilde } from "./text";
-import { table } from "./text-width";
+import { type Paint, table } from "./text-width";
 
 /** `lines` under a heading, with an empty line before that; nothing without any. */
 export const section = (heading: string, lines: string[]): string[] =>
@@ -62,13 +63,16 @@ const envRows = (envFiles: StaleEnv[], home: string): string[] => envFiles.map((
 
 /** What to change in those, once it is gone. */
 export const envLinesAfter = (envFiles: StaleEnv[], base: string, home: string): string[] =>
-  section(`Put ${base} back in these env files, or the app there finds no database:`, envRows(envFiles, home));
+  section(`Put ${base} back in:`, envRows(envFiles, home));
+
+const projectName = ({ base, paths }: OtherProject, home: string): string =>
+  [base, ...paths.map((path) => tilde(path.replace(/\/\.git$/, ""), home))].join(" · ");
 
 /** The projects that lose Branchkit with it. */
 export const projectLines = (projects: OtherProject[], home: string): string[] =>
   section(
     "Other projects on this server still use Branchkit. Their databases and setup stay, so run `branchkit uninstall` there first:",
-    projects.map(({ base, paths }) => [base, ...paths.map((path) => tilde(path.replace(/\/\.git$/, ""), home))].join(" · "))
+    projects.map((project) => projectName(project, home))
   );
 
 /** `3 databases and 1 backup`. */
@@ -100,42 +104,45 @@ function daysOf(backups: DoomedDb[]): string[] {
   return days.length === 0 ? [] : [[...new Set([days[0], days[days.length - 1]])].join(" to ")];
 }
 
-/** What is not of a branch that is listed: a line for each kind. */
-function otherDbs(databases: DoomedDb[], base: string): string[] {
-  const branches = new Set(databases.filter(({ kind }) => kind === "branch").map(({ name }) => name));
-  const alone = databases.filter(({ checkpointOf, kind }) => kind === "checkpoint" && !branches.has(String(checkpointOf)));
-  const backups = databases.filter(({ kind }) => kind === "backup");
-  const copies = databases.filter(({ kind }) => kind === "copy");
-
-  const lines = [
-    alone.length > 0 && [`${plural(alone.length, "checkpoint")} of databases that are gone`, ...sizeOf(alone)],
-    backups.length > 0 && [`${plural(backups.length, "backup")} of ${base}`, ...sizeOf(backups), ...daysOf(backups)],
-    copies.length > 0 && [`${plural(copies.length, "copy", "copies")} that Branchkit works with`, ...sizeOf(copies)],
-  ];
-
-  return lines.flatMap((facts) => (facts === false ? [] : [facts.join(" · ")]));
-}
-
 /** `parts` in one line, each kind once. */
 export const shortParts = (parts: Part[]): string => [...new Set(parts.map(({ short }) => short))].join(", ");
 
-/** What goes, by branch: enough to say yes or no to. */
-export function shortLines(databases: DoomedDb[], parts: Part[], envFiles: StaleEnv[], base: string, home: string): string[] {
-  const branches = databases
-    .filter(({ kind }) => kind === "branch")
-    .map((db) => {
+/** What goes, a line for each branch and each kind of the rest: enough to say yes or no to. `lost`: what only a database has. */
+export function shortRows(databases: DoomedDb[], parts: Part[], lost: ReadonlyMap<string, string>, home: string, paint: Paint): string[] {
+  const of = (wanted: ProjectDbKind): DoomedDb[] => databases.filter(({ kind }) => kind === wanted);
+  const [backups, branches, copies] = [of("backup"), of("branch"), of("copy")];
+  const alone = of("checkpoint").filter(({ checkpointOf }) => !branches.some(({ name }) => name === checkpointOf));
+
+  const setup = [...(copies.length > 0 ? [plural(copies.length, "copy", "copies")] : []), ...parts.map(({ short }) => short)];
+
+  const rows = [
+    ...branches.map((db) => {
       const { branch, name, otherClone } = db;
       const clone = otherClone === null ? [] : [`of another clone: ${tilde(otherClone, home)}`];
+      const facts = [...sizeOf([db]), ...checkpointsOf(databases, name), ...clone].map(escaped);
+      const only = lost.get(name);
 
-      return [escaped(branch ?? "(no branch)"), escaped([name, ...sizeOf([db]), ...checkpointsOf(databases, name), ...clone].join(" · "))];
-    });
-
-  return [
-    ...section("Drops the databases of these branches:", branches.length === 0 ? [] : table(branches).split("\n")),
-    ...section(branches.length === 0 ? "Removes:" : "Also removes:", [
-      ...otherDbs(databases, base),
-      ...(parts.length === 0 ? [] : [shortParts(parts)]),
-    ]),
-    ...section("Your env files stay as they are, so you change these yourself afterwards:", envRows(envFiles, home)),
+      return [branch ?? name, [...facts, ...(only === undefined ? [] : [paint("yellow", escaped(only))])].join(" · ")];
+    }),
+    ...(alone.length > 0 ? [[plural(alone.length, "checkpoint"), [...sizeOf(alone), "of a database that is gone"].join(" · ")]] : []),
+    ...(backups.length > 0 ? [[plural(backups.length, "backup"), [...sizeOf(backups), ...daysOf(backups)].join(" · ")]] : []),
+    ...(setup.length > 0 ? [["the setup", escaped([...sizeOf(copies), [...new Set(setup)].join(", ")].join(" · "))]] : []),
   ];
+
+  return table(rows.map(([label, facts]) => [`  ${escaped(label)}`, facts])).split("\n");
 }
+
+const MAX_FILES = 3;
+
+/** What stays, and which env files have to change then. */
+export function staysLine(envFiles: StaleEnv[], base: string, home: string): string {
+  const files = [...new Set(envFiles.map(({ file }) => tilde(file, home)))];
+  const more = files.length > MAX_FILES ? [`and ${files.length - MAX_FILES} more`] : [];
+  const stale = files.length === 0 ? "" : `. Put ${base} back afterwards in ${[...files.slice(0, MAX_FILES), ...more].join(", ")}`;
+
+  return escaped(`Keeps ${base} and your env files${stale}`);
+}
+
+/** Who else needs Branchkit, on one line; none when nobody does. */
+export const usedByLines = (projects: OtherProject[], home: string): string[] =>
+  projects.length === 0 ? [] : [escaped(`Branchkit is still used by ${projects.map((project) => projectName(project, home)).join(", ")}`)];

@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 
 import { codeOf, messageOf } from "@branchkit/core/errors";
-import { assertBaseExists, step } from "@branchkit/core/worktree-ops";
+import { assertBaseExists } from "@branchkit/core/worktree-ops";
 
 import { notInBase } from "../actions/lost-rows";
 import { type NotRemoved, type Part, removeParts } from "../actions/parts";
@@ -23,8 +23,10 @@ import {
   envLinesBefore,
   projectLines,
   section,
-  shortLines,
   shortParts,
+  shortRows,
+  staysLine,
+  usedByLines,
 } from "../output/uninstall-lines";
 import { askAbout } from "./target";
 
@@ -76,19 +78,22 @@ async function removeAll({ result }: Run, parts: Part[]): Promise<void> {
 /** What its user said to the question about the project; `not asked` when there was nothing to ask. A dry run goes on as after a yes. */
 type Answer = "no" | "not asked" | "yes";
 
-/** What goes with Branchkit itself, and who still needs it. */
-const itselfLines = ({ itself, opts, result }: Run): string[] => [
-  ...(opts.dryRun
-    ? [
-        ...section(
-          "Removes Branchkit itself from this computer:",
-          itself.parts.map(({ name }) => name)
-        ),
-        ...section("Leaves:", itself.kept),
-      ]
-    : section("Removes Branchkit itself from this computer:", itself.parts.length === 0 ? [] : [shortParts(itself.parts)])),
+/** What goes with Branchkit itself, and who still needs it: all of it by name, for a dry run. */
+const itselfLines = ({ itself, result }: Run): string[] => [
+  ...section(
+    "Removes Branchkit itself from this computer:",
+    itself.parts.map(({ name }) => name)
+  ),
+  ...section("Leaves:", itself.kept),
   ...projectLines(result.projects, homedir()),
 ];
+
+/** The same in short. */
+function itselfText({ itself }: Run): string {
+  const others = itself.parts.filter(({ short }) => short !== "the command");
+
+  return `Branchkit itself${others.length === 0 ? "" : `, with ${escaped(shortParts(others))}`}`;
+}
 
 /** Which apps lose their connection. */
 async function sayConnected({ ctx }: CliContext, io: Io, names: string[]): Promise<void> {
@@ -106,49 +111,53 @@ const askOnlySetup =
   (question, flags) =>
     confirmed(globals, io, question, flags);
 
-/** What to say of the rows that only the databases of branches have, to who still has to say yes: with `--yes` nobody reads it. */
-async function findLost({ globals, result: { base, databases } }: Run, context: CliContext): Promise<string[]> {
-  const names = databases.filter(({ kind }) => kind === "branch").map(({ name }) => name);
+/** What only the databases of branches have, by name, for who still has to say yes: with `--yes` nobody reads it. */
+async function findLost({ globals, io, result: { base, databases } }: Run, context: CliContext): Promise<Map<string, string>> {
+  const names = globals.yes ? [] : databases.filter(({ kind }) => kind === "branch").map(({ name }) => name);
 
-  if (globals.yes || names.length === 0) {
-    return [];
+  if (names.length === 0) {
+    return new Map();
   }
 
-  // One step for all of them: a line for each would push the list off the screen.
   const quiet = { ...context, ctx: { ...context.ctx, onEvent: silent } };
+  const lost = new Map<string, string>();
 
-  return step(context.ctx, "compare", `compare ${plural(names.length, "database")} with ${base}`, async () => {
-    const lost: string[] = [];
+  // Only the line that moves: it is gone again before the list comes.
+  io.loading?.(() => `compare ${plural(names.length, "database")} with ${base}`);
 
+  try {
     for (const name of names) {
-      const text = await notInBase(quiet, name, null);
+      const text = await notInBase(quiet, name, null, true);
 
-      lost.push(...(text === null ? [] : [escaped(text)]));
+      if (text !== null) {
+        lost.set(name, text);
+      }
     }
+  } finally {
+    io.loading?.(null);
+  }
 
-    return lost;
-  });
+  return lost;
 }
 
-/** Shows in short what goes, and who and what is hit. Returns how to ask about it, which refuses when the databases are others by the time of the answer. */
+/** Shows in short what goes, and who is hit. Returns how to ask about it, which refuses when the databases are others by the time of the answer. */
 async function askShown(run: Run, title: string, parts: Part[], context: CliContext | null): Promise<Ask> {
-  const {
-    globals,
-    io,
-    opts,
-    result: { databases, envFiles },
-  } = run;
+  const { globals, io, itself, opts, result } = run;
+
+  const { databases, envFiles } = result;
 
   const names = databases.map(({ name }) => name);
   const ask = await (context === null ? askOnlySetup(run) : askAbout(context, globals, io, names));
-  const lost = context === null ? [] : await findLost(run, context);
+  const lost = context === null ? new Map<string, string>() : await findLost(run, context);
 
   say(io, [
-    title,
-    ...shortLines(databases, parts, envFiles, String(context?.naming.baseDbName), homedir()),
-    ...(opts.everything ? itselfLines(run) : []),
-    ...(lost.length === 0 ? [] : ["", ...lost.map((line) => painter(io.color)("yellow", line))]),
+    `${title}:`,
+    ...shortRows(databases, parts, lost, homedir(), painter(io.color)),
     "",
+    context === null ? "Keeps the databases on your server" : staysLine(envFiles, context.naming.baseDbName, homedir()),
+    ...(opts.everything && itself.parts.length > 0
+      ? [`Also removes ${itselfText(run)}, for all your projects`, ...usedByLines(result.projects, homedir())]
+      : []),
   ]);
 
   if (context !== null) {
@@ -208,10 +217,7 @@ async function uninstallProject(run: Run, place: RepoPlace, context: CliContext 
   }
 
   const ask = await askShown(run, title, parts, context);
-  const what = names.length === 0 ? "This removes Branchkit's setup of this project" : `This DROPS ${countDbs(databases)}`;
-  const stays = base === null ? "The databases stay on your server." : `${base} stays as it is.`;
-  const alsoItself = opts.everything ? " It also removes Branchkit itself, for all your projects." : "";
-  const question = `${what}. ${names.length === 0 ? "" : "That can't be undone. "}${stays}${alsoItself}`;
+  const question = names.length === 0 ? "This only removes the setup." : `This DROPS ${countDbs(databases)}. That can't be undone.`;
   const flags = opts.everything ? "--everything --yes" : "--yes";
 
   if (!(await ask(question, flags))) {
@@ -267,14 +273,10 @@ async function uninstallItself(run: Run, answer: Answer): Promise<void> {
   const isAgreed = opts.everything && answer === "yes";
 
   if (itself.parts.length > 0 && !isAgreed) {
-    say(io, [...itselfLines(run), ""]);
+    say(io, opts.dryRun ? [...itselfLines(run), ""] : ["", ...usedByLines(result.projects, homedir())]);
 
     // Not `confirmed`: a no here is no reason to call off what is done.
-    if (!(
-      opts.dryRun ||
-      globals.yes ||
-      (await io.confirm("This removes Branchkit for all your projects.", undefined, "--everything --yes"))
-    )) {
+    if (!(opts.dryRun || globals.yes || (await io.confirm(`Remove ${itselfText(run)}?`, "", "--everything --yes")))) {
       return;
     }
   }
@@ -287,7 +289,7 @@ async function uninstallItself(run: Run, answer: Answer): Promise<void> {
   }
 }
 
-/** `5 databases and 1 backup, the git hook, Branchkit itself`: what is gone, in short. */
+/** `5 databases and 1 backup, the setup, Branchkit itself`: what is gone, in short. */
 function doneText({ itself, parts, result: { databases, dropped, removed } }: Run): string {
   const gone = databases.filter(({ name }) => dropped.includes(name));
   const isRemoved = ({ name }: Part): boolean => removed.includes(name);
@@ -296,7 +298,7 @@ function doneText({ itself, parts, result: { databases, dropped, removed } }: Ru
 
   return [
     ...(gone.length > 0 ? [countDbs(gone)] : []),
-    ...(parts.some(isRemoved) ? [shortParts(parts.filter(isRemoved))] : []),
+    ...(parts.some(isRemoved) ? [parts.every(isRemoved) ? "the setup" : shortParts(parts.filter(isRemoved))] : []),
     ...(ofItself.length > 0 ? [isWhole ? "Branchkit itself" : shortParts(ofItself)] : []),
   ].join(", ");
 }

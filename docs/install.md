@@ -87,24 +87,14 @@ It first shows what it removes. **After your yes there is no way back: the datab
 merge.** Your dev database and its data stay.
 
 ```text
-Takes Branchkit out of ~/code/shop
+Takes Branchkit out of ~/code/shop:
+  add-sale   7.7 MB · 1 checkpoint
+  fix-tax    7.7 MB · only here: 2 new rows in products
+  1 backup   7.7 MB · 2026-12-30
+  the setup  15.3 MB · 2 copies, notes in shop_dev, the git hook, settings in .git
 
-Drops the databases of these branches:
-  add-sale  shop_dev_add_sale · 7.7 MB · 1 checkpoint
-  fix-tax   shop_dev_fix_tax · 7.7 MB
-
-Also removes:
-  1 backup of shop_dev · 7.7 MB · 2026-12-30
-  2 copies that Branchkit works with · 15.3 MB
-  the notes in shop_dev, the git hook, the setup in .git
-
-Your env files stay as they are, so you change these yourself afterwards:
-  DATABASE_URL in ~/code/shop-add-sale/.env
-  DATABASE_URL in ~/code/shop-fix-tax/.env
-
-only in shop_dev_fix_tax, compared with shop_dev: 2 new rows in products
-
-This DROPS 5 databases and 1 backup. That can't be undone. shop_dev stays as it is. Continue? [y/N]
+Keeps shop_dev and your env files. Put shop_dev back afterwards in ~/code/shop-add-sale/.env, ~/code/shop-fix-tax/.env
+This DROPS 5 databases and 1 backup. That can't be undone. Continue? [y/N]
 ```
 
 `branchkit uninstall --dry-run` lists every database and file by name, and changes nothing.
@@ -124,7 +114,7 @@ If a database is [protected](clean-up.md#keep-a-database-whatever-happens), noth
 ### What it leaves for you
 
 - **Your env files.** One that leads to a dropped database has to go back to your dev database, or your app finds nothing. It
-  names each file and setting, before your yes and at the end.
+  names each file and setting at the end.
 - **What you share through git**: the note in `AGENTS.md` or `CLAUDE.md`, a `branchkit.json`, and a line you added to a hook of
   your own.
 - **A database that can be of another project.** `shop` and `shop_dev` on one server give their databases the same names. With
