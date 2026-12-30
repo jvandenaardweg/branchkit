@@ -54,11 +54,11 @@ function pgBin(name) {
     try {
       run("initdb", ["--version"]);
       pgBinDir = "";
-    } catch {
+    } catch (error) {
       const brew = "/opt/homebrew/opt/postgresql@18/bin";
 
       if (!existsSync(join(brew, "initdb"))) {
-        throw new Error("initdb not found — install postgresql (brew install postgresql@18)");
+        throw new Error("initdb not found — install postgresql (brew install postgresql@18)", { cause: error });
       }
 
       pgBinDir = brew;
