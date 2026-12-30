@@ -28,20 +28,21 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
      when you have no `AskUserQuestion` tool, nor one you can load. In other agents a missing tool says nothing.
   3. **Otherwise ask**, and wait for the answer. A dismissed question is no answer.
 
-`branchkit new --about "<the task, in a few words>"` makes the branched one, `branchkit use-base` keeps the shared one. In
-the primary checkout, where the user works, make a worktree beside it first:
-`git worktree add ../<repo>-<branch> -b <branch>`, and run `branchkit new` in there. Switch branches in their folder only
-when the user picks that.
+`branchkit new` makes the branched one, and `branchkit describe "<the task, in a few words>"` says what it is for. `branchkit
+use-base` keeps the shared one. In the primary checkout, where the user works, make a worktree beside it first: `git worktree
+add ../<repo>-<branch> -b <branch>`, and run `branchkit new` in there. Switch branches in their folder only when the user
+picks that.
 
-**A question that only reads the base** needs no choice:
-`branchkit run --worktree <primary checkout> -- psql -c '<select>'`.
+**A question that only reads the base** needs no choice: `branchkit run --worktree <primary checkout> -- psql -d <base> -c
+'<select>'`. `branchkit status` names the base.
 
 ## While you work
 
 - **Start everything that uses the database with `branchkit run -- <command>`**: the app, migrations, seeds,
   `psql -c '<sql>'`. It covers one command: in `run -- a && b`, b needs its own. Only the tests of a Rails project run
   without it, in a shell without `DATABASE_URL`: they replace the rows in that database.
-- **Read what each command prints.** Exit 2 is a refusal: do what it says, as trying again gives the same answer.
+- **Read what each command prints.** Exit 2 is a refusal: do what it says, as trying again gives the same answer. Ask first when
+  that drops something, merges code, runs migrations on the base, or gives another database than the user chose.
   `branchkit --help` lists all commands.
 - **Before a change that is hard to undo**: `branchkit checkpoint save <name>`. It cuts the connections of running apps, so
   check that the user's app still runs. `reset` is no undo: it takes the newest data of the base.
@@ -53,13 +54,18 @@ when the user picks that.
 
 ## What the user decides
 
-- **Dropping or replacing data**: `reset`, `rm`, `prune`, `promote`, `checkpoint restore` and `checkpoint rm`. Run them
-  without `--yes` first: they say what they would do, and change nothing. Show the user what would be lost and wait for a
-  yes, also after "clean up" or "make it the same". Use `--yes` at once only for exactly what they named, or to undo your
-  own work. Before you remove a worktree or a branch, ask whether its database can go too. For a `prune`, pass the names
-  they agreed to: without names it also drops what came since.
-- **Bringing data to the base**: only when they ask for it, with `branchkit merge`, never with SQL of your own. When both
-  sides changed a row, show both values and let them pick. `promote` replaces the whole base.
+`reset`, `rm`, `prune`, `promote`, `merge`, `sync`, `checkpoint restore` and `checkpoint rm` change nothing without `--yes`: they
+say what they would do. So run them without it first.
+
+- **Dropping or replacing data**: show the user what would be lost and wait for a yes, also after "clean up" or "make it the
+  same". Add `--yes` without asking only when they named that one database or checkpoint, or to undo your own work.
+- **A `prune`**: always ask about the whole list, also when they asked for the clean-up: `branchkit diff <branch>` shows what only
+  that database has. Then pass the names they agreed to, as without names it also drops what came since.
+- **Before you remove a worktree or a branch**: ask whether its database can go too.
+- **Bringing data to the base**: only when they ask for it, with `branchkit merge`, never with SQL of your own. Show what it would
+  write, and after their yes run it with the `--yes --plan <code>` that it gives. When both sides changed a row, show both values
+  and let them pick. `promote` replaces the whole base: always show which rows that loses and wait for a yes, also when they
+  asked for a promote.
 - **What outlives your task**, only on a yes: `hook install`, `unprotect`, `--allow-remote`, and `config set` of
   `auto-prune` or `shared-ids`.
 - **An update or a bug of Branchkit**: mention it at the end. `branchkit feedback` makes a public issue: no names, data or
