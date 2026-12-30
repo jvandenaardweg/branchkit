@@ -291,9 +291,10 @@ branchkit new
 ```
 
 ```ansi
-.env: DATABASE_URL → shop_dev_add_sale
 \e[32mcreated shop_dev_add_sale\e[0m
   a copy of shop_dev as of just now
+  DATABASE_URL written to ~/code/shop/.env
+  Restart your app, or start it with: branchkit run <command>
 ```
 
 Restart your app, and run your migrations as you always do. The agent on `fix-tax` gets a worktree and a database of its own. Git leaves `.env` out of a new worktree, so copy it first:
