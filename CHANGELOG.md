@@ -5,7 +5,7 @@
 
 ### Bug Fixes
 
-* **cli:** compare the migrations of every folder in merge, sync and diff ([#270](https://github.com/jvandenaardweg/branchkit/issues/270)) ([491192b](https://github.com/jvandenaardweg/branchkit/commit/491192bd8e554bf3460dbf19d467c9d91661a13c))
+* **cli:** `branchkit merge`, `branchkit sync` and `branchkit diff` now check the migrations of every folder when your project has several, such as Prisma beside Drizzle or two packages with Prisma. Before, a migration of another folder that ran on only one of the two databases went unnoticed, and its rows could end up in a database twice. When one is missing, `merge` names it and the command to run ([#270](https://github.com/jvandenaardweg/branchkit/issues/270)) ([491192b](https://github.com/jvandenaardweg/branchkit/commit/491192bd8e554bf3460dbf19d467c9d91661a13c))
 
 ## [0.11.2](https://github.com/jvandenaardweg/branchkit/compare/v0.11.1...v0.11.2) (2026-12-29)
 
