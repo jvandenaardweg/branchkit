@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/jvandenaardweg/branchkit/compare/v0.11.4...v0.12.0) (2026-12-30)
+
+
+### Features
+
+* **cli:** make the agent skill shorter and clearer ([#282](https://github.com/jvandenaardweg/branchkit/issues/282)) ([0bce92b](https://github.com/jvandenaardweg/branchkit/commit/0bce92b03885642f4123b3003a7892c5b2eb0df7))
+* **cli:** say which rows are lost before a database is dropped or replaced ([#281](https://github.com/jvandenaardweg/branchkit/issues/281)) ([5605c2c](https://github.com/jvandenaardweg/branchkit/commit/5605c2cffe7f0bafc995a7bbcdc6a04e507a588d))
+
+
+### Bug Fixes
+
+* **cli:** say in the agent skill what Branchkit is and where it is from ([#279](https://github.com/jvandenaardweg/branchkit/issues/279)) ([b818885](https://github.com/jvandenaardweg/branchkit/commit/b8188857f61ac4e3f20e5cbcc0e883ab62d74d73))
+
 ## [0.11.4](https://github.com/jvandenaardweg/branchkit/compare/v0.11.3...v0.11.4) (2026-12-30)
 
 
