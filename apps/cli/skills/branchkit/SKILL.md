@@ -28,13 +28,15 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
      when you have no `AskUserQuestion` tool, nor one you can load. In other agents a missing tool says nothing.
   3. **Otherwise ask**, and wait for the answer. A dismissed question is no answer.
 
-`branchkit new` makes the branched one, and `branchkit describe "<the task, in a few words>"` says what it is for. `branchkit
-use-base` keeps the shared one. In the primary checkout, where the user works, make a worktree beside it first: `git worktree
-add ../<repo>-<branch> -b <branch>`, and run `branchkit new` in there. Switch branches in their folder only when the user
-picks that.
+To choose, run one of these:
 
-**A question that only reads the base** needs no choice: `branchkit run --worktree <primary checkout> -- psql -d <base> -c
-'<select>'`. `branchkit status` names the base.
+- **A branched database**: `branchkit new`, and then `branchkit describe "<the task, in a few words>"`. In the primary checkout, where
+  the user works, first make a worktree beside it with `git worktree add ../<repo>-<branch> -b <branch>`, and run them in there.
+  Switch branches in their folder only when the user picks that.
+- **The shared base**: `branchkit use-base`.
+
+A question that only reads the base needs no choice. `branchkit status` names the base:
+`branchkit run --worktree <primary checkout> -- psql -d <base> -c '<select>'`.
 
 ## While you work
 
