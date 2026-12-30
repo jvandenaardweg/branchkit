@@ -158,7 +158,7 @@ normally you keep the changes of both.
 
 With Prisma 7 and Drizzle Kit 1.0, that is all. Run `branchkit run -- npx prisma migrate dev` or
 `branchkit run -- npx drizzle-kit migrate`, and it adds only the migration that was missing. When Drizzle Kit 1.0
-stops and says that the two migrations conflict, for example because both add the same column, follow the steps below. The
+stops and says that the two migrations conflict, for example because both add the same column, follow the steps for Drizzle below. The
 command that it prints also deletes the migration that already ran on your dev database.
 
 With Prisma 8 and with Drizzle Kit before 1.0, each migration builds on the one before it, so git also reports conflicts in the
@@ -195,7 +195,7 @@ With Prisma 8, the branch keeps its rows:
 `branchkit reset` and then `branchkit run -- npx prisma db migrate` instead of step 4. You then lose the rows that you changed on
 the branch.
 
-With Drizzle Kit before 1.0, the branch needs a new copy:
+With Drizzle Kit before 1.0, or with 1.0 when it reports a conflict, the branch needs a new copy:
 
 1. If you added SQL of your own to the migration of `fix-tax`, copy it first.
 2. Replace the migrations of `fix-tax` by those of your main branch. If your config names another folder, use that one:
@@ -265,8 +265,10 @@ npx prisma contract emit
 npx prisma migration plan --name add_sale
 ```
 
-If you renamed a column in it, Prisma asks about that, because it can't read your old migration. After step 2, delete what is
-left in `prisma/migrations`.
+Prisma makes it from your schema, and doesn't read your old migration. So if you renamed a column, it asks about that. If you
+added SQL of your own, such as a statement that fills a column, copy it from the old `migration.sql` to the new `migration.ts`,
+and run that file with `node`. Otherwise your dev database never gets it. Prisma can run that SQL on the branch a second time, so
+write it so that this does no harm. After step 2, delete what is left in `prisma/migrations`.
 
 Once your main branch has a new migration of Prisma 8, upgrade an older branch before you run `branchkit new` or `branchkit reset`
 there. Its database is then a copy with a change that Prisma 7 doesn't know, so `prisma migrate dev` wants to reset it.
