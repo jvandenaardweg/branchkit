@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@branchkit/core": "workspace:*",
-    "pg": "^8.23.1",
+    "pg": "catalog:",
     "pg-copy-streams": "^7.0.0"
   },
   "scripts": {
@@ -24,15 +24,15 @@
     "clean": "rm -rf .turbo node_modules coverage"
   },
   "devDependencies": {
-    "@testcontainers/postgresql": "^12.2.4",
-    "@types/node": "^26.6.12",
-    "@types/pg": "^8.23.1",
+    "@testcontainers/postgresql": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "@types/pg-copy-streams": "^1.2.5",
-    "@vitest/coverage-v8": "5.1.2",
-    "oxfmt": "^0.85.0",
-    "oxlint": "^1.100.0",
-    "testcontainers": "^12.2.4",
-    "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "@vitest/coverage-v8": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

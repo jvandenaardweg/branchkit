@@ -3,6 +3,36 @@ packages:
   - "packages/*"
   - "tests/fixtures/*"
 
+# The version of what more than one of our packages uses. They ask for it with "catalog:", so an update is one line here.
+# The apps in tests/fixtures have versions of their own.
+catalog:
+  "@tailwindcss/vite": ^4.3.5
+  "@tanstack/react-router": ^1.172.1
+  "@testcontainers/postgresql": ^12.2.4
+  "@types/node": ^26.6.12
+  "@types/pg": ^8.23.1
+  "@types/react": ^19.3.4
+  "@types/react-dom": ^19.3.0
+  "@vitejs/plugin-react": ^6.4.0
+  "@vitest/coverage-v8": "5.1.2"
+  commander: ^15.1.0
+  esbuild: ^0.28.2
+  lucide-react: ^1.96.0
+  oxfmt: ^0.85.0
+  oxlint: ^1.100.0
+  pg: ^8.23.1
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  tailwindcss: ^4.3.5
+  testcontainers: ^12.2.4
+  typescript: ^7.1.2
+  vite: ^8.4.6
+  vitest: "5.1.2"
+  zod: ^4.6.7
+
+# Lets `pnpm add` use the version from the catalog when it has one.
+catalogMode: prefer
+
 allowBuilds:
   cpu-features: false
   electron: true

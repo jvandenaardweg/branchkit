@@ -20,23 +20,23 @@
   "dependencies": {
     "@branchkit/core": "workspace:*",
     "@branchkit/node": "workspace:*",
-    "commander": "^15.1.0",
+    "commander": "catalog:",
     "diff": "^10.0.1",
     "fast-string-width": "^3.0.2",
     "fuzzysort": "^4.1.0",
-    "pg": "^8.23.1",
+    "pg": "catalog:",
     "pg-connection-string": "^2.14.1"
   },
   "devDependencies": {
-    "@testcontainers/postgresql": "^12.2.4",
-    "@types/node": "^26.6.12",
-    "@types/pg": "^8.23.1",
-    "@vitest/coverage-v8": "5.1.2",
-    "esbuild": "^0.28.2",
-    "oxfmt": "^0.85.0",
-    "oxlint": "^1.100.0",
+    "@testcontainers/postgresql": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "esbuild": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
     "tsx": "^4.23.16",
-    "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
