@@ -246,13 +246,13 @@ If you already deleted the folder yourself, `git worktree prune` removes what gi
 
 <H2 id="run-script">Let Claude Code, Codex and other agents run the script</H2>
 
-Your coding agent can run [the script](#script) by itself in each new worktree. In Claude Code, GitHub Copilot, Codex and Grok Build (formerly Cursor), one hook does that. For most other agents, one line in `AGENTS.md` is enough.
+Your coding agent can run [the script](#script) by itself in each new worktree. One hook does that if you use Claude Code, GitHub Copilot, Codex or Grok Build (formerly Cursor) in a terminal. OpenCode and the apps of Codex and Grok Build have [a setting for it](#start). For other agents, there’s one line in `AGENTS.md`, a file with instructions that most agents read.
 
-After that, the worktree still uses your dev database. Give it a copy before an agent changes any data: do steps 5 to 7 [by hand](#by-hand), or use [Branchkit](#branchkit).
+After that, the worktree still uses your dev database. Give it a copy before an agent changes any data: use [Branchkit](#branchkit), or do steps 5 to 7 [by hand](#by-hand). For those you need the folder of the worktree, which `git worktree list` shows.
 
 <H3 id="hook">Add one hook for four agents</H3>
 
-A `SessionStart` hook runs the script when you start an agent in a new worktree, before it begins. This one works in all four when you run them in a terminal.
+A `SessionStart` hook runs the script when you start an agent in a new worktree, before it begins. This one works in the command-line versions of all four.
 
 1. Add this to `.claude/settings.json`. GitHub Copilot and Grok Build read that file too:
 
@@ -275,7 +275,7 @@ A `SessionStart` hook runs the script when you start an agent in a new worktree,
    }
    ```
 
-   Keep the `timeout`, which is in seconds. Without it, Grok Build stops the script after 5 seconds and Copilot after 30, and `npm ci` can take longer.
+   The `matcher` has two words for a new session, because Grok Build calls it `new`. Keep the `timeout`, which is in seconds. Without it, Grok Build stops the script after 5 seconds and Copilot after 30, and `npm ci` can take longer.
 
    The part with `jq` goes to the folder of the worktree, because the desktop app of Claude Code runs hooks in your main folder, according to its documentation. macOS 27 comes with `jq`. If your system doesn’t have it, install it first.
 
@@ -289,7 +289,7 @@ A `SessionStart` hook runs the script when you start an agent in a new worktree,
 
 6. Start the agent in a new worktree, for Claude Code with `claude --worktree add-sale`. The commands of the others are [further down](#start).
 
-7. Ask it which port is in `.env`. If that isn’t the port of your main folder, the hook worked.
+7. Ask it which port is in `.env`. If that isn’t the port of your main folder, the hook worked. If it is, do step 5 again.
 
 <H3 id="line">Add a line for worktrees that the hook misses</H3>
 
@@ -305,7 +305,7 @@ We tried this three times for each of those two kinds of worktree in Claude Code
 
 <H3 id="start">Start your agent in a new worktree</H3>
 
-Each agent has its own way to start in a new worktree:
+In a terminal, most agents need one option to start in a new worktree. In an app, you choose it when you start a chat:
 
 <Table
   caption="How to start six coding agents in a new worktree, and what runs the script there"
@@ -313,14 +313,14 @@ Each agent has its own way to start in a new worktree:
   head={["Start it in a new worktree", "What runs the script"]}
   rows={[
     ["Claude Code", <code>claude --worktree add-sale</code>, "The hook"],
-    ["GitHub Copilot", <code>copilot --worktree=add-sale</code>, "The hook"],
-    ["Codex", <code>codex --worktree</code>, "The hook"],
-    ["Codex in the ChatGPT app", "Choose Worktree", "A local environment"],
-    ["Grok Build", <code>grok --worktree=add-sale</code>, "The hook"],
-    ["Grok Build’s app", "Choose New worktree", <code>.cursor/worktrees.json</code>],
+    ["GitHub Copilot CLI", <code>copilot --worktree=add-sale</code>, "The hook"],
+    ["Codex CLI", <code>codex --worktree</code>, "The hook"],
+    ["Codex app", "Choose Worktree", "A local environment"],
+    ["Grok Build CLI", <code>grok --worktree=add-sale</code>, "The hook"],
+    ["Grok Build app", "Choose New worktree", <code>.cursor/worktrees.json</code>],
     ["OpenCode 2", <code>opencode run --worktree=add-sale "Your task"</code>, "A setting of the project"],
     [
-      "Antigravity",
+      "Antigravity app",
       "Choose New worktree mode",
       <>
         The line in <code>AGENTS.md</code>
@@ -331,9 +331,9 @@ Each agent has its own way to start in a new worktree:
 
 Three of them need a setup of their own:
 
-- In the ChatGPT app, add a [local environment](https://learn.chatgpt.com/docs/environments/local-environment) for your project, with `sh scripts/setup-worktree.sh` as its setup script. Pick it when you start a chat.
-- In the desktop app of OpenCode 2, open the settings of your project, and put `sh scripts/setup-worktree.sh` in the field “Worktree startup script”. OpenCode saves it on your own computer, so everyone in your team does this once.
-- For Grok Build’s app, save this as `.cursor/worktrees.json`:
+- In the Codex app, which is part of the ChatGPT desktop app, add a [local environment](https://learn.chatgpt.com/docs/environments/local-environment) for your project, with `sh scripts/setup-worktree.sh` as its setup script. Pick it when you start a chat.
+- In the desktop app of OpenCode 2, open the settings of your project, and put `sh scripts/setup-worktree.sh` in the field “Worktree startup script”. It then also runs when you start OpenCode in a terminal. OpenCode saves it on your own computer, so everyone in your team does this once.
+- For the Grok Build app, save this as `.cursor/worktrees.json`, and commit it:
 
   ```json
   {
@@ -343,7 +343,7 @@ Three of them need a setup of their own:
   }
   ```
 
-We haven’t run the two apps and Antigravity. Those steps come from their documentation of 30 December 2026.
+We tested the command-line versions, and OpenCode in a terminal. What we say about the apps comes from their documentation of 30 December 2026. We didn’t look at agents inside an editor, such as Copilot in Visual Studio Code. If yours isn’t in the table, add the line to `AGENTS.md`.
 
 Claude Code and the Codex app can also copy `.env` if you list it in a file called `.worktreeinclude`. You don’t need that here, because the script copies `.env` for every agent.
 
