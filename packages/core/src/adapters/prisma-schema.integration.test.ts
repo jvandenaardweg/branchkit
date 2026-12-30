@@ -82,5 +82,7 @@ suite("the tables in which Prisma notes migrations, on a real Postgres", () => {
     expect((await rank(shop.rows))[0]).toBe("shop/migrations");
     expect((await rank(auth.rows))[0]).toBe("auth/migrations");
     expect(await rank(auth.rows.filter(({ name }) => name !== "0_init"))).toEqual(["log/migrations", "auth/migrations", "shop/migrations"]);
+    // Nothing to choose, so nothing is read.
+    expect(await rankPrismaFolders(["gone/migrations"], shop.rows, [dir])).toEqual(["gone/migrations"]);
   });
 });
