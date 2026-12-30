@@ -47,7 +47,8 @@ jobs:
   linux:
     name: programs (${{ matrix.target }})
     # Not on `main` for the commit of a release: the release builds and tests that same commit.
-    if: &not-twice ${{ inputs.tag || !startsWith(github.event.head_commit.message, 'chore(main): release ') }}
+    if: &not-twice >-
+      ${{ inputs.tag || !startsWith(github.event.head_commit.message, 'chore(main): release ') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
