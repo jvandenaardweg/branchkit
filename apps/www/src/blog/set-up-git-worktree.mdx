@@ -233,7 +233,11 @@ git branch -d add-sale
 dropdb shop_add_sale
 ```
 
-With Docker Compose, the last one is `docker compose exec db dropdb -U postgres shop_add_sale`.
+With Docker Compose, the last command is this one:
+
+```sh
+docker compose exec db dropdb -U postgres shop_add_sale
+```
 
 Git refuses to remove the folder if it has changes you didn’t commit, or new files that you didn’t add to git. It says nothing about files that git ignores, such as `.env` or uploads, and deletes those too. The second command refuses if the branch isn’t merged yet. After a squash merge it does that too, and then you need `-D`.
 
@@ -320,7 +324,7 @@ Codex saves the setting in the folder `.codex` of your project, so you can commi
 
 <H2 id="branchkit">Give each worktree its own database with Branchkit</H2>
 
-Branchkit copies your dev database for a worktree, and puts the address of the copy in its `.env`. Your app and your other agents can stay on, because it keeps a second copy of your dev database, the snapshot, that no app connects to. It updates the snapshot first, and then copies that.
+Branchkit copies your dev database for a worktree, and puts the address of the copy in its `.env`. Your app and your other agents can stay on, because it keeps a second copy of your dev database, [the snapshot](/docs/how-it-works#why-there-is-a-snapshot), that no app connects to. It updates the snapshot first, and then copies that.
 
 </Opening>
 
@@ -354,9 +358,10 @@ branchkit new
 ```
 
 ```ansi
-.env: DATABASE_URL → shop_dev_fix_tax
 \e[32mcreated shop_dev_fix_tax\e[0m
   a copy of shop_dev as of just now
+  DATABASE_URL written to ~/code/shop-fix-tax/.env
+  Restart your app, or start it with: branchkit run <command>
 ```
 
 Keep that order. Without a `.env`, Branchkit makes one with only the address of the database, and then your other settings are missing.
@@ -393,7 +398,7 @@ A database stays when its worktree goes, also when you didn’t remove the folde
 branchkit prune
 ```
 
-It lists [the databases whose worktree or branch is gone](/docs/clean-up), and asks before it deletes them. Read that list first, because there’s no backup of what’s only in those copies. An agent has to ask you too before it runs this. The copies you made with `createdb` aren’t on the list.
+It lists the [databases of worktrees](/docs/clean-up) and branches that are gone, and asks before it deletes them. Read that list first, because there’s no backup of what’s only in those copies. An agent has to ask you too before it runs this. The copies you made with `createdb` aren’t on the list.
 
 <H2 id="compare">Setting up a worktree by hand and with Branchkit</H2>
 
@@ -430,4 +435,4 @@ Set it up by hand if you rarely have more than one worktree, or if your app has 
   ]}
 />
 
-We tested this on 29 December 2026, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358 and Branchkit 0.10.0. What we say about the Codex app, the Claude Code desktop app, and how both clean up worktrees, comes from their documentation.
+We tested this on 30 December 2026, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358 and Branchkit 0.12.0. What we say about the Codex app, the Claude Code desktop app, and how both clean up worktrees, comes from their documentation.

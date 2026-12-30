@@ -163,7 +163,7 @@ It’s our own command-line tool, free and open source. You need macOS or Linux,
    branchkit init
    ```
 
-Branchkit shows you the dev database it found. Press Enter if that’s the right one. It then asks if you use an AI coding agent. If you do, press Enter again: that also adds a note for agents to `AGENTS.md` and `CLAUDE.md`. At the end you see that it built the snapshot, `shop_snapshot`.
+Branchkit shows you the dev database it found. Press Enter if that’s the right one. It then asks if you use an AI coding agent. If you do, press Enter again: that also adds a note for agents to `AGENTS.md`, `CLAUDE.md` or both. At the end you see that it built the snapshot, `shop_snapshot`.
 
 <H3 id="agents">Your agents take their own database</H3>
 
@@ -171,7 +171,7 @@ From now on, an agent asks you a question before it changes your dev database: a
 
 We tried both ways twice, each time with two Claude Code agents at once: one for the rename, and one for a new column. On one shared database, the agent with the rename stopped halfway, because its migration would break the other apps. With Branchkit both finished, each in a database of its own, and `shop_dev` didn’t change.
 
-Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings.
+Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) has a script for that.
 
 <H3 id="new">Start a branch with its own database</H3>
 
