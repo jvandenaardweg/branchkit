@@ -299,6 +299,7 @@ jobs:
               { "package": "node", "task": "test", "postgres": 13, "part": "2/2" }
             ]
         run: |
+          set -o pipefail
           version="$(sed -n "s/^  turbo@\([0-9.]*\):$/\1/p" pnpm-lock.yaml | head -n 1)"
           hashes() {
             npx --yes "turbo@$version" run test test:coverage test:e2e --filter=@branchkit/cli --filter=@branchkit/node --dry=json |
