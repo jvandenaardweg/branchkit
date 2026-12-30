@@ -134,27 +134,18 @@ jobs:
           pg_dump --version
           pnpm turbo $SUITE -- $ARGS
 
-  # The longest suites, each on several runners. packages/core/src/testing/even-shards.ts divides the files.
+  # The longest suites, each on several runners. packages/core/src/testing/even-shards.ts divides the files. Only the ones that
+  # `changes` names: GitHub runs 20 jobs at a time for all pull requests together.
   parts:
+    needs: changes
+    if: needs.changes.outputs.parts != '[]'
     name: ${{ matrix.package }}${{ matrix.task == 'test:e2e' && ' end to end' || '' }}${{ matrix.postgres && format(' (Postgres {0})', matrix.postgres) || '' }} part ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # `postgres`: the oldest version that Branchkit works with. Without it a suite takes a version of its own choice.
-        include:
-          - { package: cli, task: "test:coverage", part: 1/3 }
-          - { package: cli, task: "test:coverage", part: 2/3 }
-          - { package: cli, task: "test:coverage", part: 3/3 }
-          - { package: cli, task: "test:e2e", part: 1/2 }
-          - { package: cli, task: "test:e2e", part: 2/2 }
-          - { package: cli, task: "test", postgres: 13, part: 1/2 }
-          - { package: cli, task: "test", postgres: 13, part: 2/2 }
-          - { package: node, task: "test:coverage", part: 1/2 }
-          - { package: node, task: "test:coverage", part: 2/2 }
-          - { package: node, task: "test", postgres: 13, part: 1/2 }
-          - { package: node, task: "test", postgres: 13, part: 2/2 }
+        include: ${{ fromJSON(needs.changes.outputs.parts) }}
     env:
       SUITE: run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
       # A part never covers everything: the job below checks the coverage of all of them together.
@@ -199,7 +190,7 @@ jobs:
   # `main` asks for these names and the next ones. They run whatever happened before them: a job that is skipped counts as passed.
   coverage:
     name: test (${{ matrix.package }})
-    needs: parts
+    needs: [changes, parts]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -209,20 +200,37 @@ jobs:
         package: [cli, node]
     steps:
       - &all-passed
-        name: Assert that every part passed
-        run: test "${{ needs.parts.result }}" = success
+        name: Assert that every part passed, or that there was none to run
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          PARTS: ${{ needs.parts.result }}
+          NONE: ${{ needs.changes.outputs.parts == '[]' }}
+        run: '[[ "$CHANGES" == success && ( "$PARTS" == success || ( "$PARTS" == skipped && "$NONE" == true ) ) ]]'
+
+      # The rest is for a package that had parts with coverage.
+      - name: Look whether this package was tested
+        id: covered
+        env:
+          PARTS: ${{ needs.changes.outputs.parts }}
+        run: |
+          jq -r 'any(.[]; .package == "${{ matrix.package }}" and .task == "test:coverage") | "yes=\(.)"' <<<"$PARTS" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
+        if: steps.covered.outputs.yes == 'true'
       - uses: pnpm/action-setup@v6
+        if: steps.covered.outputs.yes == 'true'
 
       - uses: actions/setup-node@v7
+        if: steps.covered.outputs.yes == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
+      - if: steps.covered.outputs.yes == 'true'
+        run: pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
 
       - uses: actions/download-artifact@v8
+        if: steps.covered.outputs.yes == 'true'
         with:
           pattern: coverage-${{ matrix.package }}-*
           path: ${{ matrix.package == 'cli' && 'apps' || 'packages' }}/${{ matrix.package }}/.vitest/blob
@@ -230,11 +238,12 @@ jobs:
 
       # With the thresholds of its vitest.config.ts.
       - name: Check the coverage of all parts together
+        if: steps.covered.outputs.yes == 'true'
         run: pnpm --filter=@branchkit/${{ matrix.package }} exec vitest --mergeReports --coverage
 
   postgres-13:
     name: test (${{ matrix.package }}, Postgres 13)
-    needs: parts
+    needs: [changes, parts]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -245,25 +254,65 @@ jobs:
     steps:
       - *all-passed
 
-  # Whether a pull request changes anything that pack-smoke packs, or how it does that. Compared with the first parent of
-  # the merge commit, which is `main`.
+  # What a pull request changes, compared with the first parent of the merge commit, which is `main`. A push to `main` runs all.
   changes:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      desktop: ${{ steps.diff.outputs.desktop }}
+      desktop: ${{ steps.desktop.outputs.desktop }}
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
-      - id: diff
+      # Whether it changes anything that pack-smoke packs, or how it does that.
+      - id: desktop
+        if: github.event_name == 'pull_request'
         run: |
           if git diff --quiet HEAD^1 HEAD -- apps/desktop packages .github/workflows/ci.yml .nvmrc package.json \
             pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json turbo.json; then
             echo "desktop=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # Turbo wants pnpm to be there.
+      - uses: pnpm/action-setup@v6
+
+      # Turbo has a hash of all that a suite depends on. With the same one as on `main`, `main` runs that suite. This workflow is in
+      # none of them, so a change of it runs all parts.
+      - name: Choose the parts of the long suites
+        id: parts
+        env:
+          # `postgres`: the oldest version that Branchkit works with. Without it a suite takes a version of its own choice.
+          ALL: >-
+            [
+              { "package": "cli", "task": "test:coverage", "part": "1/3" },
+              { "package": "cli", "task": "test:coverage", "part": "2/3" },
+              { "package": "cli", "task": "test:coverage", "part": "3/3" },
+              { "package": "cli", "task": "test:e2e", "part": "1/2" },
+              { "package": "cli", "task": "test:e2e", "part": "2/2" },
+              { "package": "cli", "task": "test", "postgres": 13, "part": "1/2" },
+              { "package": "cli", "task": "test", "postgres": 13, "part": "2/2" },
+              { "package": "node", "task": "test:coverage", "part": "1/2" },
+              { "package": "node", "task": "test:coverage", "part": "2/2" },
+              { "package": "node", "task": "test", "postgres": 13, "part": "1/2" },
+              { "package": "node", "task": "test", "postgres": 13, "part": "2/2" }
+            ]
+        run: |
+          version="$(sed -n "s/^  turbo@\([0-9.]*\):$/\1/p" pnpm-lock.yaml | head -n 1)"
+          hashes() {
+            npx --yes "turbo@$version" run test test:coverage test:e2e --filter=@branchkit/cli --filter=@branchkit/node --dry=json |
+              jq -c '[.tasks[] | { (.taskId): .hash }] | add'
+          }
+          new="$(hashes)"
+          old="{}"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml; then
+            git checkout --quiet HEAD^1
+            old="$(hashes)" || old="{}"
+          fi
+          parts="$(jq -c --argjson new "$new" --argjson old "$old" \
+            'map("@branchkit/\(.package)#\(.task)" as $id | select($new[$id] == null or $new[$id] != $old[$id]))' <<<"$ALL")"
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
 
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor
