@@ -139,9 +139,13 @@ export async function openMerge<Takes extends Take[], T>(
     throw new RefusalError(`refusing to merge: ${problem}`, { code: "BAD_PROJECT_FILE" });
   }
 
-  await assertSameDrizzleLog(ctx, branch, dirs);
   const logs = await findMigrationLogs(context, branch, dirs);
-  const { histories, severalFolders } = logs;
+  const { folders, histories, severalFolders } = logs;
+
+  // With a folder of Drizzle, the next check sees the same and can name the command to run.
+  if (!folders.some(({ tool }) => tool === "drizzle")) {
+    await assertSameDrizzleLog(ctx, branch, dirs);
+  }
 
   await assertSameMigrations(context, place, dirs, logs);
   await assertCanMerge(connectionString, base);
@@ -149,7 +153,7 @@ export async function openMerge<Takes extends Take[], T>(
   return withBranchLock(ctx, branch, async () => {
     signal?.throwIfAborted();
     const { connector, onEvent } = ctx;
-    const checkedFolder = context.migration.type === "none" ? undefined : context.migration.migrationsPath;
+    const checkedFolder = ctx.migrations.migrationsRelativePath;
     const own = await privateStart(ctx, branch);
 
     signal?.throwIfAborted();

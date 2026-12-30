@@ -2,7 +2,7 @@
  * Finding the table in which Drizzle notes its migrations, on a real Postgres via testcontainers. Docker required; skipped without it.
  */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { computeDataDiff } from "../data-diff";
 import type { PgConnector } from "../pg-ports";
 import { hasDocker, serverIn, startPostgres } from "../testing/postgres-container";
+import { writeFiles } from "../testing/write-files";
 import { compareDrizzleLogs, DrizzleMigrationAdapter, findDrizzleLogs, isDrizzleLogShape } from "./drizzle";
 
 const suite = hasDocker() ? describe : describe.skip;
@@ -38,16 +39,11 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
   };
 
   /** Makes a folder with a migration for each of `whens`. */
-  const write = async (folder: string, sql: string, ...whens: number[]): Promise<void> => {
-    await mkdir(join(dir, folder, "meta"), { recursive: true });
-
-    await writeFile(
-      join(dir, folder, "meta/_journal.json"),
-      JSON.stringify({ entries: whens.map((when, idx) => ({ idx, tag: NAME, when })) })
-    );
-
-    await writeFile(join(dir, folder, `${NAME}.sql`), sql);
-  };
+  const write = (folder: string, sql: string, ...whens: number[]): Promise<string> =>
+    writeFiles(join(dir, folder), {
+      [`${NAME}.sql`]: sql,
+      "meta/_journal.json": JSON.stringify({ entries: whens.map((when, idx) => ({ idx, tag: NAME, when })) }),
+    });
 
   beforeAll(async () => {
     container = await startPostgres(13);
@@ -180,14 +176,14 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
     await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${OLD})`);
 
     expect((await findAll(own, other)).all).toEqual([
-      { folder: 0, isInAll: false, names: ["public.a"] },
-      { folder: 1, isInAll: false, names: ["public.b"] },
-      { folder: 0, isInAll: false, names: ["drizzle.__drizzle_migrations"] },
+      { folder: 0, others: ["public.b", "drizzle.__drizzle_migrations"], own: ["public.a"] },
+      { folder: 1, others: ["public.a", "drizzle.__drizzle_migrations"], own: ["public.b"] },
+      { folder: 0, others: ["public.a", "public.b"], own: ["drizzle.__drizzle_migrations"] },
     ]);
 
     expect((await findAll(other)).all).toEqual([
-      { folder: 0, isInAll: false, names: ["public.b"] },
-      { folder: 0, isInAll: false, names: ["drizzle.__drizzle_migrations"] },
+      { folder: 0, others: ["drizzle.__drizzle_migrations"], own: ["public.b"] },
+      { folder: 0, others: ["public.b"], own: ["drizzle.__drizzle_migrations"] },
     ]);
   });
 
@@ -199,7 +195,7 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
     // One of the two ran nothing on the other database yet.
     await run(`CREATE TABLE done ${OLD}); INSERT INTO done (hash, created_at) VALUES ('${HASH}', ${WHEN})`, "two");
 
-    expect((await findAll(own, most)).all).toEqual([{ folder: 1, isInAll: true, names: ["public.done"] }]);
+    expect((await findAll(own, most)).all).toEqual([{ folder: 1, others: [], own: ["public.done"] }]);
   });
 
   it("can have another name in each database, also when one of them has Drizzle's own", async () => {
@@ -208,7 +204,7 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
     await write("packages/b/drizzle", "CREATE TABLE tax ();", 7);
     await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${log.replace("log", "drizzle.__drizzle_migrations")}`);
     await run(`CREATE TABLE log ${log}, ('x', 7)`, "two");
-    expect((await findAll(own, other)).all).toEqual([{ folder: 0, isInAll: true, names: ["drizzle.__drizzle_migrations", "public.log"] }]);
+    expect((await findAll(own, other)).all).toEqual([{ folder: 0, others: [], own: ["drizzle.__drizzle_migrations", "public.log"] }]);
     // As when somebody copied it, and nothing is noted in the old one anymore.
     await run("CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations AS TABLE log LIMIT 1", "two");
     await run("ALTER TABLE drizzle.__drizzle_migrations ALTER id SET DEFAULT 1", "two");

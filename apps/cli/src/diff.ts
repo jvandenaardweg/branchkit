@@ -3,6 +3,8 @@
  * and what a promote brings in and discards. The comparison is @branchkit/core's; this module
  * puts its parts together, and ./diff-lines lays them out.
  */
+import { posix } from "node:path";
+
 import { byAge, type MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { branchOfPrimary } from "@branchkit/core/branch-id";
 import {
@@ -47,7 +49,6 @@ export interface Lacked {
   folder?: string;
   /** What it is called: with its folder where another one has the same name. */
   label: string;
-  madeAt: string;
   name: string;
 }
 
@@ -60,7 +61,7 @@ export async function compareHistories(
 ): Promise<Record<"onlyInBase" | "onlyInBranch", Lacked[]> | null> {
   const { ctx, naming } = context;
 
-  const read = await Promise.all(
+  const compared = await Promise.all(
     histories.map(async ({ adapter }) => {
       const [base, branch] = await Promise.all(
         [naming.baseDbName, name].map((db) => adapter.listAppliedMigrations(ctx.connector, db, dirs))
@@ -70,9 +71,7 @@ export async function compareHistories(
     })
   );
 
-  const compared = read.filter((one) => one !== null);
-
-  if (compared.length < read.length) {
+  if (!compared.every((one) => one !== null)) {
     return null;
   }
 
@@ -89,7 +88,7 @@ export async function compareHistories(
     );
 
     const lacked = byAge(await Promise.all(lists));
-    const last = lacked.map((one) => one.name.slice(one.name.lastIndexOf("/") + 1));
+    const last = lacked.map((one) => posix.basename(one.name));
 
     return lacked.map((one, index) => {
       const isTwice = last.indexOf(last[index]) !== last.lastIndexOf(last[index]);

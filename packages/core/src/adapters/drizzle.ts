@@ -429,14 +429,10 @@ export async function compareDrizzleLogs(connector: PgConnector, base: string, b
   return [...onlyOn(base, inBase, inBranch), ...onlyOn(branch, inBranch, inBase)];
 }
 
-/** A table in which one or more folders of Drizzle note their migrations. */
-export interface DrizzleLog {
+/** Where one or more folders of Drizzle note their migrations. */
+export interface DrizzleLog extends DrizzleTables {
   /** The folder with the most in it, by its number. The first one when none is known to be in it. */
   folder: number;
-  /** Whether each of the databases has it: then one without it is of before the project had it. */
-  isInAll: boolean;
-  /** As it goes into SQL. Two when each database has it under another name. */
-  names: string[];
 }
 
 /** Where Drizzle notes its migrations, besides the table that it makes itself: that is known by its name. */
@@ -448,7 +444,7 @@ export interface DrizzleLogs {
 }
 
 interface FoundDrizzleLogs extends DrizzleLogs {
-  /** Every one, also the table that Drizzle makes itself. */
+  /** The one that each folder has now, and the table that Drizzle makes itself, also when nothing in that is known. */
   all: DrizzleLog[];
 }
 
@@ -458,7 +454,7 @@ type SeenLogs = Record<"alike" | "tables", LogTable[]> & { logs: KnownLog[][] };
 /** Which logs there are, by what is in the tables of the databases in `seen`. A copy of one that nothing is noted in anymore is none. */
 function togetherLogs(seen: SeenLogs[], folders: number): DrizzleLog[] {
   const ofFolders = Array.from({ length: folders }, (_, folder) => {
-    const logs = seen.map((one) => one.logs[folder]?.[0]);
+    const logs = seen.map((one) => one.logs[folder].at(0));
 
     return { folder, known: Math.max(...logs.map((log) => log?.known ?? 0)), names: logs.map((log) => log?.name) };
   });
@@ -480,20 +476,25 @@ function togetherLogs(seen: SeenLogs[], folders: number): DrizzleLog[] {
     }
   }
 
-  const known = new Set(seen.flatMap(({ logs }) => logs.flat().map(({ name }) => name)));
+  const logs = found.map(({ folder, names }) => ({
+    folder,
+    isInAll: names.every(Boolean),
+    own: [...new Set(names.filter((name) => name !== undefined))],
+  }));
 
-  const unknown = seen.flatMap(({ tables }) =>
-    tables.filter(({ isDefault, name }) => isDefault && !known.has(name)).map(({ name }) => name)
-  );
+  const known = new Set(seen.flatMap((one) => one.logs.flat().map(({ name }) => name)));
+  const itsOwn = seen.flatMap(({ tables }) => tables).find(({ isDefault }) => isDefault);
 
-  return [
-    ...found.map(({ folder, names }) => {
-      const own = names.filter((name) => name !== undefined);
+  if (itsOwn !== undefined && !known.has(itsOwn.name)) {
+    logs.push({ folder: 0, isInAll: false, own: [itsOwn.name] });
+  }
 
-      return { folder, isInAll: own.length === names.length, names: [...new Set(own)] };
-    }),
-    ...[...new Set(unknown)].map((name) => ({ folder: 0, isInAll: false, names: [name] })),
-  ];
+  return logs.map(({ folder, isInAll, own }) => ({
+    folder,
+    // When each database has it, one without it is of before the project had it, and can have it in the table of another folder.
+    others: isInAll ? [] : logs.flatMap((log) => log.own).filter((name) => !own.includes(name)),
+    own,
+  }));
 }
 
 /**
@@ -676,9 +677,11 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return migration ? readFile(join(this.migrationsDir(worktreeDir), migration.file), "utf8").catch(() => null) : null;
   }
 
-  /** What Drizzle recorded in `dbName`: in the table that this adapter was told, or else in the one that has the most of this folder. */
-  private readLog(connector: PgConnector, dbName: string, dirs: readonly string[]): ReturnType<typeof readApplied> {
-    return readApplied(connector, dbName, () => this.readLocal(dirs), this.tables);
+  /** What Drizzle recorded in `dbName`: in the table that this adapter was told, or else in the one that has the most of this folder in `all`. */
+  private readLog(connector: PgConnector, dbName: string, all: LocalMigration[]): ReturnType<typeof readApplied> {
+    const own = all.filter(({ source }) => source === this.migrationsRelativePath);
+
+    return readApplied(connector, dbName, () => Promise.resolve(own), this.tables);
   }
 
   async locate(dirs: readonly string[], name: string): Promise<LocatedMigration | null> {
@@ -720,7 +723,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     onto?: PromoteTarget
   ): Promise<string[] | null> {
     const local = await this.readAll(journalDirs);
-    const applied = await this.readLog(connector, dbName, journalDirs).catch(() => null);
+    const applied = await this.readLog(connector, dbName, local).catch(() => null);
 
     if (applied === null) {
       return null;
@@ -738,7 +741,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       return names.filter((name, index) => rows[index].name || !onto.migrations.includes(name));
     }
 
-    const base = await this.readLog(connector, onto.baseDbName, journalDirs).catch(() => null);
+    const base = await this.readLog(connector, onto.baseDbName, local).catch(() => null);
 
     // The upgrade first: what a branch is about is said by its last migration.
     return base && isUpgraded(base.rows) ? names : ["the upgrade to Drizzle Kit 1.0", ...names];
@@ -781,7 +784,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
    */
   async listPassedOver(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]> {
     const all = await this.readAll(journalDirs);
-    const { log, rows } = await this.readLog(connector, dbName, journalDirs);
+    const { log, rows } = await this.readLog(connector, dbName, all);
     const upgraded = new Set(all.flatMap(({ source, when }) => (when === null ? [source] : [])));
     const newest = Math.max(-1, ...rows.map((row) => Number(row.created_at)));
     const passed = new Map<string, { madeAt: string; one: PassedOver; source: string }>();

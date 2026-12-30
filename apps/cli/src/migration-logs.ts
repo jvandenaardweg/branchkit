@@ -11,6 +11,7 @@ import { PRISMA_MIGRATIONS_TABLE, PrismaMigrationAdapter, rankPrismaFolders, rea
 import { findPrisma8Folder, Prisma8MigrationAdapter } from "@branchkit/core/adapters/prisma-8";
 import { askGit } from "@branchkit/node/git";
 import type { MigrationHistory } from "@branchkit/node/merge/start-schema";
+import { prismaSchemaOf } from "@branchkit/node/migration-factory";
 import { commandDir, packageDir } from "@branchkit/node/package-dir";
 
 import type { CliContext } from "./context";
@@ -21,7 +22,7 @@ export interface MigrationLogs extends DrizzleLogs {
   folders: MigrationFolder[];
   /** One for each table. */
   histories: MigrationHistory[];
-  /** Whether there is more than one of those: the Prisma 7 that a project came from doesn't count. */
+  /** Whether the project has more than one folder with migrations. The Prisma 7 that it came from doesn't count. */
   severalFolders: boolean;
 }
 
@@ -58,7 +59,7 @@ async function prismaHistories(
 ): Promise<MigrationHistory[]> {
   const read = folders.prisma7.length > 0 ? databases.map((database) => readPrismaLogs(connector, database)) : [];
   const found = (await Promise.all(read)).flat();
-  const namesSchema = Boolean(new URL(connectionStringForDb(naming.baseDbName)).searchParams.get("schema"));
+  const namesSchema = prismaSchemaOf(connectionStringForDb(naming.baseDbName)) !== undefined;
 
   const tables = await Promise.all(
     [...new Set(found.map(({ schema }) => schema))].map(async (schema) => {
@@ -103,13 +104,12 @@ async function prismaHistories(
 const drizzleHistories = (logs: DrizzleLog[], folders: string[]): MigrationHistory[] =>
   folders.length === 0
     ? []
-    : logs.map(({ folder, isInAll, names: own }) => ({
+    : logs.map(({ folder, ...tables }) => ({
         adapter: new DrizzleMigrationAdapter(folders[folder], undefined, {
           beside: folders.filter((_, index) => index !== folder),
-          // The data that the branch began with can still have it in the table of another folder.
-          tables: { others: isInAll ? [] : logs.flatMap(({ names }) => names).filter((name) => !own.includes(name)), own },
+          tables,
         }),
-        table: own[0],
+        table: tables.own[0],
       }));
 
 const checkedFolder = (migration: CliContext["migration"]): MigrationFolder[] => {

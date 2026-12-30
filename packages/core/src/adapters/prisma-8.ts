@@ -192,18 +192,17 @@ export async function findPrisma8Folder(
     return null;
   }
 
-  const read = await Promise.all(databases.map((database) => readState(connector, database).catch(() => null)));
-  const states = read.filter((state) => state !== null);
+  const states = await Promise.all(databases.map((database) => readState(connector, database).catch(() => null)));
 
-  if (states.length === read.length && states.every(({ ledger }) => ledger.length === 0)) {
+  if (states.every((state) => state?.ledger.length === 0)) {
     return null;
   }
 
   const graphs = await Promise.all(
-    folders.map(async (folder) => ({ folder, graph: await new Prisma8MigrationAdapter(folder).readGraphs(dirs) }))
+    folders.map(async (folder) => ({ folder, graph: (await new Prisma8MigrationAdapter(folder).readGraphs(dirs)).flat() }))
   );
 
-  const known = states.flatMap(({ signature }) => graphs.filter(({ graph }) => signature !== undefined && isIn(graph.flat(), signature)));
+  const known = states.flatMap((state) => graphs.filter(({ graph }) => state?.signature !== undefined && isIn(graph, state.signature)));
 
   return known[0]?.folder ?? folders[0];
 }
@@ -230,8 +229,16 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
   }
 
   private async readGraph(worktreeDir: string): Promise<Prisma8Migration[]> {
+    const entries = await readDirEntries(join(worktreeDir, this.migrationsRelativePath));
+
+    return this.readNamed(
+      worktreeDir,
+      entries.filter((entry) => entry.isDirectory).map((entry) => entry.name)
+    );
+  }
+
+  private readNamed(worktreeDir: string, names: string[]): Promise<Prisma8Migration[]> {
     const dir = join(worktreeDir, this.migrationsRelativePath);
-    const names = (await readDirEntries(dir)).filter((entry) => entry.isDirectory).map((entry) => entry.name);
 
     return this.parseGraph(names, (name) => readFile(join(dir, name, "migration.json"), "utf8").catch(() => null));
   }
@@ -284,11 +291,9 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
   }
 
   async locate(dirs: readonly string[], name: string): Promise<LocatedMigration | null> {
-    const graph = (await this.readGraphs(dirs)).flat();
+    const found = await Promise.all(dirs.map((dir) => this.readNamed(dir, [name])));
 
-    return graph.some((migration) => migration.name === name)
-      ? { folder: this.migrationsRelativePath, madeAt: timeInName(name), sql: null }
-      : null;
+    return found.flat().length > 0 ? { folder: this.migrationsRelativePath, madeAt: timeInName(name), sql: null } : null;
   }
 
   /**

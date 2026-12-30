@@ -151,6 +151,10 @@ export const readPrismaLogs = (connector: PgConnector, dbName: string): Promise<
  * but not with the same SQL. `dirs`: the checkouts.
  */
 export async function rankPrismaFolders(folders: string[], rows: PrismaLog["rows"], dirs: readonly string[]): Promise<string[]> {
+  if (folders.length < 2) {
+    return folders;
+  }
+
   const ranked = folders.map(async (folder) => {
     const inDirs = await Promise.all(dirs.map(async (dir) => (await listOnDiskMigrations(dir, folder)).map((name) => ({ dir, name }))));
     const migrations = inDirs.flat();

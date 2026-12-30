@@ -58,6 +58,9 @@ suite("the start of a branch, and migrations", () => {
     return databases;
   }
 
+  const both = (db: MergeDatabases, sql: string): Promise<unknown> =>
+    Promise.all((["base", "branch"] as const).map((which) => db.run(which, sql)));
+
   /** Runs a migration in some databases, as Prisma does. */
   async function migrate(db: MergeDatabases, which: Which[], name: string, sql: string): Promise<void> {
     await mkdir(join(dir, "prisma/migrations", name), { recursive: true });
@@ -1085,9 +1088,6 @@ suite("the start of a branch, and migrations", () => {
     const after = { "20260201120000_raise/migration.sql": RAISE };
     const totals = (db: MergeDatabases): Promise<unknown> => db.run("start", "SELECT sum(total)::int AS sum FROM orders");
 
-    const both = async (db: MergeDatabases, sql: string): Promise<unknown> =>
-      Promise.all((["base", "branch"] as const).map((which) => db.run(which, sql)));
-
     /** Merges with nothing but `files` in Drizzle's folder. */
     async function bringWith(db: MergeDatabases, files: Record<string, string>): Promise<void> {
       await rm(join(dir, "drizzle"), { force: true, recursive: true });
@@ -1224,17 +1224,15 @@ suite("the start of a branch, and migrations", () => {
     const shop = { adapter: new PrismaMigrationAdapter(), table: "shop" };
     const users = { adapter: new PrismaMigrationAdapter("prisma/users/migrations", undefined, "users"), table: "users" };
 
-    const createBoth = (): Promise<MergeDatabases> =>
-      create(`CREATE SCHEMA users; CREATE TABLE users._prisma_migrations (LIKE _prisma_migrations INCLUDING ALL);
-        CREATE TABLE users.role (id serial PRIMARY KEY, name text)`);
+    const CREATE_USERS = "CREATE SCHEMA users; CREATE TABLE users._prisma_migrations (LIKE _prisma_migrations INCLUDING ALL)";
+    const CREATE_ROLE = "CREATE TABLE role (id serial PRIMARY KEY, name text)";
+
+    const createBoth = (): Promise<MergeDatabases> => create(`${CREATE_USERS}; SET search_path = users; ${CREATE_ROLE}`);
 
     /** Runs a migration of the other folder in both databases. */
     const migrateUsers = async (db: MergeDatabases, name: string, text: string): Promise<void> => {
       await writeFiles(dir, { [`prisma/users/migrations/${name}/migration.sql`]: text });
-
-      for (const which of ["base", "branch"] as const) {
-        await db.run(which, `SET search_path = users; ${text}; INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
-      }
+      await both(db, `SET search_path = users; ${text}; INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
     };
 
     /** What was run on the start. */
@@ -1294,51 +1292,30 @@ suite("the start of a branch, and migrations", () => {
 
     it("makes the schema of a folder that is new, as Prisma does", async () => {
       const db = await create();
-      const text = "CREATE TABLE role (id serial PRIMARY KEY, name text)";
 
-      await writeFiles(dir, { "prisma/users/migrations/0_init/migration.sql": text });
-
-      for (const which of ["base", "branch"] as const) {
-        await db.run(
-          which,
-          `CREATE SCHEMA users; CREATE TABLE users._prisma_migrations (LIKE _prisma_migrations INCLUDING ALL); SET search_path = users; ${text};
-            INSERT INTO _prisma_migrations (migration_name) VALUES ('0_init')`
-        );
-      }
-
+      await both(db, CREATE_USERS);
+      await migrateUsers(db, "0_init", CREATE_ROLE);
       await db.run("branch", "INSERT INTO users.role (name) VALUES ('admin')");
       expect(await steps(db, [shop, users])).toEqual(["0_init"]);
       expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ inserted: 1 }] });
     });
 
     it("leaves out the baseline of a tool that is new since the branch began: its tables were there", async () => {
-      const db = await create("CREATE TABLE role (id serial PRIMARY KEY, name text)");
-      const baseline = "CREATE TABLE role (id serial PRIMARY KEY, name text)";
-      const more = "ALTER TABLE role ADD COLUMN rank int";
+      const db = await create(CREATE_ROLE);
 
-      await writeFiles(dir, { "prisma/users/migrations/0_init/migration.sql": baseline });
-      await writeFiles(dir, { "prisma/users/migrations/20260202000000_rank/migration.sql": more });
-
-      for (const which of ["base", "branch"] as const) {
-        await db.run(which, "CREATE SCHEMA users; CREATE TABLE users._prisma_migrations (LIKE _prisma_migrations INCLUDING ALL)");
-        await db.run(which, "ALTER TABLE users._prisma_migrations ADD COLUMN applied_steps_count int");
-        await db.run(which, "INSERT INTO users._prisma_migrations (migration_name, applied_steps_count) VALUES ('0_init', 0)");
-        await db.run(which, "INSERT INTO users._prisma_migrations (migration_name, applied_steps_count) VALUES ('20260202000000_rank', 1)");
-        await db.run(which, more);
-      }
-
-      const adapter = new PrismaMigrationAdapter("prisma/users/migrations", undefined, "users");
-
-      await writeFiles(dir, { "prisma/users/migrations/20260202000000_rank/migration.sql": `SET search_path = public; ${more}` });
-      expect(await steps(db, [shop, { adapter, table: "users" }])).toEqual(["20260202000000_rank"]);
+      await writeFiles(dir, { "prisma/users/migrations/0_init/migration.sql": CREATE_ROLE });
+      await both(db, `${CREATE_USERS}; ALTER TABLE users._prisma_migrations ADD COLUMN applied_steps_count int`);
+      await both(db, "INSERT INTO users._prisma_migrations (migration_name, applied_steps_count) VALUES ('0_init', 0)");
+      await migrateUsers(db, "20260202000000_rank", "ALTER TABLE public.role ADD COLUMN rank int");
+      expect(await steps(db, [shop, users])).toEqual(["20260202000000_rank"]);
       expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
     });
 
     describe("of Drizzle before 1.0, in one table", () => {
       const [LOG, RAISE] = ["drizzle.__drizzle_migrations", "UPDATE orders SET total = total * 100"];
 
-      const createLog = async (): Promise<MergeDatabases> =>
-        create(`CREATE SCHEMA drizzle; CREATE TABLE ${LOG} (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);`);
+      const createLog = async (more = ""): Promise<MergeDatabases> =>
+        create(`CREATE SCHEMA drizzle; CREATE TABLE ${LOG} (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint); ${more}`);
 
       /** One in the folder `folder`, made on `day`. */
       const write = (folder: string, day: number, sql: string): Promise<string> =>
@@ -1349,11 +1326,8 @@ suite("the start of a branch, and migrations", () => {
           }),
         });
 
-      const run = async (db: MergeDatabases, day: number, sql: string): Promise<void> => {
-        for (const which of ["base", "branch"] as const) {
-          await db.run(which, `${sql}; INSERT INTO ${LOG} (hash, created_at) VALUES ('raise', ${Date.UTC(2026, 0, day)})`);
-        }
-      };
+      const run = (db: MergeDatabases, day: number, sql: string, table = LOG): Promise<unknown> =>
+        both(db, `${sql}; INSERT INTO ${table} (hash, created_at) VALUES ('raise', ${Date.UTC(2026, 0, day)})`);
 
       const drizzle = (folder: string, ...beside: string[]): DrizzleMigrationAdapter =>
         new DrizzleMigrationAdapter(`prisma/${folder}`, undefined, { beside: beside.map((one) => `prisma/${one}`) });
@@ -1385,6 +1359,27 @@ suite("the start of a branch, and migrations", () => {
         await run(db, 7, "UPDATE customers SET plan = plan || '!'");
         // The name now says the one of the other folder.
         expect(await steps(db, several("a", "b"))).toEqual(["0001_raise"]);
+        expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+      });
+
+      it("knows one that got another name with Drizzle Kit 1.0, beside a folder that has one with its old name", async () => {
+        const [other, name, text] = ["public.log", "20260106000000_raise", "UPDATE customers SET plan = plan || '!'"];
+        const db = await createLog(`CREATE TABLE ${other} (LIKE ${LOG} INCLUDING ALL)`);
+
+        const inTable = (folder: string, table: string): MigrationHistory => ({
+          adapter: new DrizzleMigrationAdapter(folder, undefined, { tables: { others: [], own: [table] } }),
+          table,
+        });
+
+        await write("migrations", 6, RAISE);
+        await run(db, 6, RAISE);
+        expect(await steps(db, drizzle("migrations"))).toEqual(["0001_raise"]);
+        await rm(join(dir, "prisma/migrations"), { recursive: true });
+        await writeFiles(dir, { [`prisma/migrations/${name}/migration.sql`]: RAISE });
+        await both(db, `ALTER TABLE ${LOG} ADD COLUMN name text; UPDATE ${LOG} SET name = '${name}'`);
+        await write("a", 7, text);
+        await run(db, 7, text, other);
+        expect(await steps(db, [inTable("prisma/a", other), inTable("prisma/migrations", LOG)])).toEqual(["0001_raise"]);
         expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
       });
     });

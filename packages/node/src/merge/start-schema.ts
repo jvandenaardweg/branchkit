@@ -2,7 +2,7 @@
  * Brings the data a branch began with along with the migrations that were run since. Only then can a row
  * of it be compared with one of today, and does a migration not look like a change that somebody made.
  */
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { byAge, type LocatedMigration, type MigrationAdapter, timeInName } from "@branchkit/core/adapters/adapter";
 import { quoteIdent } from "@branchkit/core/data-diff";
@@ -35,7 +35,7 @@ export interface MigrationHistory {
 
 interface StartMigrations {
   /** The folder that the project is checked with. It was the only one of which something ran on the start before there could be several. */
-  checkedFolder?: string;
+  checkedFolder?: string | null;
   connectionString: string;
   connector: PgConnector;
   /** The checkouts to look for migrations in. A tool's own command runs in the first one, in the package with its config. */
@@ -178,14 +178,14 @@ async function runMigration(client: Client, migration: Missing): Promise<void> {
 function withoutKnown(missing: Missing[], notes: Note[]): Missing[] {
   const tables = new Set(missing.map(({ history }) => history.table));
   const left = [...notes];
-  // The folder before a name comes and goes with what other folders have.
-  const tail = (name: string): string => name.slice(name.lastIndexOf("/") + 1);
   const isOf = (note: Note, { history }: Missing): boolean => note.table === history.table;
   // One from before the project had several folders, or before the table got another name.
   const canBeOf = (note: Note, one: Missing): boolean => isOf(note, one) || note.table === undefined || !tables.has(note.table);
-  const isSame = (note: Note, { name }: Missing): boolean => tail(note.name) === tail(name);
+  // The folder before a name comes and goes with what other folders have.
+  const isSame = (note: Note, { name }: Missing): boolean => posix.basename(note.name) === posix.basename(name);
 
-  const isRenamed = (note: Note, { history, name }: Missing): boolean => Boolean(history.adapter.isRenamed?.(tail(note.name), tail(name)));
+  const isRenamed = (note: Note, { history, name }: Missing): boolean =>
+    Boolean(history.adapter.isRenamed?.(posix.basename(note.name), posix.basename(name)));
 
   /** From before the project had several folders, and of the one that it had. */
   const isOfChecked = (note: Note, { isChecked }: Missing): boolean => note.table === undefined && isChecked;

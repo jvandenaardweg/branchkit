@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { writeFiles } from "@branchkit/core/testing/write-files";
 import { describe, expect, it } from "vitest";
 
 import { useProject } from "../testing/project";
@@ -113,11 +114,13 @@ suite("several folders with migrations", () => {
     await change(both(), ["shop"], SECOND, second, "init", 2, CUSTOMER);
     await project.ok("reset", "--yes", "--worktree", project.feature);
 
-    for (const file of ["package.json", "drizzle.config.ts"]) {
-      for (const at of both()) {
-        writeFileSync(join(at, "shop", file), "");
-        writeFileSync(join(at, "users", file), "");
-      }
+    for (const at of both()) {
+      await writeFiles(at, {
+        "shop/drizzle.config.ts": "",
+        "shop/package.json": "",
+        "users/drizzle.config.ts": "",
+        "users/package.json": "",
+      });
     }
   };
 
@@ -312,15 +315,27 @@ suite("several folders with migrations", () => {
     expect(await names("shop", "product")).toEqual(["chair"]);
   }, 60_000);
 
-  it("stops at the first migrations of a project, while only the branch has their folder", async () => {
-    await change([project.feature], [own], FIRST, prisma(), "init", 1, "CREATE VIEW cheap AS SELECT 1 AS one");
-    writeFileSync(join(project.feature, "shop", "package.json"), "");
-    await sql(own, "INSERT INTO item VALUES (3)");
-    const { code, error } = await json("merge", "--yes");
+  it.each([
+    ["Prisma", prisma(), "npx prisma migrate deploy"],
+    ["Drizzle before 1.0", drizzle0, "npx drizzle-kit migrate"],
+    ["Drizzle 1.0", drizzle1, "npx drizzle-kit migrate"],
+  ])(
+    "stops at the first migrations of a project with %s, while only the branch has their folder",
+    async (_, tool, command) => {
+      await change([project.feature], [own], FIRST, tool, "init", 1, "CREATE VIEW cheap AS SELECT 1 AS one");
+      await writeFiles(project.feature, { "shop/drizzle.config.ts": "", "shop/package.json": "" });
+      await sql(own, "INSERT INTO item VALUES (3)");
 
-    expect(code).toBe("MIGRATIONS_DIFFER");
-    expect(error).toContain(`\`branchkit run -- npx prisma migrate deploy\` in ${project.repo}/shop, then merge the data`);
-  }, 60_000);
+      expect(await run("merge", "--yes")).toMatchObject({
+        code: 2,
+        err: [
+          `error: shop lacks migrations that ${own} has: ${tool.nameOf("init", 1)}`,
+          `Merge the code first and run \`branchkit run -- ${command}\` in ${project.repo}/shop, then merge the data`,
+        ].join("\n"),
+      });
+    },
+    60_000
+  );
 
   it("stops when it can't read what was run on one of the databases", async () => {
     await change(both(), ["shop"], FIRST, prisma(), "init", 1, PRODUCT);
