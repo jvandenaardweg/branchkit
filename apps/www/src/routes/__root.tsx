@@ -10,6 +10,14 @@ import "../home/home.css";
 /** Even from inside the stylesheet, the fonts can be a frame late. Asked for here, Chrome holds the first paint for them. */
 const LOAD_FONTS = `for (const name of ["Host Grotesk Variable", "Geist Variable"]) document.fonts.load(\`1em "\${name}"\`)`;
 
+/**
+ * Chrome and Edge get the next page while someone points at its link, so it shows sooner after the click. Other browsers skip this.
+ * Cloudflare's Speed Brain would do the same, but not for a page that a Worker answers. Links within the page and to markdown are left out.
+ */
+const PREFETCH = JSON.stringify({
+  prefetch: [{ where: { selector_matches: 'a[href^="/"]:not([href$=".md"])' }, eagerness: "moderate" }],
+});
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [
@@ -29,7 +37,7 @@ export const Route = createRootRoute({
       { rel: "alternate", type: "application/rss+xml", title: BLOG_NAME, href: FEED_PATH },
       { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: geistMono },
     ],
-    scripts: [{ children: LOAD_FONTS }],
+    scripts: [{ children: LOAD_FONTS }, { type: "speculationrules", children: PREFETCH }],
   }),
   component: RootDocument,
   notFoundComponent: NotFoundPage,
