@@ -76,18 +76,35 @@ You don't have to know the commands. Say what you want:
 
 ## Run several agents at once
 
-Give each agent a worktree of its own:
+Each agent works in a git worktree of its own, and Claude Code makes that for you. In the folder you cloned, start the first
+agent:
 
 ```bash
-git worktree add -b add-sale ../shop-add-sale
-git worktree add -b fix-tax ../shop-fix-tax
+claude --worktree add-sale
 ```
 
-Start an agent in each folder. When its work touches the database, it runs `branchkit new` there after your yes, so each one
-gets its own copy. Meanwhile you can see what they do:
+Start the second one in another terminal, in the same folder:
+
+```bash
+claude --worktree fix-tax
+```
+
+In the Codex app, choose **Worktree** when you start a chat.
+
+Git leaves `.env` out of a new worktree, and `branchkit new` only adds the address of the database, not your other settings.
+The article [how to set up a git worktree](https://branchkit.dev/blog/set-up-git-worktree) has a setup script that copies the
+file, and shows how to let your agents run it by themselves.
+
+When the work of an agent touches the database, it runs `branchkit new` in its worktree after your yes, so each one gets its
+own copy.
+
+Claude Code calls the branch `worktree-add-sale`, so use that name in every command, also in `merge` and `rm`. The Codex app
+makes a worktree without a branch. For that one, use the name of its database, which `branchkit ls` shows.
+
+In a terminal of your own, in the folder you cloned, you can see what they do:
 
 - `branchkit ls` shows [what each one is about](find-branches.md#what-a-branch-is-about).
-- `branchkit diff add-sale` shows [what one of them changed](compare-databases.md).
+- `branchkit diff worktree-add-sale` shows [what one of them changed](compare-databases.md).
 
 ## When it asks you
 

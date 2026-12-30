@@ -80,15 +80,18 @@ branchkit diff add-sale
 
 `ls` shows every branch with its database and what it is about. `diff` shows the tables and rows that the branch changed.
 
-One folder uses one database at a time. So for several agents at once, give each one a git worktree, and start it in there:
+One folder uses one database at a time. So when several agents work at once, each one needs a git worktree of its own. Claude
+Code makes one when you start it like this:
 
 ```bash
-git worktree add -b fix-tax ../shop-fix-tax
-cd ../shop-fix-tax
+claude --worktree fix-tax
 ```
 
-For a worktree that you work in yourself, run `branchkit new` there. [Use Branchkit with AI agents](ai-agents.md) shows a whole
-session, and what else you can ask.
+Its branch is then called `worktree-fix-tax`. In the Codex app, choose **Worktree** when you start a chat. [Use Branchkit with
+AI agents](ai-agents.md) shows a whole session, and what else you can ask.
+
+For a worktree that you work in yourself, [make it with git](switch-branches.md#work-on-two-branches-at-once), and run
+`branchkit new` there.
 
 ## See which database you use
 
