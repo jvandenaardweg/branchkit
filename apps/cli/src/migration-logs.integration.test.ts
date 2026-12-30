@@ -181,8 +181,8 @@ suite("what the migration tools of a project ran", () => {
     await ranDrizzle([BRANCH], "public.renamed", 2);
 
     expect(await describeAll()).toEqual([
-      ["public.renamed", "b/drizzle", undefined],
       [OWN, "a/drizzle", undefined],
+      ["public.renamed", "b/drizzle", undefined],
     ]);
 
     const connector = createConnector(uriFor("postgres"));
@@ -209,8 +209,8 @@ suite("what the migration tools of a project ran", () => {
     }
 
     expect(await describeAll()).toEqual([
-      [OWN, "b/drizzle", undefined],
       ["public.log", "a/drizzle", undefined],
+      [OWN, "b/drizzle", undefined],
     ]);
   });
 

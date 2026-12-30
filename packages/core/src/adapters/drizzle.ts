@@ -356,21 +356,31 @@ async function findLogs(client: SqlClient, tables: LogTable[], migrations: Local
 /** Whether 1.0 was used on the database with `rows`. */
 const isUpgraded = (rows: AppliedRow[]): boolean => rows.some(({ name }) => name);
 
+/** Which tables a folder notes its migrations in, as they go into SQL. */
+interface DrizzleTables {
+  /** Those of other folders. */
+  others: readonly string[];
+  /** The one that it has. Several when a project gave it another name in one of the databases: then what is in them tells. */
+  own: readonly string[];
+}
+
 /**
  * What Drizzle recorded in a database, the first that it ran first, and in which table; empty when it never ran there. 1.0 runs an older
  * migration after a newer one when its branch is merged later. `readLocal`: the migrations that tell the table when a project gave it another
- * name, only asked for when there is a choice. Without any of them in a table, it is Drizzle's own one. `table`: the one to read, when that is known.
+ * name, only asked for when there is a choice. Without any of them in a table, it is Drizzle's own one. `tables`: which it can be, when that is known.
  */
 const readApplied = (
   connector: PgConnector,
   dbName: string,
   readLocal: () => Promise<LocalMigration[]>,
-  table?: string
+  tables?: DrizzleTables
 ): Promise<{ log: string; rows: AppliedRow[] }> =>
   connector.withClient(dbName, async (client) => {
-    const { rows: tables } = await client.query<LogTable>(LOGS_QUERY);
-    const own = tables.find(({ isDefault, name }) => (table === undefined ? isDefault : name === table));
-    const [log = own] = table !== undefined || tables.length === (own ? 1 : 0) ? [] : await findLogs(client, tables, await readLocal());
+    const { rows: all } = await client.query<LogTable>(LOGS_QUERY);
+    const own = all.filter(({ isDefault, name }) => tables?.own.includes(name) ?? isDefault);
+    const isClear = tables === undefined ? all.length === own.length : own.length === 1;
+    const rest = all.filter(({ name }) => !tables?.others.includes(name));
+    const [log = own[0]] = isClear ? own : await findLogs(client, rest, await readLocal());
 
     // `name` is null in the table of a version before 1.0, which has no such column.
     return log === undefined
@@ -418,17 +428,12 @@ export async function compareDrizzleLogs(connector: PgConnector, base: string, b
   return [...onlyOn(base, inBase, inBranch), ...onlyOn(branch, inBranch, inBase)];
 }
 
-/** A table in which Drizzle notes migrations. */
+/** A table in which one or more folders of Drizzle note their migrations. */
 export interface DrizzleLog {
-  /** Those that have it. */
-  databases: string[];
-  /**
-   * Which of the folders have some of its migrations, by their number, the one with the most first. Not known of Drizzle's own table when no
-   * database has another one.
-   */
-  folders: number[];
-  /** As it goes into SQL. */
-  name: string;
+  /** The folder with the most in it, by its number. The first one when none is known to be in it. */
+  folder: number;
+  /** As it goes into SQL. Two when each database has it under another name. */
+  names: string[];
 }
 
 /** Where Drizzle notes its migrations, besides the table that it makes itself: that is known by its name. */
@@ -444,6 +449,46 @@ interface FoundDrizzleLogs extends DrizzleLogs {
   all: DrizzleLog[];
 }
 
+/** What a database has: the tables that can be a log, and for each folder those that have some of its migrations, its own one first. */
+type SeenLogs = Record<"alike" | "tables", LogTable[]> & { logs: KnownLog[][] };
+
+/** Which logs there are, by what is in the tables of the databases in `seen`. A copy of one that nothing is noted in anymore is none. */
+function togetherLogs(seen: SeenLogs[], folders: number): DrizzleLog[] {
+  const own = Array.from({ length: folders }, (_, folder) => {
+    const logs = seen.map((one) => one.logs[folder]?.[0]);
+
+    return { folder, known: Math.max(...logs.map((log) => log?.known ?? 0)), names: logs.map((log) => log?.name) };
+  });
+
+  const found: { folder: number; names: (string | undefined)[] }[] = [];
+
+  for (const { folder, names } of own.filter(({ known }) => known > 0).toSorted((one, other) => other.known - one.known)) {
+    // Folders share a table when they have one in common, and no database in which each has another one.
+    const same = found.find(
+      (one) =>
+        names.some((name) => name && one.names.includes(name)) &&
+        names.every((name, db) => !name || !one.names[db] || name === one.names[db])
+    );
+
+    if (same) {
+      same.names = same.names.map((name, db) => name ?? names[db]);
+    } else {
+      found.push({ folder, names });
+    }
+  }
+
+  const known = new Set(seen.flatMap(({ logs }) => logs.flat().map(({ name }) => name)));
+
+  const unknown = seen.flatMap(({ tables }) =>
+    tables.filter(({ isDefault, name }) => isDefault && !known.has(name)).map(({ name }) => name)
+  );
+
+  return [
+    ...found.map(({ folder, names }) => ({ folder, names: [...new Set(names.filter((name) => name !== undefined))] })),
+    ...[...new Set(unknown)].map((name) => ({ folder: 0, names: [name] })),
+  ];
+}
+
 /**
  * Finds the tables in which Drizzle notes its migrations, in any of `databases`. `readFolders`: the migrations of each folder, only asked
  * for when a database has another table than Drizzle's own that can be one.
@@ -453,28 +498,45 @@ export async function findDrizzleLogs(
   databases: string[],
   readFolders: () => Promise<LocalMigration[][]>
 ): Promise<FoundDrizzleLogs> {
-  let reading: Promise<LocalMigration[][]> | undefined;
-
-  const looked = await Promise.all(
+  const listed = await Promise.all(
     databases.map((database) =>
-      connector.withClient(database, async (client) => {
-        const { rows: tables } = await client.query<LogTable>(LOGS_QUERY);
-        const others = tables.filter(({ isDefault }) => !isDefault);
-        /** For each folder, those that have some of its migrations. */
+      connector.withClient(database, async (client) => ({ database, tables: (await client.query<LogTable>(LOGS_QUERY)).rows }))
+    )
+  );
+
+  const hasOther = ({ tables }: Pick<SeenLogs, "tables">): boolean => tables.some(({ isDefault }) => !isDefault);
+
+  if (!listed.some(hasOther)) {
+    return {
+      all: togetherLogs(
+        listed.map(({ tables }) => ({ alike: [], logs: [], tables })),
+        0
+      ),
+      logs: [],
+      unsure: [],
+    };
+  }
+
+  const folders = await readFolders();
+
+  // Also where Drizzle's own is the only one: another database can have it under another name.
+  const seen = await Promise.all(
+    listed.map(({ database, tables }) =>
+      connector.withClient(database, async (client): Promise<SeenLogs> => {
         const logs: KnownLog[][] = [];
         const alike: LogTable[] = [];
 
-        for (const migrations of others.length > 0 ? await (reading ??= readFolders()) : []) {
+        for (const migrations of folders) {
           logs.push(await findLogs(client, tables, migrations));
         }
 
-        for (const table of others) {
+        for (const table of tables.filter(({ isDefault }) => !isDefault)) {
           if ((await client.query(`SELECT FROM ${table.name} WHERE hash ~ '^[0-9a-f]{64}$' LIMIT 1`)).rows.length > 0) {
             alike.push(table);
           }
         }
 
-        return { alike, database, logs, tables };
+        return { alike, logs, tables };
       })
     )
   );
@@ -482,26 +544,12 @@ export async function findDrizzleLogs(
   const refs = (tables: LogTable[]): Map<string, DataDiffTableRef> =>
     new Map(tables.map(({ name, schema, table }) => [name, { schema, table }]));
 
-  const logs = refs(looked.flatMap((one) => one.logs.flat()));
-  const unsure = [...refs(looked.flatMap(({ alike }) => alike))].flatMap(([name, ref]) => (logs.has(name) ? [] : [ref]));
-  const read = (await reading) ?? [];
-  const isLog = ({ isDefault, name }: LogTable): boolean => isDefault || logs.has(name);
-  const names = new Set(looked.flatMap(({ tables }) => tables.filter(isLog).map(({ name }) => name)));
+  const withOther = seen.filter(hasOther);
+  const logs = refs(withOther.flatMap((one) => one.logs.flat()));
+  const unsure = [...refs(seen.flatMap(({ alike }) => alike))].flatMap(([name, ref]) => (logs.has(name) ? [] : [ref]));
+  const hasAll = folders.length > 0 && folders.every((_, folder) => withOther.some((one) => one.logs[folder].length > 0));
 
-  const all = [...names].map((name) => {
-    const isIt = (table: LogTable): boolean => table.name === name;
-    const known = read.map((_, folder) => Math.max(0, ...looked.map((one) => one.logs[folder]?.find(isIt)?.known ?? 0)));
-
-    return {
-      databases: looked.flatMap(({ database, tables }) => (tables.some(isIt) ? [database] : [])),
-      folders: [...known.keys()].filter((folder) => known[folder] > 0).toSorted((one, other) => known[other] - known[one]),
-      name,
-    };
-  });
-
-  const hasAll = read.length > 0 && read.every((_, folder) => all.some(({ folders }) => folders.includes(folder)));
-
-  return { all, logs: [...logs.values()], unsure: hasAll ? [] : unsure };
+  return { all: togetherLogs(seen, folders.length), logs: [...logs.values()], unsure: hasAll ? [] : unsure };
 }
 
 export class DrizzleMigrationAdapter implements MigrationAdapter {
@@ -510,19 +558,19 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
   private readonly beside: readonly string[];
-  private readonly table: string | undefined;
+  private readonly tables: DrizzleTables | undefined;
 
   /**
-   * `beside`: the other folders of the project whose migrations can be in the same table. `table`: the one to read, as it goes into SQL. Without
-   * that, it is the one that has the most of this folder.
+   * `beside`: the other folders of the project whose migrations can be in the same table. `tables`: which table that is. Without that, it is
+   * the one that has the most of this folder.
    */
   constructor(
     migrationsPath: string = DEFAULT_DRIZZLE_MIGRATIONS_PATH,
     migrateStrategy: DrizzleMigrateStrategy = "migrate",
-    { beside = [], table }: { beside?: readonly string[]; table?: string } = {}
+    { beside = [], tables }: { beside?: readonly string[]; tables?: DrizzleTables } = {}
   ) {
     this.beside = beside;
-    this.table = table;
+    this.tables = tables;
     this.migrationsRelativePath = migrationsPath;
     this.migrateCommand = DRIZZLE_COMMANDS[migrateStrategy];
   }
@@ -623,7 +671,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
 
   /** What Drizzle recorded in `dbName`: in the table that this adapter was told, or else in the one that has the most of this folder. */
   private readLog(connector: PgConnector, dbName: string, dirs: readonly string[]): ReturnType<typeof readApplied> {
-    return readApplied(connector, dbName, () => this.readLocal(dirs), this.table);
+    return readApplied(connector, dbName, () => this.readLocal(dirs), this.tables);
   }
 
   async locate(dirs: readonly string[], name: string): Promise<LocatedMigration | null> {

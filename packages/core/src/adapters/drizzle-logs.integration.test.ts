@@ -37,9 +37,15 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
     return { logs, unsure };
   };
 
-  const write = async (folder: string, sql: string, when: number): Promise<void> => {
+  /** Makes a folder with a migration for each of `whens`. */
+  const write = async (folder: string, sql: string, ...whens: number[]): Promise<void> => {
     await mkdir(join(dir, folder, "meta"), { recursive: true });
-    await writeFile(join(dir, folder, "meta/_journal.json"), JSON.stringify({ entries: [{ idx: 0, tag: NAME, when }] }));
+
+    await writeFile(
+      join(dir, folder, "meta/_journal.json"),
+      JSON.stringify({ entries: whens.map((when, idx) => ({ idx, tag: NAME, when })) })
+    );
+
     await writeFile(join(dir, folder, `${NAME}.sql`), sql);
   };
 
@@ -174,24 +180,54 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
     await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${OLD})`);
 
     expect((await findAll(own, other)).all).toEqual([
-      { databases: ["one"], folders: [], name: "drizzle.__drizzle_migrations" },
-      { databases: ["one"], folders: [0], name: "public.a" },
-      { databases: ["two"], folders: [1], name: "public.b" },
+      { folder: 0, names: ["public.a"] },
+      { folder: 1, names: ["public.b"] },
+      { folder: 0, names: ["drizzle.__drizzle_migrations"] },
     ]);
 
-    expect((await findAll(other)).all.map(({ name }) => name)).toEqual(["drizzle.__drizzle_migrations", "public.b"]);
+    expect((await findAll(other)).all).toEqual([
+      { folder: 0, names: ["public.b"] },
+      { folder: 0, names: ["drizzle.__drizzle_migrations"] },
+    ]);
+  });
+
+  it("can be of several folders, and is first of all of the one with the most in it", async () => {
+    const most = new DrizzleMigrationAdapter("packages/c/drizzle");
+
+    await write("packages/c/drizzle", "CREATE TABLE stock ();", 7, 8, 9);
+    await run(`CREATE TABLE done ${OLD}); INSERT INTO done (hash, created_at) VALUES ('${HASH}', ${WHEN}), ('x', 7), ('y', 8), ('z', 9)`);
+    // One of the two ran nothing on the other database yet.
+    await run(`CREATE TABLE done ${OLD}); INSERT INTO done (hash, created_at) VALUES ('${HASH}', ${WHEN})`, "two");
+
+    expect((await findAll(own, most)).all).toEqual([{ folder: 1, names: ["public.done"] }]);
+  });
+
+  it("can have another name in each database, also when one of them has Drizzle's own", async () => {
+    const log = `${OLD}); INSERT INTO log (hash, created_at) VALUES ('${HASH}', ${WHEN})`;
+
+    await write("packages/b/drizzle", "CREATE TABLE tax ();", 7);
+    await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${log.replace("log", "drizzle.__drizzle_migrations")}`);
+    await run(`CREATE TABLE log ${log}, ('x', 7)`, "two");
+    expect((await findAll(own, other)).all).toEqual([{ folder: 0, names: ["drizzle.__drizzle_migrations", "public.log"] }]);
+    // As when somebody copied it, and nothing is noted in the old one anymore.
+    await run("CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations AS TABLE log LIMIT 1", "two");
+    await run("ALTER TABLE drizzle.__drizzle_migrations ALTER id SET DEFAULT 1", "two");
+    expect((await findAll(other, own)).all).toHaveLength(1);
   });
 
   it("can be told, and then it is no other one, also where a database lacks it", async () => {
     await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${OLD}); CREATE TABLE done ${OLD})`);
     await run(`INSERT INTO done (hash, created_at) VALUES ('${HASH}', ${WHEN})`);
 
-    for (const [table, names] of [
-      ["public.done", [NAME]],
-      ["drizzle.__drizzle_migrations", []],
-      ["public.gone", []],
+    for (const [tables, names] of [
+      [{ others: [], own: ["public.done"] }, [NAME]],
+      [{ others: ["public.done"], own: ["drizzle.__drizzle_migrations"] }, []],
+      [{ others: ["public.done"], own: ["public.gone"] }, []],
+      // From before the project gave it another name.
+      [{ others: [], own: ["public.gone"] }, [NAME]],
+      [{ others: [], own: ["drizzle.__drizzle_migrations", "public.done"] }, [NAME]],
     ] as const) {
-      const told = new DrizzleMigrationAdapter(undefined, undefined, { table });
+      const told = new DrizzleMigrationAdapter(undefined, undefined, { tables });
 
       expect(await told.listAppliedMigrations(connector, "one", [dir])).toEqual(names);
     }

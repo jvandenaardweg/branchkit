@@ -251,6 +251,26 @@ suite("several folders with migrations", () => {
     60_000
   );
 
+  it.each([
+    ["Prisma", prisma()],
+    ["another folder of Drizzle", drizzle0],
+  ])(
+    "beside %s, goes on when Drizzle's table gets another name on the branch, and then on the base too",
+    async (_, first) => {
+      await start(first, drizzle0);
+
+      for (const [id, db] of [own, "shop"].entries()) {
+        await sql(db, `ALTER TABLE ${LOG} RENAME TO log`);
+        await sql(own, `INSERT INTO product (name) VALUES ('chair ${id}')`);
+        expect(await json("diff")).toMatchObject({ migrations: { onlyInBase: [], onlyInBranch: [] } });
+        expect(await json("merge", "--yes")).toMatchObject({ merged: true, tables: [{ inserted: 1, table: "product" }] });
+      }
+
+      expect(await names("shop", "product")).toEqual(["chair 0", "chair 1"]);
+    },
+    60_000
+  );
+
   it("says nothing of a folder that is for another database, also with a migration of the same name", async () => {
     await change(both(), ["shop"], FIRST, prisma(), "init", 1, PRODUCT);
     await project.ok("reset", "--yes", "--worktree", project.feature);

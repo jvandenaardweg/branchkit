@@ -84,30 +84,16 @@ async function prismaHistories(
 }
 
 /** What Drizzle ran: one for each of its tables. */
-function drizzleHistories(all: DrizzleLog[], databases: string[], folders: string[]): MigrationHistory[] {
-  if (folders.length === 0) {
-    return [];
-  }
-
-  const historyOf = (own: string, name: string, table?: string): MigrationHistory => {
-    const beside = folders.filter((folder) => folder !== own);
-
-    return { adapter: new DrizzleMigrationAdapter(own, undefined, { beside, table }), table: name };
-  };
-
-  const left = new Set(all);
-
-  // One that each database has under another name, as a project gave it that on the branch only. Its adapter looks for it in each.
-  const renamed = folders.flatMap((folder, index) => {
-    const [one, other] = databases.map((database) =>
-      [...left].find((log) => log.folders.includes(index) && log.databases.every((name) => name === database))
-    );
-
-    return one && other && left.delete(one) && left.delete(other) ? [historyOf(folder, one.name)] : [];
-  });
-
-  return [...renamed, ...[...left].map(({ folders: [most = 0], name }) => historyOf(folders[most], name, name))];
-}
+const drizzleHistories = (logs: DrizzleLog[], folders: string[]): MigrationHistory[] =>
+  folders.length === 0
+    ? []
+    : logs.map(({ folder, names: own }) => ({
+        adapter: new DrizzleMigrationAdapter(folders[folder], undefined, {
+          beside: folders.filter((_, index) => index !== folder),
+          tables: { others: logs.flatMap(({ names }) => names).filter((name) => !own.includes(name)), own },
+        }),
+        table: own[0],
+      }));
 
 const checkedFolder = (migration: CliContext["migration"]): MigrationFolder[] => {
   switch (migration.type) {
@@ -159,7 +145,7 @@ export async function findMigrationLogs(context: CliContext, name: string, dirs:
 
   const histories =
     severalFolders || migration.type === "none"
-      ? [...(await prismaHistories(context, databases, { prisma7, prisma8 }, dirs)), ...drizzleHistories(all, databases, drizzle)]
+      ? [...(await prismaHistories(context, databases, { prisma7, prisma8 }, dirs)), ...drizzleHistories(all, drizzle)]
       : [{ adapter: ctx.migrations }];
 
   return { folders, histories, logs, severalFolders, unsure: usesDrizzle ? unsure : [] };
