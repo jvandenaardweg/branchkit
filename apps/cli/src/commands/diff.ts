@@ -3,6 +3,7 @@
  */
 import { type DataDiff, tableKey } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
+import type { SchemaDiff } from "@branchkit/core/schema-diff";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 import { readDbMeta } from "@branchkit/core/worktree-ops";
 import { type BranchDb, findBranchDb } from "@branchkit/node/checkout";
@@ -81,12 +82,24 @@ async function whatIsAsked(target: Target, typed: string[], table: string | unde
   return own ?? compareOwn(typed);
 }
 
-/** Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while migrations differ, and without a record of what the branch began with. */
+/** Whether a merge can match the tables: it refuses when one side lacks a table or a column, or has another type or primary key. A default or an index may differ. */
+const canMatchTables = ({ tables }: SchemaDiff): boolean =>
+  tables.every(
+    ({ change, columns, constraints }) =>
+      change === "changed" &&
+      columns.every(({ base, branch }) => base !== null && branch !== null && base.type === branch.type) &&
+      !constraints.some(({ definition }) => definition.startsWith("PRIMARY KEY"))
+  );
+
+/**
+ * Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while
+ * migrations or tables differ, and without a record of what the branch began with.
+ */
 async function noteSides(
   io: Io,
   target: Target,
   branchArg: string[],
-  { base, branch, database, migrations }: SchemaComparison,
+  { base, branch, database, migrations, schema }: SchemaComparison,
   data: DataDiff
 ): Promise<void> {
   if (data.tables.length === 0) {
@@ -96,11 +109,12 @@ async function noteSides(
   const name = branch ?? database;
   const command = `branchkit merge ${branchArg.map((arg) => `${quoted(arg)} `).join("")}--dry-run`;
   const { start } = await readDbMeta(target.ctx.connector, database);
-  const isSame = migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0;
+  const isMigrated = migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0;
+  const canMerge = isMigrated && start !== undefined && canMatchTables(schema);
   const how = branchArg.length === 0 || target.checkout.state === "primary" ? `\`${command}\`` : await onTheBase(target, command);
 
   io.err(
-    `note: ${base} can have changed too since ${name} began, so not every difference is a change of ${name}${isSame && start !== undefined ? `. What ${name} changed itself: ${how}` : ""}`
+    `note: ${base} can have changed too since ${name} began, so not every difference is a change of ${name}${canMerge ? `. What ${name} changed itself: ${how}` : ""}`
   );
 }
 

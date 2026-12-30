@@ -78,6 +78,22 @@ suite("the commands of a checkout when something is off", () => {
       expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code).toBe(2);
       await editMeta(own, { start });
 
+      // one with other tables, although a default may differ,
+      for (const [change, undo, refuses] of [
+        ["ALTER TABLE item ADD COLUMN stock int", "ALTER TABLE item DROP COLUMN stock", true],
+        ["ALTER TABLE item ALTER COLUMN id TYPE bigint", "ALTER TABLE item ALTER COLUMN id TYPE int", true],
+        ["CREATE TABLE extra (id int PRIMARY KEY)", "DROP TABLE extra", true],
+        ["ALTER TABLE item DROP CONSTRAINT item_pkey", "ALTER TABLE item ADD PRIMARY KEY (id)", true],
+        ["ALTER TABLE item ALTER COLUMN id SET DEFAULT 9", "ALTER TABLE item ALTER COLUMN id DROP DEFAULT", false],
+      ] as const) {
+        await sql("shop", change);
+        const { err: note } = await ok("diff", "--worktree", project.feature);
+
+        expect(note.endsWith(both), change).toBe(refuses);
+        expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code, change).toBe(refuses ? 2 : 0);
+        await sql("shop", undo);
+      }
+
       // and one with other migrations.
       for (const checkout of [project.repo, project.feature]) {
         mkdirSync(join(checkout, "prisma", "migrations", "20260101000000_init"), { recursive: true });
