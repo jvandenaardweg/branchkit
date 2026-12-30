@@ -7,6 +7,12 @@ and people, can work at the same time without sharing one dev database.
 an agent on its own: clear output, `--json`, useful errors, and no step that only works with a person at the keyboard. Before
 data is dropped or replaced, the agent still asks its user, and passes `--yes` after a yes.
 
+**The agent skill stays as short as possible**, and so plain that anyone who reads `apps/cli/skills/branchkit/SKILL.md`
+understands what an agent does with Branchkit. When an agent gets something wrong, first make the command, its output or its
+error clearer. Those stay short and are written for people too. The skill only has what no command can say at the right
+moment, such as when to ask the user. Before you add a line, look for one that can go. Never cut a rule that protects data
+without a test: try each change with real agents, also on a small model, as large ones get by with almost any text.
+
 It is a database tool, not a worktree manager: git only tells it which database belongs where. Worktrees are the user's to
 create and remove, and can be outside the repo's folder. The two places where the desktop app does touch them, its
 `claude-create` hook and its prune action, are deliberate.
