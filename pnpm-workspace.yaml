@@ -20,6 +20,10 @@ allowBuilds:
   # plugin (vite build/preview) and wrangler; its install script links the platform binary.
   workerd: true
 
+# Some packages have a skill for agents. Without this, each install offers to add those to the agents' folders of this repo.
+skills:
+  dirs: []
+
 # Fixed versions of indirect dependencies whose own parent still asks for a vulnerable one.
 # Remove a line once `pnpm why` shows the parent asks for the fixed version itself.
 overrides:
