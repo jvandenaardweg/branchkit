@@ -171,11 +171,11 @@ From now on, an agent asks you a question before it changes your dev database: a
 
 We tried both ways twice, each time with two Claude Code agents at once: one for the rename, and one for a new column. On one shared database, the agent with the rename stopped halfway, because its migration would break the other apps. With Branchkit both finished, each in a database of its own, and `shop_dev` didn’t change.
 
-Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) has a script for that.
+Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. Git leaves `.env` out of a new worktree, and `branchkit new` only adds the address of the database, not your other settings. So let a setup script copy that file. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) has one, which Claude Code and Codex run by themselves.
 
 <H3 id="new">Start a branch with its own database</H3>
 
-Your agents run `branchkit new` themselves. If you work in a worktree yourself, run it there once, after you copied your `.env` to it. This is `add-sale`:
+Your agents run `branchkit new` themselves. If you work in a worktree yourself, run it there once, after [the setup script](#agents). This is `add-sale`:
 
 ```sh
 branchkit new
@@ -188,7 +188,7 @@ branchkit new
   Restart your app, or start it with: branchkit run <command>
 ```
 
-Install the packages in the worktree, start the app on its own port, and open a page there. Then open a second terminal in the same folder, and ask Branchkit which database the app really uses:
+Start the app in the worktree, and open a page there. Then open a second terminal in the same folder, and ask Branchkit which database the app really uses:
 
 ```sh
 branchkit check

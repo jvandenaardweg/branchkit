@@ -297,7 +297,7 @@ branchkit new
   Restart your app, or start it with: branchkit run <command>
 ```
 
-Restart your app, and run your migrations as you always do. The agent on `fix-tax` works in a worktree, and runs `branchkit new` there itself. That worktree needs your `.env` first. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) shows how Claude Code and Codex copy it for you. In our test both branches ran their own migration, and Prisma didn’t ask for a reset on either of them.
+Restart your app, and run your migrations as you always do. The agent on `fix-tax` works in a worktree, and runs `branchkit new` there itself. Git leaves `.env` out of a new worktree, so let a setup script copy it first. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) has one, which Claude Code and Codex run by themselves. In our test both branches ran their own migration, and Prisma didn’t ask for a reset on either of them.
 
 <H3 id="reset">Get a branch unstuck without a repair</H3>
 

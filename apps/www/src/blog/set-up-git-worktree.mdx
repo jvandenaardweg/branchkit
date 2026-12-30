@@ -11,7 +11,7 @@ export const contents = [
   { id: "claude-code", name: "Claude Code" },
   { id: "worktreeinclude", name: "Copy .env", inside: true },
   { id: "hook", name: "Run the script", inside: true },
-  { id: "no-hook", name: "Without the hook", inside: true },
+  { id: "no-hook", name: "Let Claude run it", inside: true },
   { id: "codex", name: "Codex" },
   { id: "branchkit", name: "Add the database" },
   { id: "setup", name: "Set up Branchkit", inside: true },
@@ -179,7 +179,7 @@ Commit it on your main branch, so every worktree you make from there has it. A b
 sh scripts/setup-worktree.sh
 ```
 
-The last line it prints has the port, such as `Ready: this worktree uses port 3455`. Two folders can get the same port, but with 999 to pick from that’s rare. If it happens, change `PORT` in one of them.
+Your agents can do that for you: further down, [Claude Code](#claude-code) and [Codex](#codex) run it by themselves. The last line the script prints has the port, such as `Ready: this worktree uses port 3455`. Two folders can get the same port, but with 999 to pick from that’s rare. If it happens, change `PORT` in one of them.
 
 With Next.js or Vite, start the app with this command. It reads the port from `.env`, so it works in every worktree:
 
@@ -293,16 +293,22 @@ A `SessionStart` hook runs the script when you start a session in a new worktree
 
 5. Ask Claude which port the worktree uses. It sees what the script prints, so it knows the port if the hook worked.
 
-<H3 id="no-hook">Run it yourself where the hook doesn’t run</H3>
+<H3 id="no-hook">Let Claude run it where the hook doesn’t</H3>
 
 The hook only runs when you start a session, so these worktrees miss it:
 
 - A worktree that you ask Claude for halfway through a session.
 - The worktree of a subagent, a helper that Claude starts for part of the work.
 
-In our tests, both had a `.env`, but no packages, and still port 3000. Run the script there before you start the app.
+In our tests, both had a `.env`, but no packages, and still port 3000. Add this line to your `CLAUDE.md`, and Claude runs the script there itself:
 
-The app may seem to work without its own packages, because these worktrees are inside your main folder. Node also looks in the folders above it, and finds the packages of your main branch. That goes wrong once the agent’s branch needs different ones.
+```text
+In a new git worktree, run `sh scripts/setup-worktree.sh` before you start the app.
+```
+
+Commit and push that line too. We tried it three times for each kind of worktree. Every time, Claude ran the script before it started the app, and the worktree had its own packages and port.
+
+Without the script, the app may seem to work, because these worktrees are inside your main folder. Node also looks in the folders above it, and finds the packages of your main branch. That goes wrong once the agent’s branch needs different ones.
 
 <H2 id="codex">Set up Codex worktrees automatically</H2>
 
