@@ -83,8 +83,10 @@ squashed into one, with its title as the subject. The commit hook doesn't check 
 - **Ask the user before you make a breaking change.** It gets a `!` after the type, and a `BREAKING CHANGE:` footer in the commit
   message that says what broke and what to do about it.
 
-Claude reviews each new pull request once. When you fix a problem it found, resolve that comment's thread: nothing else
-marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`.
+Claude reviews each new pull request once, in GitHub Actions. Answer each of its comments with a short reply, and then resolve
+the conversation. The reply says what the fix is, or why you don't make the change. Never resolve one without a reply.
+
+How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`.
 
 ## Docs, website and research
 
