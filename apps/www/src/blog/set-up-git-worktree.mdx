@@ -287,7 +287,7 @@ A `SessionStart` hook runs the script when you start an agent in a new worktree,
 
 5. Start your agent once in your main folder, and accept that you trust the project. Otherwise it skips the hook. In Codex you also approve the hook with `/hooks`, and in Grok Build with `/hooks-trust`.
 
-6. Start the agent in a new worktree, such as with `claude --worktree add-sale`. The commands of the others are [further down](#start).
+6. Start the agent in a new worktree, for Claude Code with `claude --worktree add-sale`. The commands of the others are [further down](#start).
 
 7. Ask it which port is in `.env`. If that isn’t the port of your main folder, the hook worked.
 
@@ -318,7 +318,7 @@ Each agent has its own way to start in a new worktree:
     ["Codex in the ChatGPT app", "Choose Worktree", "A local environment"],
     ["Grok Build", <code>grok --worktree=add-sale</code>, "The hook"],
     ["Grok Build’s app", "Choose New worktree", <code>.cursor/worktrees.json</code>],
-    ["OpenCode 2", <code>opencode run --worktree=add-sale</code>, "A setting of the project"],
+    ["OpenCode 2", <code>opencode run --worktree=add-sale "Your task"</code>, "A setting of the project"],
     [
       "Antigravity",
       "Choose New worktree mode",
@@ -332,7 +332,7 @@ Each agent has its own way to start in a new worktree:
 Three of them need a setup of their own:
 
 - In the ChatGPT app, add a [local environment](https://learn.chatgpt.com/docs/environments/local-environment) for your project, with `sh scripts/setup-worktree.sh` as its setup script. Pick it when you start a chat.
-- In OpenCode 2, open the settings of your project, and put `sh scripts/setup-worktree.sh` in the field “Worktree startup script”. OpenCode saves it on your own computer, so everyone in your team does this once.
+- In the desktop app of OpenCode 2, open the settings of your project, and put `sh scripts/setup-worktree.sh` in the field “Worktree startup script”. OpenCode saves it on your own computer, so everyone in your team does this once.
 - For Grok Build’s app, save this as `.cursor/worktrees.json`:
 
   ```json
