@@ -78,18 +78,56 @@ suite("the commands of a checkout when something is off", () => {
       expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code).toBe(2);
       await editMeta(own, { start });
 
+      // one with other tables, although a default may differ,
+      for (const [change, undo, refuses] of [
+        ["ALTER TABLE item ADD COLUMN stock int", "ALTER TABLE item DROP COLUMN stock", true],
+        ["ALTER TABLE item ALTER COLUMN id TYPE bigint", "ALTER TABLE item ALTER COLUMN id TYPE int", true],
+        ["CREATE TABLE extra (id int PRIMARY KEY)", "DROP TABLE extra", true],
+        ["ALTER TABLE item DROP CONSTRAINT item_pkey", "ALTER TABLE item ADD PRIMARY KEY (id)", true],
+        ["ALTER TABLE item ALTER COLUMN id SET DEFAULT 9", "ALTER TABLE item ALTER COLUMN id DROP DEFAULT", false],
+      ] as const) {
+        await sql("shop", change);
+        const { err: note } = await ok("diff", "--worktree", project.feature);
+
+        expect(note.endsWith(both), change).toBe(refuses);
+        expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code, change).toBe(refuses ? 2 : 0);
+        await sql("shop", undo);
+      }
+
+      // one with tables that changed in both databases since it began, without a migration,
+      for (const db of ["shop", own]) {
+        await sql(db, "ALTER TABLE item ADD COLUMN stock int");
+      }
+
+      expect((await ok("diff", "--worktree", project.feature)).err.split("\n").at(-1)).toBe(both);
+      expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code).toBe(2);
+
+      for (const db of ["shop", own]) {
+        await sql(db, "ALTER TABLE item DROP COLUMN stock");
+      }
+
       // and one with other migrations.
       for (const checkout of [project.repo, project.feature]) {
         mkdirSync(join(checkout, "prisma", "migrations", "20260101000000_init"), { recursive: true });
-        writeFileSync(join(checkout, "prisma", "migrations", "20260101000000_init", "migration.sql"), "");
+
+        writeFileSync(
+          join(checkout, "prisma", "migrations", "20260101000000_init", "migration.sql"),
+          "ALTER TABLE item ADD COLUMN stock int"
+        );
       }
 
       for (const db of ["shop", own]) {
+        await sql(db, "ALTER TABLE item ADD COLUMN stock int");
         await sql(db, "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)");
       }
 
       await sql(own, "INSERT INTO _prisma_migrations VALUES ('20260101000000_init', now())");
       expect((await ok("diff", "--worktree", project.feature)).err.split("\n").at(-1)).toBe(both);
+
+      // Once both have the migration, a merge runs it on the data the branch began with.
+      await sql("shop", "INSERT INTO _prisma_migrations VALUES ('20260101000000_init', now())");
+      expect((await ok("diff", "--worktree", project.feature)).err).toContain("`branchkit merge --dry-run`");
+      await ok("merge", "feature", "--dry-run", "--worktree", project.repo);
     }, 60_000);
 
     it("can't look up a row of a table without a key, and says so of one that is the same in both", async () => {

@@ -201,6 +201,15 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
   return createHash("sha256").update(JSON.stringify(lists)).digest("hex");
 }
 
+/** Whether a merge can match the tables of all `databases`, or refuses with TABLES_DIFFER. Only reads. */
+export function haveSameTables(connectionString: string, databases: string[], logs?: CatalogOptions["logs"]): Promise<boolean> {
+  return withClients(connectionString, databases, async (...clients) => {
+    const [first, ...others] = await Promise.all(clients.map((client) => readCatalog(client, { logs })));
+
+    return others.every((other) => catalogDifferences({ catalog: first, name: "" }, { catalog: other, name: "" }).length === 0);
+  });
+}
+
 /** Runs `fn` with the merge, whose changes are loaded once. Runs inside core's lock on the branch: nothing else may use the start. */
 export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promise<T>): Promise<T> {
   const { base, branch, connectionString, from, logs, remembered = [], signal, skip = [], start: mergeStart } = request;
