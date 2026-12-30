@@ -289,7 +289,7 @@ A `SessionStart` hook runs the script when you start a session in a new worktree
 
 3. Commit all of it on your main branch, and push. Claude Code starts a new worktree from the main branch on your remote, not from what’s only on your computer.
 
-4. Start Claude Code with `claude --worktree add-sale`. It makes a worktree in `.claude/worktrees/add-sale`, on the branch `worktree-add-sale`. If you’ve never used Claude Code in this project, run `claude` there once first, and accept that you trust the folder.
+4. If you’ve never used Claude Code in this project, run `claude` there once first, and accept that you trust the folder. Then start it with `claude --worktree add-sale`. It makes a worktree in `.claude/worktrees/add-sale`, on the branch `worktree-add-sale`.
 
 5. Ask Claude which port the worktree uses. It sees what the script prints, so it knows the port if the hook worked.
 
@@ -376,7 +376,7 @@ branchkit check
 \e[32m✓\e[0m shop_dev_fix_tax is what this worktree really uses
 ```
 
-`branchkit new` also works in a worktree you already have. Restart its app afterwards. If you made a copy by hand for it, change its `.env` back to `shop_dev` first. Branchkit then makes a new copy, and your changes stay in the old one.
+`branchkit new` also works in a worktree you already have. If you made a copy by hand for it, first change its `.env` back to `shop_dev`. Branchkit then makes a new copy, and your changes stay in the old one. Restart its app afterwards.
 
 <H3 id="agents">Your agents take their own database</H3>
 
@@ -392,7 +392,7 @@ Codex starts a worktree without a branch. We ran `branchkit new` in such a workt
 
 <H3 id="prune">Delete the copies of worktrees that are gone</H3>
 
-A database stays when its worktree goes, also when you didn’t remove the folder yourself. Claude Code can do that when you leave a session without any work in it. Codex keeps your 15 most recent worktrees by default. Run this in your main folder now and then:
+Removing a worktree doesn’t delete its database. Claude Code can remove a worktree by itself, when you leave a session without any work in it. Codex keeps your 15 most recent worktrees by default. Run this in your main folder now and then:
 
 ```sh
 branchkit prune
