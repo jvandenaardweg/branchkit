@@ -49,7 +49,7 @@ export const PAGES = {
     title: "Use Branchkit with Prisma and Drizzle",
     description:
       "Run a Prisma or Drizzle migration on the Postgres database of one git branch, undo it, and bring it to your main branch. For Prisma 7 and 8.",
-    updated: "2026-12-29T14:54:00+01:00",
+    updated: "2026-12-30T08:23:00+01:00",
     article: ARTICLES.prismaReset,
   },
   settings: {
