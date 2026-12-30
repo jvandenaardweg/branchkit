@@ -48,12 +48,16 @@ branchkit rm
 This drops the database of the branch you're on, with its checkpoints. The branch itself stays. For another branch, name it:
 `branchkit rm add-sale`.
 
-It asks first, and warns you when a merge left rows of the branch behind:
+It asks first. It says which rows you would lose, and warns you when a merge left rows of the branch behind:
 
 ```text
 warning: 1 row is only in shop_dev_fix_tax: the last merge into shop_dev left it behind
+only in shop_dev_fix_tax, compared with shop_dev: 1 new row in products
 This DROPS database "shop_dev_fix_tax" and its checkpoints. Continue? [y/N]
 ```
+
+A changed row can also be one that changed in your dev database since the branch began. Above 1 GB, `rm` doesn't compare the
+rows, as that takes too long. Then `branchkit diff` shows them.
 
 ## Keep a database whatever happens
 

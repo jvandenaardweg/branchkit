@@ -38,7 +38,8 @@ before_rename  just now
 branchkit checkpoint restore before-rename
 ```
 
-This replaces what is in the database now, so it asks first. After your yes it says:
+This replaces what is in the database now, so it asks first, and says which rows are not in the checkpoint. After your yes it
+says:
 
 ```text
 restored shop_dev_fix_tax to checkpoint "before_rename"
@@ -70,7 +71,7 @@ branchkit reset
 ```
 
 This replaces the database of the branch with a new copy of your dev database. Everything the branch did to its data is then
-gone, so it asks first. You get your dev database as it is now, not as it was when the branch began. Your app loses its
+gone, so it asks first, and says which rows your dev database doesn't have. You get your dev database as it is now, not as it was when the branch began. Your app loses its
 connection to the branch's database, so you may have to start it again.
 
 For another branch, name it: `branchkit reset add-sale`.

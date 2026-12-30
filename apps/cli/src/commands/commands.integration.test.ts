@@ -370,6 +370,30 @@ suite("the commands when something is off", () => {
     expect([await items(own), await items("shop")]).toEqual([0, 2]);
   }, 60_000);
 
+  it("says which rows are only in the database, before it asks whether they can go", async () => {
+    const lost = (other: string, rows: string): string => `only in ${own}, compared with ${other}: ${rows}`;
+
+    expect((await inFeature(["reset"])).err).not.toContain("only in");
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
+    await sql(own, "CREATE TABLE sale (id int PRIMARY KEY)");
+    await sql(own, "INSERT INTO sale VALUES (1), (2)");
+
+    expect((await inFeature(["checkpoint", "restore", "before"])).err).toContain(lost('checkpoint "before"', "2 new rows in sale"));
+    expect((await cli(["rm", "feature", "--worktree", project.repo])).err).toContain(lost("shop", "2 new rows in sale"));
+
+    const { code, err } = await inFeature(["reset"], true);
+
+    expect(code).toBe(0);
+    expect(err).toContain(lost("shop", "2 new rows in sale"));
+    // Its own look at the rows is no app that has to be restarted.
+    expect(err).not.toContain("closed");
+
+    // With `--yes` nobody has to answer.
+    await sql(own, "INSERT INTO item SELECT max(id) + 1 FROM item");
+    expect((await ok("rm", "--yes", "--worktree", project.feature)).err).not.toContain("only in");
+    expect(await dbNames()).not.toContain(own);
+  }, 60_000);
+
   it("says how many connections it closed, as not every app connects again", async () => {
     const closed = (count: string, db: string): string =>
       `note: closed ${count} to ${db}: restart an app that does not connect again by itself`;

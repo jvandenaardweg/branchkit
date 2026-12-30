@@ -89,9 +89,7 @@ function withAdvice(program: Command, error: string): string {
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
 const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
-  Promise.reject(
-    new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`, { code: "NEEDS_YES" })
-  );
+  Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Ask first, then pass ${flags ?? "--yes"}`, { code: "NEEDS_YES" }));
 
 export function defaultIo(): Io {
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
