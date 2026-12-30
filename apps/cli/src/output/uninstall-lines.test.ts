@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { wholePart } from "../actions/parts";
 import type { DoomedDb } from "../actions/uninstall";
-import { databaseLines, shortRows, staysLine, usedByLines } from "./uninstall-lines";
+import { databaseLines, shortRows, usedByLines } from "./uninstall-lines";
 
 const db = (name: string, more: Partial<DoomedDb> = {}): DoomedDb => ({
   branch: null,
@@ -66,17 +66,7 @@ describe("the databases that an uninstall drops", () => {
   });
 });
 
-describe("what stays after an uninstall", () => {
-  const env = (name: string) => ({ database: "shop_dev_x", file: `/home/me/${name}/.env`, keys: ["DATABASE_URL"] });
-
-  it("names a few of the env files that have to change", () => {
-    expect(staysLine([], "shop_dev", "/home/me")).toBe("Keeps shop_dev and your env files");
-
-    expect(staysLine(["a", "a", "b", "c", "d"].map(env), "shop_dev", "/home/me")).toBe(
-      "Keeps shop_dev and your env files. Put shop_dev back afterwards in ~/a/.env, ~/b/.env, ~/c/.env, and 1 more"
-    );
-  });
-
+describe("Branchkit itself", () => {
   it("names who still uses Branchkit", () => {
     expect(usedByLines([], "/home/me")).toEqual([]);
 

@@ -50,7 +50,7 @@ describe("uninstalling Branchkit itself", () => {
 
     expect(no.code).toBe(0);
 
-    expect(no.questions).toEqual(["This only removes the setup.", "Remove Branchkit itself, with the cache?"]);
+    expect(no.questions).toEqual(["This only removes the setup. The databases stay.", "Remove Branchkit itself, with the cache?"]);
 
     expect(no.out).toBe("removed the setup");
     expect(isInstalled()).toBe(true);
@@ -73,7 +73,7 @@ describe("uninstalling Branchkit itself", () => {
     setUp();
     const { err, out, questions } = await asked([true], "--everything", "--keep-databases", "--worktree", repo);
 
-    expect(questions).toEqual(["This only removes the setup."]);
+    expect(questions).toEqual(["This only removes the setup. The databases stay."]);
 
     expect(err).toContain("Also removes Branchkit itself, with the cache, for all your projects");
     expect(out).toBe("removed the setup, Branchkit itself");

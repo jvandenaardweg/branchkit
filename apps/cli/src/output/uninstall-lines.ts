@@ -58,13 +58,6 @@ export const envLinesBefore = (envFiles: StaleEnv[], home: string): string[] =>
     envFiles.map((env) => `${placeOf(env, home)}: ${env.database}`)
   );
 
-/** Those files, one on a line. */
-const envRows = (envFiles: StaleEnv[], home: string): string[] => envFiles.map((env) => placeOf(env, home));
-
-/** What to change in those, once it is gone. */
-export const envLinesAfter = (envFiles: StaleEnv[], base: string, home: string): string[] =>
-  section(`Put ${base} back in:`, envRows(envFiles, home));
-
 const projectName = ({ base, paths }: OtherProject, home: string): string =>
   [base, ...paths.map((path) => tilde(path.replace(/\/\.git$/, ""), home))].join(" · ");
 
@@ -130,17 +123,6 @@ export function shortRows(databases: DoomedDb[], parts: Part[], lost: ReadonlyMa
   ];
 
   return table(rows.map(([label, facts]) => [`  ${escaped(label)}`, facts])).split("\n");
-}
-
-const MAX_FILES = 3;
-
-/** What stays, and which env files have to change then. */
-export function staysLine(envFiles: StaleEnv[], base: string, home: string): string {
-  const files = [...new Set(envFiles.map(({ file }) => tilde(file, home)))];
-  const more = files.length > MAX_FILES ? [`and ${files.length - MAX_FILES} more`] : [];
-  const stale = files.length === 0 ? "" : `. Put ${base} back afterwards in ${[...files.slice(0, MAX_FILES), ...more].join(", ")}`;
-
-  return escaped(`Keeps ${base} and your env files${stale}`);
 }
 
 /** Who else needs Branchkit, on one line; none when nobody does. */

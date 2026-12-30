@@ -93,8 +93,7 @@ Takes Branchkit out of ~/code/shop:
   1 backup   7.7 MB · 2026-12-30
   the setup  15.3 MB · 2 copies, notes in shop_dev, the git hook, settings in .git
 
-Keeps shop_dev and your env files. Put shop_dev back afterwards in ~/code/shop-add-sale/.env, ~/code/shop-fix-tax/.env
-This DROPS 5 databases and 1 backup. That can't be undone. Continue? [y/N]
+This DROPS 5 databases and 1 backup. That can't be undone. shop_dev stays. Continue? [y/N]
 ```
 
 `branchkit uninstall --dry-run` lists every database and file by name, and changes nothing.
@@ -113,8 +112,8 @@ If a database is [protected](clean-up.md#keep-a-database-whatever-happens), noth
 
 ### What it leaves for you
 
-- **Your env files.** One that leads to a dropped database has to go back to your dev database, or your app finds nothing. It
-  names each file and setting at the end.
+- **Your env files.** One that leads to a dropped database has to go back to your dev database, or your app finds nothing. Run
+  `branchkit uninstall --dry-run` first: it names each file and setting.
 - **What you share through git**: the note in `AGENTS.md` or `CLAUDE.md`, a `branchkit.json`, and a line you added to a hook of
   your own.
 - **A database that can be of another project.** `shop` and `shop_dev` on one server give their databases the same names. With

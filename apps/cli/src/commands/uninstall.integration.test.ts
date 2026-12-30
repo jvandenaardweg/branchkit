@@ -135,7 +135,8 @@ suite("uninstall against a real Postgres", () => {
     expect(refused.err).toMatch(/\n {2}fix-tax +[\d.]+ MB · only here: .*products/);
     expect(refused.err).toMatch(/\n {2}1 backup +[\d.]+ MB · \d{4}-\d\d-\d\d/);
     expect(refused.err).toMatch(/\n {2}the setup .* notes in shop_development, the git hook, settings in \.git/);
-    expect(refused.err).toContain("Keeps shop_development and your env files. Put shop_development back afterwards in ");
+    expect(refused.err).toContain("That can't be undone. shop_development stays.");
+    expect(refused.err).not.toContain(".env");
     expect(refused.err).not.toContain("→ compare");
     expect(moving).toContain("compare 2 databases with shop_development");
     expect(refused.err).not.toContain("Removes Branchkit itself");
@@ -200,7 +201,7 @@ suite("uninstall against a real Postgres", () => {
     ];
 
     expect(printed.map(({ code }) => code)).toEqual([2, 0, 1, 0]);
-    expect(printed[3].out).toContain("Put shop_development back in:");
+    expect(printed[3].out).toBe("removed 2 databases, the setup");
     expect(printed[2].err).toContain("`branchkit uninstall --keep-databases`");
     expect(JSON.stringify(printed)).not.toContain("hunter2secret");
     await sql("DROP ROLE shopper");
@@ -269,7 +270,7 @@ suite("uninstall against a real Postgres", () => {
   it("asks about what there is: only a setup, or only a backup", async () => {
     await ok("hook", "install", "--worktree", repo);
 
-    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This only removes the setup.");
+    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This only removes the setup. shop_development stays.");
 
     expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: [], removed: ["the git hook"] });
     await sql("CREATE DATABASE shop_development_bak_20261201000000");
@@ -287,7 +288,7 @@ suite("uninstall against a real Postgres", () => {
 
     const asked = await cli(["uninstall", "--worktree", repo, "--keep-databases"]);
 
-    expect(asked.err).toContain("Keeps the databases on your server\nThis only removes the setup.");
+    expect(asked.err).toContain("This only removes the setup. The databases stay.");
     expect(await uninstall("--keep-databases", "--yes")).toMatchObject({ base: null, code: 0, databases: [], envFiles: [] });
     expect(inGit()).toEqual([]);
     expect(await databases()).toEqual(all);

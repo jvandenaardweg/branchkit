@@ -19,13 +19,11 @@ import { painter } from "../output/text-width";
 import {
   countDbs,
   databaseLines,
-  envLinesAfter,
   envLinesBefore,
   projectLines,
   section,
   shortParts,
   shortRows,
-  staysLine,
   usedByLines,
 } from "../output/uninstall-lines";
 import { askAbout } from "./target";
@@ -144,7 +142,7 @@ async function findLost({ globals, io, result: { base, databases } }: Run, conte
 async function askShown(run: Run, title: string, parts: Part[], context: CliContext | null): Promise<Ask> {
   const { globals, io, itself, opts, result } = run;
 
-  const { databases, envFiles } = result;
+  const { databases } = result;
 
   const names = databases.map(({ name }) => name);
   const ask = await (context === null ? askOnlySetup(run) : askAbout(context, globals, io, names));
@@ -154,7 +152,6 @@ async function askShown(run: Run, title: string, parts: Part[], context: CliCont
     `${title}:`,
     ...shortRows(databases, parts, lost, homedir(), painter(io.color)),
     "",
-    context === null ? "Keeps the databases on your server" : staysLine(envFiles, context.naming.baseDbName, homedir()),
     ...(opts.everything && itself.parts.length > 0
       ? [`Also removes ${itselfText(run)}, for all your projects`, ...usedByLines(result.projects, homedir())]
       : []),
@@ -217,7 +214,8 @@ async function uninstallProject(run: Run, place: RepoPlace, context: CliContext 
   }
 
   const ask = await askShown(run, title, parts, context);
-  const question = names.length === 0 ? "This only removes the setup." : `This DROPS ${countDbs(databases)}. That can't be undone.`;
+  const what = names.length === 0 ? "This only removes the setup." : `This DROPS ${countDbs(databases)}. That can't be undone.`;
+  const question = `${what} ${base === null ? "The databases stay." : `${base} stays.`}`;
   const flags = opts.everything ? "--everything --yes" : "--yes";
 
   if (!(await ask(question, flags))) {
@@ -306,7 +304,7 @@ function doneText({ itself, parts, result: { databases, dropped, removed } }: Ru
 function summaryOf(run: Run): string {
   const {
     opts,
-    result: { base, dropped, envFiles, failed, kept, removed },
+    result: { dropped, failed, kept, removed },
   } = run;
 
   if (opts.dryRun) {
@@ -319,7 +317,6 @@ function summaryOf(run: Run): string {
       "Not removed:",
       failed.map(({ error, name }) => `${name}: ${error}`)
     ),
-    ...(dropped.length === 0 ? [] : envLinesAfter(envFiles, String(base), homedir())),
     ...section("Left for you:", kept),
   ].join("\n");
 }
