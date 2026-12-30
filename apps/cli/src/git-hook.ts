@@ -60,15 +60,21 @@ export function hasConfigHooks(version: string | null): boolean {
   return major > 2 || (major === 2 && minor >= 54);
 }
 
-/** Whether the hook is there: added by `installHook`, or by hand to a hook file, also Husky's one folder up. */
-export async function hasHook(repoDir: string): Promise<boolean> {
-  if ((await askGit(repoDir, "config", `${NAME}.command`)) !== null) {
-    return true;
-  }
-
+/** Where the hook is: `isOwn` when `installHook` added it, and in `byHand` the hook file that has its line otherwise, also Husky's one folder up. */
+export async function findHook(repoDir: string): Promise<{ byHand: string | null; isOwn: boolean }> {
+  const isInConfig = (await askGit(repoDir, "config", `${NAME}.command`)) !== null;
   const { dir } = await hooksDir(repoDir);
+  const files = [dir, dirname(dir)].map((folder) => join(folder, "post-checkout")).filter((file) => readText(file).includes(MARK));
+  const byHand = files.find((file) => !isOwnFile(readText(file))) ?? null;
 
-  return [dir, dirname(dir)].some((folder) => readText(join(folder, "post-checkout")).includes(MARK));
+  return { byHand, isOwn: isInConfig || files.some((file) => file !== byHand) };
+}
+
+/** Whether the hook is there, in one of those ways. */
+export async function hasHook(repoDir: string): Promise<boolean> {
+  const { byHand, isOwn } = await findHook(repoDir);
+
+  return isOwn || byHand !== null;
 }
 
 /** Add the hook, or renew it when Node is somewhere else now, and say where. Refuses with the line to add by hand where it can't be added without changing somebody else's hook. */
@@ -115,8 +121,8 @@ export async function installHook(repoDir: string): Promise<string> {
   return `added a git hook, ${file}: when you switch branches, the env file leads to the right database`;
 }
 
-/** Take out what `installHook` added. */
-export async function removeHook(repoDir: string): Promise<string> {
+/** Take out what `installHook` added, and say whether there was anything. */
+export async function removeOwnHook(repoDir: string): Promise<boolean> {
   const isInConfig = await writeConfig(repoDir, ["--remove-section", NAME]);
   const file = join((await hooksDir(repoDir)).dir, "post-checkout");
   const isFile = isOwnFile(readText(file));
@@ -125,9 +131,16 @@ export async function removeHook(repoDir: string): Promise<string> {
     rmSync(file);
   }
 
+  return isInConfig || isFile;
+}
+
+/** {@link removeOwnHook}. Refuses when there is one that somebody added by hand. */
+export async function removeHook(repoDir: string): Promise<string> {
+  const isRemoved = await removeOwnHook(repoDir);
+
   if (await hasHook(repoDir)) {
     throw new RefusalError(`the line with \`${MARK}\` was added to a hook file by hand: take it out there`, { code: "GIT_HOOK" });
   }
 
-  return isInConfig || isFile ? "removed the git hook" : "there is no git hook to remove";
+  return isRemoved ? "removed the git hook" : "there is no git hook to remove";
 }

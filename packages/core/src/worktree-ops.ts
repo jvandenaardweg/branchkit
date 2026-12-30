@@ -16,7 +16,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { compareDrizzleLogs } from "./adapters/drizzle";
-import { isStartInUse, listCheckpoints, listManagedDbs, listStartCopies, type StartCopy, startUse } from "./db-catalog";
+import {
+  isStartInUse,
+  listCheckpoints,
+  listManagedDbs,
+  listProjectDbs,
+  listStartCopies,
+  type ProjectDbKind,
+  type StartCopy,
+  startUse,
+} from "./db-catalog";
 import { keepDatabaseGrants, keepGrants } from "./db-grants";
 import {
   type DbKind,
@@ -66,10 +75,13 @@ export {
   type CheckpointInfo,
   listCheckpoints,
   listManagedDbs,
+  listProjectDbs,
   listStartCopies,
   listWorktreeDbs,
   listWorktreeDbsWithMeta,
   type ManagedDb,
+  type ProjectDb,
+  type ProjectDbKind,
 } from "./db-catalog";
 export { type DbMeta, hasRecord, kindOf, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
@@ -2174,6 +2186,57 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
   log(ctx, `purged ${dropped.length} managed database(s); base "${ctx.naming.baseDbName}" untouched`);
 
   return dropped;
+}
+
+/** Checkpoints before the branch they are of, and what branches began with after those: what is left after a failure still works. */
+const DROP_ORDER: readonly ProjectDbKind[] = ["checkpoint", "branch", "backup", "copy"];
+
+/**
+ * Drop those of `names` that are this project's ({@link listProjectDbs}), the snapshot and backups too: for an uninstall, after its
+ * user agreed to that list. Refuses before any drop when one is pinned. One that can't be dropped does not stop the rest.
+ */
+export async function dropProjectDbs(
+  ctx: WorktreeOpsContext,
+  repo: string | null,
+  names: string[]
+): Promise<{ dropped: string[]; failed: Array<{ error: unknown; name: string }> }> {
+  assertNamingSafe(ctx.naming);
+  const agreed = (await listProjectDbs(ctx.connector, ctx.naming, repo)).own.filter(({ name }) => names.includes(name));
+
+  for (const { meta, name } of agreed) {
+    assertSafeIdentifier("database name", name);
+    assertNotPinned(name, meta);
+  }
+
+  const dropped: string[] = [];
+  const failed: Array<{ error: unknown; name: string }> = [];
+
+  for (const { kind, name } of agreed.toSorted((a, b) => DROP_ORDER.indexOf(a.kind) - DROP_ORDER.indexOf(b.kind))) {
+    const drop = async (): Promise<void> => {
+      // Asked again: it can have been pinned while this one waited.
+      await assertNotProtectedDb(ctx.connector, name);
+      await dropDatabase(ctx.connector, name);
+    };
+
+    try {
+      await (kind === "branch" ? withBranchLock(ctx, name, drop) : withSnapshotLock(ctx, drop));
+      log(ctx, `dropped ${name}`);
+      dropped.push(name);
+    } catch (error) {
+      failed.push({ error, name });
+    }
+  }
+
+  return { dropped, failed };
+}
+
+/** Take away what Branchkit recorded on the base about promotes and merges. A comment of the user's stays. */
+export async function forgetBase({ connector, naming: { baseDbName } }: Pick<WorktreeOpsContext, "connector" | "naming">): Promise<void> {
+  assertSafeIdentifier("base database", baseDbName);
+
+  if (kindOf(await readDbMeta(connector, baseDbName)) === "base") {
+    await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${baseDbName}" IS NULL;`));
+  }
 }
 
 // ---------------------------------------------------------------------------

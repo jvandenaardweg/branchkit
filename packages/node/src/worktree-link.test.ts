@@ -11,11 +11,13 @@ import {
   ensureWorktreeToken,
   forgetBaseChoice,
   forgetBranchDb,
+  forgetClone,
   linkContextAt,
   listLocalBranches,
   worktreeLinkAt,
   listWorktreesWithTokens,
   newWorktreeToken,
+  readCloneRecords,
   readWorktreeIdentity,
   recordBaseChoice,
   recordBranchDb,
@@ -592,5 +594,34 @@ describe("link helpers", () => {
     rmSync(gone, { force: true, recursive: true });
     rmSync(join(repo, ".git", "worktrees", "wt", "HEAD"));
     expect((await linkContextAt(repo)).liveWorktrees.size).toBe(0);
+  });
+});
+
+describe("all records of a clone", () => {
+  it("are found and forgotten, and nothing else is", async () => {
+    expect(await readCloneRecords(repo)).toEqual({ files: [], variables: [] });
+
+    const linked = join(dir, "add-sale");
+
+    git(repo, "worktree", "add", "-q", "-b", "add-sale", linked);
+    git(repo, "config", "branch.main.description", "the main one");
+    await ensureWorktreeToken(await readWorktreeIdentity(linked));
+    await recordBranchDb(repo, "main", [], "app_dev_main");
+    await recordBaseChoice(linked);
+    const records = await readCloneRecords(linked);
+
+    expect(records.files.length).toBeGreaterThan(0);
+    expect(records.variables.length).toBeGreaterThan(0);
+    await forgetClone(linked, records);
+    expect(await readCloneRecords(repo)).toEqual({ files: [], variables: [] });
+    expect(git(repo, "config", "branch.main.description")).toBe("the main one");
+  });
+
+  it("says so when git's config can't be written", async () => {
+    await recordBranchDb(repo, "main", [], "app_dev_main");
+    const records = await readCloneRecords(repo);
+
+    writeFileSync(join(repo, ".git", "config.lock"), "");
+    await expect(forgetClone(repo, records)).rejects.toMatchObject({ code: "GIT_CONFIG" });
   });
 });

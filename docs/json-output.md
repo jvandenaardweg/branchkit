@@ -49,7 +49,7 @@ Go by the [`code`](#error-codes) and not by the text, which can change. The exit
 Some commands also end with 1 or 2 without an `error`. They then print their normal result, which says what is left to do:
 
 - `check` ends with 1 when your app doesn't use the right database, when no app is connected, or when it can't tell.
-- `prune` ends with 1 when it could not drop one of the databases.
+- `prune` ends with 1 when it could not drop one of the databases, and `uninstall` when something could not be removed.
 - `merge` and `sync` end with 2 when a conflict is open. Nothing is written then.
 - `update` ends with 2 for a version that breaks something. Nothing is installed until you pass `--yes`.
 
@@ -70,7 +70,8 @@ Go to a command:
 - Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`merge --undo`](#merge---undo-and-sync---undo),
   [`sync --undo`](#merge---undo-and-sync---undo), [`merge --list`](#merge---list-and-sync---list),
   [`sync --list`](#merge---list-and-sync---list), [`promote`](#promote), [`promote --undo`](#promote---undo)
-- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`changelog`](#changelog)
+- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`changelog`](#changelog),
+  [`uninstall`](#uninstall)
 
 ### Databases
 
@@ -376,6 +377,29 @@ You get the same object on the exit 2 of a version that breaks something. `updat
 
 `from` is the version you named, or else the one before the last update. When that is not known it is null, and `changes` has
 the installed version only.
+
+#### `uninstall`
+
+```text
+{project, base,
+ databases: [{name, kind, branch, checkpoint, createdAt, sizeBytes, otherClone}],
+ parts,
+ envFiles: [{file, keys, database}],
+ projects: [{base, paths}],
+ dropped, removed, kept,
+ failed: [{name, error, code}]}
+```
+
+| Field | What it has |
+|---|---|
+| `project` | The folder you cloned, or null outside of a project. |
+| `base` | The name of your dev database, or null with `--keep-databases`. |
+| `databases` | What it drops. `kind` is `branch`, `checkpoint`, `backup` or `copy`, such as the snapshot. `otherClone` is the git folder of another clone that uses it. |
+| `parts` | What else it removes, in words. |
+| `envFiles` | The settings that lead to a database that is gone after this. They are yours to change. |
+| `projects` | Other projects on this server that use Branchkit. |
+| `dropped`, `removed` | What is gone of `databases` and `parts`. Both are empty with `--dry-run`. |
+| `kept` | What it left alone and why, in words. |
 
 ## Error codes
 

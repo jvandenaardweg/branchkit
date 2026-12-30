@@ -3,13 +3,14 @@
  * the full managed set behind purge/delete-project. Read-only queries shared by
  * the app's topology poll and the CLI list/orphan commands.
  */
-import { type DbMeta, parseDbMeta } from "./db-meta";
-import { otherProjectOf } from "./orphans";
+import { type DbMeta, kindOf, parseDbMeta } from "./db-meta";
+import { otherProjectOf, sameNamedBase } from "./orphans";
 import type { PgConnector } from "./pg-ports";
-import { isMadeForBranch } from "./worktree-link";
+import { type DbWithMeta, isMadeForBranch } from "./worktree-link";
 import {
   backupDbPrefix,
   CHECKPOINT_DB_PREFIX,
+  isBackupDbName,
   isWorktreeCloneDbName,
   type NamingConfig,
   stagingDbNames,
@@ -129,15 +130,18 @@ export interface StartCopy extends StartUse {
   startId: string;
 }
 
+const isStartCopy = ({ meta: { clonedFrom, startId }, name }: DbWithMeta, baseDbName: string): boolean =>
+  clonedFrom === baseDbName && startId !== undefined && name === startDbName(baseDbName, startId);
+
 /** The starting copies of this project's base. The snapshot itself, which newer branches began with, is not among them. */
 export async function listStartCopies(connector: PgConnector, { baseDbName }: NamingConfig): Promise<StartCopy[]> {
   const rows = await listDbsWithMetaByPrefix(connector, "");
 
-  return rows.flatMap(({ meta: { clonedFrom, startId }, name }) =>
-    clonedFrom === baseDbName && startId !== undefined && name === startDbName(baseDbName, startId)
-      ? [{ dbName: name, startId, ...startUseIn(startId, rows) }]
-      : []
-  );
+  return rows.flatMap((db) => {
+    const { startId } = db.meta;
+
+    return startId !== undefined && isStartCopy(db, baseDbName) ? [{ dbName: db.name, startId, ...startUseIn(startId, rows) }] : [];
+  });
 }
 
 /** A database this tool manages for a project. */
@@ -182,4 +186,91 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
   });
 
   return [...managed, ...startCopies.map(({ dbName }) => ({ name: dbName, pinned: false }))];
+}
+
+/** What a database is to its project. `copy`: one that Branchkit works with, and that has nothing of the user's own. */
+export type ProjectDbKind = "backup" | "branch" | "checkpoint" | "copy";
+
+export interface ProjectDb extends DbWithMeta {
+  kind: ProjectDbKind;
+}
+
+/** What a database that belongs to a branch is; null when Branchkit did not make it. */
+function branchKindOf(db: DbWithMeta): ProjectDbKind | null {
+  if (db.meta.checkpointOf !== undefined) {
+    return "checkpoint";
+  }
+
+  if (db.meta.shadowOf !== undefined) {
+    return "copy";
+  }
+
+  return isMadeForBranch(db) ? "branch" : null;
+}
+
+/** What `db`, one of `dbs`, is to the project with `naming`; null when it is the base, the user's own or another project's. */
+function projectKindOf(db: DbWithMeta, dbs: readonly DbWithMeta[], naming: NamingConfig): ProjectDbKind | null {
+  const { meta, name } = db;
+  const { baseDbName, snapshotDbName } = naming;
+
+  if (name === baseDbName) {
+    return null;
+  }
+
+  if (isBackupDbName(name, naming)) {
+    return "backup";
+  }
+
+  if (name === snapshotDbName) {
+    // The user's own can have that name, and so can the snapshot of another base: see `sameNamedBase`.
+    return kindOf(meta) === "snapshot" && meta.clonedFrom === baseDbName ? "copy" : null;
+  }
+
+  if (isStartCopy(db, baseDbName) || Object.values(stagingDbNames(naming)).includes(name)) {
+    return "copy";
+  }
+
+  const branch = branchDbOf(db, dbs);
+
+  return isWorktreeCloneDbName(branch.name, naming) && otherProjectOf(branch, dbs, naming) === null ? branchKindOf(db) : null;
+}
+
+/** The branch database that a checkpoint or a shadow belongs to, also when that is gone; `db` itself for any other. */
+function branchDbOf(db: DbWithMeta, dbs: readonly DbWithMeta[]): DbWithMeta {
+  const name = db.meta.checkpointOf ?? db.meta.shadowOf ?? db.name;
+
+  return dbs.find((other) => other.name === name) ?? { meta: {}, name };
+}
+
+interface ProjectDbs {
+  /** Every database of the server. */
+  all: DbWithMeta[];
+  own: ProjectDb[];
+  /** Those that can as well be of `base`, another one on the server that gives its databases the same names. */
+  unsure: { base: string; names: string[] } | null;
+}
+
+/**
+ * What of the server is this project's, for an uninstall. Stricter than {@link listManagedDbs}: by its name alone only a backup
+ * counts, which has no record. `repo`: the clone, as a database's `worktreeRepo` has it. It decides where names can't.
+ */
+export async function listProjectDbs(connector: PgConnector, naming: NamingConfig, repo: string | null): Promise<ProjectDbs> {
+  const all = await listDbsWithMetaByPrefix(connector, "");
+
+  const found = all.flatMap((db) => {
+    const kind = projectKindOf(db, all, naming);
+
+    return kind === null ? [] : [{ ...db, kind }];
+  });
+
+  const base = sameNamedBase(all, naming);
+  const hasOwnName = (db: ProjectDb): boolean => db.kind === "backup" || db.meta.clonedFrom === naming.baseDbName;
+  const isOurs = (db: ProjectDb): boolean => hasOwnName(db) || (repo !== null && branchDbOf(db, all).meta.worktreeRepo === repo);
+  const names = base === null ? [] : found.filter((db) => !isOurs(db)).map(({ name }) => name);
+
+  return {
+    all,
+    own: found.filter(({ name }) => !names.includes(name)),
+    unsure: base === null || names.length === 0 ? null : { base, names },
+  };
 }

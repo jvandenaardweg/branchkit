@@ -358,24 +358,25 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
   return found.filter((worktree): worktree is LiveWorktree => worktree !== null);
 }
 
-/** The records in the clone's git config, by branch: also of branches that are gone. Throws when it can't be read. */
-async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
+/** What the clone's git config has on branches, as git prints it: `<variable>\n<value>\0` for each. */
+async function readBranchVariables(repoDir: string): Promise<string> {
   const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY}|${BRANCH_BASE_KEY})$`;
 
-  const [commonDir, stdout] = await Promise.all([
-    knownCommonDir ?? readCommonDir(repoDir),
-    execGit(["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]).then(
-      (result) => result.stdout,
-      (error: { code?: unknown }) => {
-        // How git says that there are none.
-        if (error.code === 1) {
-          return "";
-        }
+  try {
+    return (await execGit(["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys])).stdout;
+  } catch (error) {
+    // How git says that there are none.
+    if ((error as { code?: unknown }).code === 1) {
+      return "";
+    }
 
-        throw error;
-      }
-    ),
-  ]);
+    throw error;
+  }
+}
+
+/** The records in the clone's git config, by branch: also of branches that are gone. Throws when it can't be read. */
+async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
+  const [commonDir, stdout] = await Promise.all([knownCommonDir ?? readCommonDir(repoDir), readBranchVariables(repoDir)]);
 
   const clone = await realpath(commonDir);
   const records = new Map<string, BranchRecord>();
@@ -589,4 +590,43 @@ export async function worktreeLinkAt(worktreePath: string, dbs: readonly DbWithM
   const branchId = identity.isPrimary || branch === null ? undefined : await ensureBranchId(path, branch, dbs, dbName);
 
   return worktreeLinkFor({ ...identity, token }, branchId);
+}
+
+/** All that this module wrote for a clone, also for branches that are gone. */
+interface CloneRecords {
+  /** Its id, and what is beside its worktrees. */
+  files: string[];
+  /** The variables of branches in the git config. */
+  variables: string[];
+}
+
+export async function readCloneRecords(repoDir: string): Promise<CloneRecords> {
+  const [commonDir, stdout] = await Promise.all([readCommonDir(repoDir), readBranchVariables(repoDir)]);
+  const adminRoot = join(commonDir, "worktrees");
+  const admins = existsSync(adminRoot) ? await readdir(adminRoot) : [];
+
+  const files = [
+    ...admins.flatMap((admin) => [WORKTREE_TOKEN_FILE, BASE_CHOICE_FILE].map((name) => join(adminRoot, admin, name))),
+    join(commonDir, REPO_ID_FILE),
+  ];
+
+  const variables = stdout
+    .split("\0")
+    .slice(0, -1)
+    .map((entry) => entry.split("\n")[0]);
+
+  return { files: files.filter((file) => existsSync(file)), variables: [...new Set(variables)] };
+}
+
+/** Take {@link CloneRecords} out again: Branchkit is not used here any more. */
+export async function forgetClone(repoDir: string, { files, variables }: CloneRecords): Promise<void> {
+  for (const variable of variables) {
+    if (!(await writeConfig(repoDir, ["--unset-all", variable]))) {
+      throw new CodedError(`could not take ${variable} out of the git config of ${repoDir}`, { code: "GIT_CONFIG" });
+    }
+  }
+
+  for (const file of files) {
+    await rm(file, { force: true });
+  }
 }

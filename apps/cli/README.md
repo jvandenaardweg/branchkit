@@ -30,7 +30,7 @@ What each command prints with `--json`, and every error code, is in [JSON output
 
 ## Uninstall
 
-First drop the databases that Branchkit made, then remove its files. [The steps](https://branchkit.dev/docs/install#uninstall-branchkit) have the commands.
+Run `branchkit uninstall` in each project. It drops the databases that Branchkit made there, and then removes Branchkit itself if you want. [What it removes and leaves](https://branchkit.dev/docs/install#uninstall-branchkit) has the details.
 
 ## Run it
 

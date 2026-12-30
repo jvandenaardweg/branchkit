@@ -2966,6 +2966,12 @@ warning: ${stayBehind}`,
 
   it("has run every command that docs/json-output.md gives the JSON of", () => {
     // These have a test elsewhere.
-    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["describe", "prune", "update", "changelog"]);
+    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual([
+      "describe",
+      "prune",
+      "update",
+      "changelog",
+      "uninstall",
+    ]);
   });
 });

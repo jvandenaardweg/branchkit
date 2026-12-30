@@ -4,7 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AGENT_NOTE, allowCommands, ALLOWED_RULES, commandsAllowed, noteTargets, writeNote } from "./agents";
+import {
+  AGENT_NOTE,
+  allowCommands,
+  allowedCommands,
+  ALLOWED_RULES,
+  commandsAllowed,
+  disallowCommands,
+  notedIn,
+  noteTargets,
+  writeNote,
+} from "./agents";
 
 describe("agent setup", () => {
   let dir: string;
@@ -136,5 +146,28 @@ describe("agent setup", () => {
     expect(writeNote(dir)).toEqual([]);
     expect(readFileSync(join(outside, "AGENTS.md"), "utf8")).toBe("elsewhere\n");
     rmSync(outside, { force: true, recursive: true });
+  });
+
+  it("takes out every rule for branchkit, and no other", () => {
+    expect(allowedCommands(dir)).toEqual({ count: 0, path: join(dir, ".claude", "settings.json") });
+    mkdirSync(join(dir, ".claude"));
+    const others = ["Bash(ls)", "Bash(branchkit-desktop status)"];
+
+    writeFileSync(
+      join(dir, ".claude", "settings.json"),
+      JSON.stringify({ model: "opus", permissions: { allow: [...others, "Bash(branchkit rm:*)", "Bash(branchkit)"], deny: ["Read"] } })
+    );
+
+    allowCommands(dir);
+    expect(allowedCommands(dir).count).toBe(ALLOWED_RULES.length + 2);
+    disallowCommands(dir);
+    expect(JSON.parse(read(".claude/settings.json"))).toEqual({ model: "opus", permissions: { allow: others, deny: ["Read"] } });
+  });
+
+  it("knows which files have the note", () => {
+    expect(notedIn(dir)).toEqual([]);
+    writeFileSync(join(dir, "CLAUDE.md"), "# Shop\n");
+    writeNote(dir);
+    expect(notedIn(dir)).toEqual(["CLAUDE.md"]);
   });
 });
