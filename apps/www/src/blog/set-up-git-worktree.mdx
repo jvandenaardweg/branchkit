@@ -348,12 +348,9 @@ It’s free and open source, and it only does the database. For the env files, t
 
 <H3 id="new">Copy the database for a worktree</H3>
 
-Run `branchkit new` in the worktree, after the script. Here a second agent gets the branch `fix-tax`:
+Run `branchkit new` in the worktree, after [the script](#script). This is the worktree of `fix-tax`, where a second agent works:
 
 ```sh
-git worktree add -b fix-tax ../shop-fix-tax
-cd ../shop-fix-tax
-sh scripts/setup-worktree.sh
 branchkit new
 ```
 
@@ -364,7 +361,7 @@ branchkit new
   Restart your app, or start it with: branchkit run <command>
 ```
 
-Keep that order. Without a `.env`, Branchkit makes one with only the address of the database, and then your other settings are missing.
+The script goes first, because it copies `.env`. Without that file, Branchkit makes one with only the address of the database, and then your other settings are missing.
 
 Start the app, and open a page that reads from the database. Then ask Branchkit which database the app really uses, in a second terminal in the same folder:
 

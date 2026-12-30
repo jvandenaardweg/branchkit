@@ -297,16 +297,7 @@ branchkit new
   Restart your app, or start it with: branchkit run <command>
 ```
 
-Restart your app, and run your migrations as you always do. The agent on `fix-tax` gets a worktree and a database of its own. Git leaves `.env` out of a new worktree, so copy it first:
-
-```sh
-git worktree add ../shop-fix-tax -b fix-tax main
-cp .env ../shop-fix-tax/.env
-cd ../shop-fix-tax
-branchkit new
-```
-
-Install the packages in the new folder, for example with `npm install`, and the agent can start. In our test both branches ran their own migration, and Prisma didn’t ask for a reset on either of them.
+Restart your app, and run your migrations as you always do. The agent on `fix-tax` works in a worktree, and runs `branchkit new` there itself. That worktree needs your `.env` first. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) shows how Claude Code and Codex copy it for you. In our test both branches ran their own migration, and Prisma didn’t ask for a reset on either of them.
 
 <H3 id="reset">Get a branch unstuck without a repair</H3>
 

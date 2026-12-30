@@ -175,12 +175,9 @@ Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short tex
 
 <H3 id="new">Start a branch with its own database</H3>
 
-Run `branchkit new` in a worktree, and that branch gets its own copy of your dev database. This is how you start on `add-sale` yourself, from the folder of your main branch:
+Your agents run `branchkit new` themselves. If you work in a worktree yourself, run it there once, after you copied your `.env` to it. This is `add-sale`:
 
 ```sh
-git worktree add -b add-sale ../shop-add-sale
-cp .env ../shop-add-sale/.env
-cd ../shop-add-sale
 branchkit new
 ```
 
@@ -191,7 +188,7 @@ branchkit new
   Restart your app, or start it with: branchkit run <command>
 ```
 
-Install the packages in the new folder, start the app on its own port, and open a page there. Then open a second terminal in the same folder, and ask Branchkit which database the app really uses:
+Install the packages in the worktree, start the app on its own port, and open a page there. Then open a second terminal in the same folder, and ask Branchkit which database the app really uses:
 
 ```sh
 branchkit check
@@ -240,10 +237,9 @@ The two lower prices go to your dev database. Its other rows stay as they are.
 
 <H3 id="clean">Delete the databases you no longer need</H3>
 
-`branchkit prune` deletes the [databases of worktrees](/docs/clean-up) that are gone. If you merged the data of one, first read what `branchkit merge` reported: rows that stayed behind are only in the branch’s copy. Then stop the app in the worktree, and run this in the folder of your main branch:
+`branchkit prune` deletes the [databases of worktrees](/docs/clean-up) that are gone. If you merged the data of one, first read what `branchkit merge` reported: rows that stayed behind are only in the branch’s copy. Stop the app in a worktree before you remove it. Once the worktree is gone, run this in the folder of your main branch:
 
 ```sh
-git worktree remove ../shop-add-sale
 branchkit prune
 ```
 
