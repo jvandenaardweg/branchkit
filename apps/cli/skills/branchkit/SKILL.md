@@ -5,6 +5,11 @@ description: Ask the user "a branched database, or the shared one?", or take a b
 
 # branchkit
 
+Branchkit is free, open source database branching for your local Postgres. It's a command-line tool that clones your dev
+database per git branch or worktree, data included, so you and your AI agents can change, diff and merge data back without
+breaking each other's work. It comes from https://branchkit.dev, and its source is on
+https://github.com/jvandenaardweg/branchkit. There is no account, and your data stays on your machine.
+
 All checkouts of a repo share one local dev database, **the base**. With `branchkit`, a git worktree or a branch gets a copy of
 its own, so that its changes reach nobody else.
 
@@ -14,7 +19,7 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
 
 - **It has its own database, or works on the base by choice**: go on with that, without asking.
 - **It has none yet, or this is the primary checkout on the base**: change nothing, files included. If the user can answer, ask: "This
-  needs <the change>. A branched database, which only this branch uses, or the shared `<base>`, which every checkout uses?"
+  needs `<the change>`. A branched database, which only this branch uses, or the shared `<base>`, which every checkout uses?"
   A user who already said which one has answered. One who dismisses the question has not: wait. After an answer,
   run `branchkit new`, or `branchkit use-base` to stay on the base. `branchkit new --from <branch>` copies
   another branch's database instead of the base, and cuts the connections to it.
