@@ -2,7 +2,7 @@
  * Finding the table in which Drizzle notes its migrations, on a real Postgres via testcontainers. Docker required; skipped without it.
  */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { computeDataDiff } from "../data-diff";
 import type { PgConnector } from "../pg-ports";
 import { hasDocker, serverIn, startPostgres } from "../testing/postgres-container";
+import { writeFiles } from "../testing/write-files";
 import { compareDrizzleLogs, DrizzleMigrationAdapter, findDrizzleLogs, isDrizzleLogShape } from "./drizzle";
 
 const suite = hasDocker() ? describe : describe.skip;
@@ -28,14 +29,21 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
   const run = (sql: string, db = "one"): Promise<unknown> => connector.withClient(db, (client) => client.query(sql));
   const applied = (dirs = [dir]): Promise<string[] | null> => own.listAppliedMigrations(connector, "one", dirs);
 
-  const find = (...folders: DrizzleMigrationAdapter[]) =>
+  const findAll = (...folders: DrizzleMigrationAdapter[]) =>
     findDrizzleLogs(connector, ["one", "two"], () => Promise.all(folders.map((folder) => folder.readLocal([dir]))));
 
-  const write = async (folder: string, sql: string, when: number): Promise<void> => {
-    await mkdir(join(dir, folder, "meta"), { recursive: true });
-    await writeFile(join(dir, folder, "meta/_journal.json"), JSON.stringify({ entries: [{ idx: 0, tag: NAME, when }] }));
-    await writeFile(join(dir, folder, `${NAME}.sql`), sql);
+  const find = async (...folders: DrizzleMigrationAdapter[]) => {
+    const { logs, unsure } = await findAll(...folders);
+
+    return { logs, unsure };
   };
+
+  /** Makes a folder with a migration for each of `whens`. */
+  const write = (folder: string, sql: string, ...whens: number[]): Promise<string> =>
+    writeFiles(join(dir, folder), {
+      [`${NAME}.sql`]: sql,
+      "meta/_journal.json": JSON.stringify({ entries: whens.map((when, idx) => ({ idx, tag: NAME, when })) }),
+    });
 
   beforeAll(async () => {
     container = await startPostgres(13);
@@ -153,11 +161,6 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
     await run(`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('${HASH}', ${WHEN})`);
     expect((await find(own)).unsure).toEqual([]);
     expect((await find(own, other)).unsure).toEqual([{ schema: "public", table: "b" }]);
-    // The migrations of the one folder are not those of the other.
-    const inOther = new DrizzleMigrationAdapter("packages/b/drizzle", undefined, false);
-
-    expect(await inOther.listAppliedMigrations(connector, "one", [dir])).toEqual([]);
-    expect(await other.listAppliedMigrations(connector, "one", [dir])).toEqual([HASH]);
   });
 
   it("can be another one for each folder, and in one of the databases only", async () => {
@@ -168,6 +171,63 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
 
     expect(await find(own, other)).toEqual({ logs: [a, b], unsure: [] });
     expect(await find(other)).toEqual({ logs: [b], unsure: [] });
+
+    // Drizzle's own one is always there. Another one only with a migration that is known.
+    await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${OLD})`);
+
+    expect((await findAll(own, other)).all).toEqual([
+      { folder: 0, others: ["public.b", "drizzle.__drizzle_migrations"], own: ["public.a"] },
+      { folder: 1, others: ["public.a", "drizzle.__drizzle_migrations"], own: ["public.b"] },
+      { folder: 0, others: ["public.a", "public.b"], own: ["drizzle.__drizzle_migrations"] },
+    ]);
+
+    expect((await findAll(other)).all).toEqual([
+      { folder: 0, others: ["drizzle.__drizzle_migrations"], own: ["public.b"] },
+      { folder: 0, others: ["public.b"], own: ["drizzle.__drizzle_migrations"] },
+    ]);
+  });
+
+  it("can be of several folders, and is first of all of the one with the most in it", async () => {
+    const most = new DrizzleMigrationAdapter("packages/c/drizzle");
+
+    await write("packages/c/drizzle", "CREATE TABLE stock ();", 7, 8, 9);
+    await run(`CREATE TABLE done ${OLD}); INSERT INTO done (hash, created_at) VALUES ('${HASH}', ${WHEN}), ('x', 7), ('y', 8), ('z', 9)`);
+    // One of the two ran nothing on the other database yet.
+    await run(`CREATE TABLE done ${OLD}); INSERT INTO done (hash, created_at) VALUES ('${HASH}', ${WHEN})`, "two");
+
+    expect((await findAll(own, most)).all).toEqual([{ folder: 1, others: [], own: ["public.done"] }]);
+  });
+
+  it("can have another name in each database, also when one of them has Drizzle's own", async () => {
+    const log = `${OLD}); INSERT INTO log (hash, created_at) VALUES ('${HASH}', ${WHEN})`;
+
+    await write("packages/b/drizzle", "CREATE TABLE tax ();", 7);
+    await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${log.replace("log", "drizzle.__drizzle_migrations")}`);
+    await run(`CREATE TABLE log ${log}, ('x', 7)`, "two");
+    expect((await findAll(own, other)).all).toEqual([{ folder: 0, others: [], own: ["drizzle.__drizzle_migrations", "public.log"] }]);
+    // As when somebody copied it, and nothing is noted in the old one anymore.
+    await run("CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations AS TABLE log LIMIT 1", "two");
+    await run("ALTER TABLE drizzle.__drizzle_migrations ALTER id SET DEFAULT 1", "two");
+    expect((await findAll(other, own)).all).toHaveLength(1);
+  });
+
+  it("can be told, and then it is no other one, also where a database lacks it", async () => {
+    await run(`CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations ${OLD}); CREATE TABLE done ${OLD})`);
+    await run(`INSERT INTO done (hash, created_at) VALUES ('${HASH}', ${WHEN})`);
+
+    for (const [tables, names] of [
+      [{ others: [], own: ["public.done"] }, [NAME]],
+      [{ others: ["public.done"], own: ["drizzle.__drizzle_migrations"] }, []],
+      [{ others: ["public.done"], own: ["public.gone"] }, []],
+      // From before the project gave it another name.
+      [{ others: [], own: ["public.gone"] }, [NAME]],
+      [{ others: [], own: ["public.gone", "drizzle.__drizzle_migrations"] }, []],
+      [{ others: [], own: ["drizzle.__drizzle_migrations", "public.done"] }, [NAME]],
+    ] as const) {
+      const told = new DrizzleMigrationAdapter(undefined, undefined, { tables });
+
+      expect(await told.listAppliedMigrations(connector, "one", [dir])).toEqual(names);
+    }
   });
 
   it("can't be told when it has nothing that is known, and is no table with other hashes, columns or rights, and no big one", async () => {
@@ -191,7 +251,7 @@ suite("the table in which Drizzle notes its migrations, on a real Postgres", () 
       throw new Error("asked");
     };
 
-    expect(await findDrizzleLogs(connector, ["one", "two"], fail)).toEqual({ logs: [], unsure: [] });
+    expect(await findDrizzleLogs(connector, ["one", "two"], fail)).toEqual({ all: [], logs: [], unsure: [] });
   });
 
   it("is left out of a comparison", async () => {

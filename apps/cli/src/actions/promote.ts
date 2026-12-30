@@ -47,7 +47,7 @@ async function assertAllChecked(context: CliContext, worktreePath: string): Prom
 
   throw new RefusalError(
     [
-      "refusing to promote: this repo has several migration folders, and Branchkit can check only one",
+      "refusing to promote: this repo has several migration folders, and a promote can check only one",
       `  checked:      ${folders.checked}`,
       ...folders.unchecked.map((folder) => `  not checked:  ${folder}`),
       `Instead, merge the branch's code, run its migrations on ${baseDbName}, and bring its rows over with \`branchkit merge\` on the branch`,

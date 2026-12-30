@@ -4,7 +4,27 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type DirEntry, findRepoDir, isMissingRelationError, memoizeListDirEntries, readDirEntries } from "./adapter";
+import { byAge, type DirEntry, findRepoDir, isMissingRelationError, memoizeListDirEntries, readDirEntries, timeInName } from "./adapter";
+
+describe("the order of migrations of several folders", () => {
+  it("is that of the times in their names, whichever tool made them", () => {
+    expect(["20260102030405_a", "20260102T0304_b", "0_init", "0001_init", "20260102", "2026010203040506"].map(timeInName)).toEqual([
+      "20260102030405",
+      "202601020304",
+      "",
+      "",
+      "",
+      "20260102030405",
+    ]);
+  });
+
+  it("keeps the one of each folder, also when a migration in it is older than the one before", () => {
+    const made = (...times: string[]) => times.map((madeAt) => ({ madeAt }));
+
+    expect(byAge([made("3", "1", "5"), made("", "2", "3", "4")]).map(({ madeAt }) => madeAt)).toEqual(["", "2", "3", "1", "3", "4", "5"]);
+    expect(byAge([])).toEqual([]);
+  });
+});
 
 describe("readDirEntries", () => {
   it("lists a real directory with isDirectory flags", async () => {

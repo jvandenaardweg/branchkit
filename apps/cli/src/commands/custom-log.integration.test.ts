@@ -113,18 +113,18 @@ suite("a log of Drizzle with another name", () => {
       expect(await run("promote", project.feature, "--yes")).toMatchObject({ code: 0, err: expect.not.stringContaining("My log") });
     }, 60_000);
 
-    it("keeps the first migration of a project from a promote, while only the branch has its folder", async () => {
+    it("keeps the first migration of a project from a merge and a promote, while only the branch has its folder", async () => {
       await sql("shop", `DROP TABLE ${LOG}, product`);
       rmSync(join(project.repo, "drizzle"), { recursive: true });
       await ok("reset", "--yes", "--worktree", project.feature);
       await sql(own, createLog(LOG));
       await migrate(own, "init", 1, INIT);
 
-      for (const command of ["merge", "promote"]) {
-        expect(await run(command, project.feature, "--yes")).toMatchObject({
-          code: 2,
-          err: expect.stringContaining("Drizzle ran migrations on only one of the two databases"),
-        });
+      for (const [command, why] of [
+        ["merge", `shop lacks migrations that ${own} has: `],
+        ["promote", "Drizzle ran migrations on only one of the two databases"],
+      ]) {
+        expect(await run(command, project.feature, "--yes")).toMatchObject({ code: 2, err: expect.stringContaining(why) });
       }
     }, 60_000);
 
@@ -238,7 +238,11 @@ suite("a log of Drizzle with another name", () => {
 
       expect(code).toBe(2);
       expect(err).toContain(`shop lacks migrations that ${own} has: ${nameOf("store", 3)}`);
-      expect(err).toContain("npx drizzle-kit migrate` (from the folder with the Drizzle config of packages/b/drizzle) in");
+
+      expect(err).toContain(
+        `npx drizzle-kit migrate\` in the folder of ${project.repo} with the Drizzle config of packages/b/drizzle, then`
+      );
+
       expect(err).not.toContain("psql");
       expect(err).not.toContain(`${own} lacks`);
     }, 60_000);

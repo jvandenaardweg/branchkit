@@ -151,7 +151,7 @@ export function statusLines(
   const unchecked =
     status.uncheckedMigrations.length > 0
       ? [
-          `not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder${state === "own" ? ", so promote refuses" : ""}`,
+          `not checked here: the migrations in ${few(status.uncheckedMigrations)}. merge, sync and diff do check them${state === "own" ? ". promote can't, so it refuses" : ""}`,
         ]
       : [];
 

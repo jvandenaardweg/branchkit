@@ -2,7 +2,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CliContext } from "./context";
-import { compareData, compareMigrations, compareWithBase, findTable } from "./diff";
+import { compareData, compareHistories, compareWithBase, findTable } from "./diff";
 
 describe("findTable", () => {
   const ref = (schema: string, table: string) => ({ schema, table });
@@ -23,12 +23,12 @@ describe("findTable", () => {
   });
 });
 
-describe("compareMigrations", () => {
+describe("compareHistories", () => {
   it.each(["base", "branch"])("says nothing when those of the %s can't be read", async (unread) => {
     const listAppliedMigrations = (_: unknown, db: string) => Promise.resolve(db === unread ? null : ["0000_init"]);
-    const migrations = { guardsPromote: true, listAppliedMigrations } as unknown as MigrationAdapter;
+    const adapter = { listAppliedMigrations } as unknown as MigrationAdapter;
 
-    expect(await compareMigrations({ ctx: {}, naming: { baseDbName: "base" } } as CliContext, "branch", [], migrations)).toBeNull();
+    expect(await compareHistories({ ctx: {}, naming: { baseDbName: "base" } } as CliContext, "branch", [], [{ adapter }])).toBeNull();
   });
 });
 
@@ -42,7 +42,10 @@ describe("a comparison that fails", () => {
     const connector = { withClient: (_: string, work: (client: object) => unknown) => work({ query }) };
     const ctx = { connector, migrations: { guardsPromote: true, listAppliedMigrations }, onEvent };
 
-    return { context: { ctx, migration: { type: "none" }, naming: { baseDbName: "shop_development" } } as unknown as CliContext, onEvent };
+    const migration = { migrationsPath: "prisma/migrations", type: "prisma" };
+    const context = { ctx, mainWorktreeRoot: "/nowhere", migration, naming: { baseDbName: "shop_development" } };
+
+    return { context: context as unknown as CliContext, onEvent };
   };
 
   it("does not start on the rows after the schemas", async () => {

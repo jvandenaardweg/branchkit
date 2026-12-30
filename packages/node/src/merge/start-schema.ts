@@ -2,9 +2,11 @@
  * Brings the data a branch began with along with the migrations that were run since. Only then can a row
  * of it be compared with one of today, and does a migration not look like a change that somebody made.
  */
-import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { join, posix } from "node:path";
+
+import { byAge, type LocatedMigration, type MigrationAdapter, timeInName } from "@branchkit/core/adapters/adapter";
 import { quoteIdent } from "@branchkit/core/data-diff";
-import { CodedError, RefusalError } from "@branchkit/core/errors";
+import { CodedError, isRefusalError, RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import { splitSqlStatements } from "@branchkit/core/migration-sql";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
@@ -12,6 +14,7 @@ import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { type MergeStart, step } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
+import { commandDir } from "../package-dir";
 import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow, writeSequences } from "../snapshot-sync";
 import { type CatalogOptions, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
@@ -21,14 +24,28 @@ import { columnList, queryRows, sameKey, sameValue, withClients } from "./sessio
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
 
-interface StartMigrations {
+/** What a migration tool ran on the databases of a project, by one of the tables in which it notes that. */
+export interface MigrationHistory {
   adapter: MigrationAdapter;
+  /** Whether the tool's own command does nothing good without being told which config to take. */
+  needsConfig?: boolean;
+  /** Its name. Not known, and not needed, when there is one history. */
+  table?: string;
+}
+
+interface StartMigrations {
+  /** The folder that the project is checked with. It was the only one of which something ran on the start before there could be several. */
+  checkedFolder?: string | null;
   connectionString: string;
   connector: PgConnector;
-  /** The checkouts to look for migrations in; the first one is also where the project's own command is run. */
+  /** The checkouts to look for migrations in. A tool's own command runs in the first one, in the package with its config. */
   dirs: string[];
+  /** None in a project without migrations. */
+  histories: MigrationHistory[];
   logs?: CatalogOptions["logs"];
   onEvent: OnEvent;
+  /** Whether the project has more than one folder with migrations. */
+  severalFolders?: boolean;
 }
 
 /** Runs `fn` on a new connection, with the settings that an app has: a migration means `public` when it says no schema. */
@@ -84,15 +101,45 @@ async function noteCommand(client: Client, before: Before, several: boolean): Pr
 /** SQLSTATEs of what can't be in a transaction: a VACUUM, or a COMMIT inside a DO. */
 const NEEDS_NO_TRANSACTION = new Set(["25001", "2D000"]);
 
+/** A migration that a tool ran on the branch since that began, and not on the start. */
+interface Missing extends Omit<LocatedMigration, "folder"> {
+  /** Whether it is of the folder that the project is checked with. */
+  isChecked: boolean;
+  /** All that the tool ran on the branch. */
+  applied: string[];
+  history: MigrationHistory;
+  name: string;
+}
+
+/** A migration that was run on the start before. Only its name is known when the project had a single folder then. */
+interface Note {
+  madeAt?: string;
+  name: string;
+  table?: string;
+}
+
+const noteOf = ({ history: { table }, madeAt, name }: Missing): string =>
+  table === undefined ? name : JSON.stringify([table, name, madeAt]);
+
+function readNote(note: string): Note {
+  const [table, name = note, madeAt]: string[] = note.startsWith("[") ? JSON.parse(note) : [];
+
+  return { madeAt, name, table };
+}
+
 /** Runs one migration, and notes that in the same transaction where that is possible. */
-async function runMigration(client: Client, { schema }: MigrationAdapter, name: string, sql: string): Promise<void> {
+async function runMigration(client: Client, migration: Missing): Promise<void> {
+  const { schema } = migration.history.adapter;
+
   if (schema !== undefined) {
+    // As the tool itself does.
+    await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schema)}`);
     await client.query("SELECT set_config('search_path', $1, false)", [quoteIdent(schema)]);
   }
 
   const before = await readBefore(client);
   // Without CONCURRENTLY, which can't be in a transaction: nobody else uses this copy.
-  const script = sql.replace(/\bINDEX\s+CONCURRENTLY\b/gi, "INDEX");
+  const script = String(migration.sql).replace(/\bINDEX\s+CONCURRENTLY\b/gi, "INDEX");
   const hasOwnTransactions = splitSqlStatements(script).some((statement) => /^(BEGIN|START\s+TRANSACTION|COMMIT|END)\b/i.test(statement));
   let isOpen = !hasOwnTransactions;
 
@@ -120,36 +167,67 @@ async function runMigration(client: Client, { schema }: MigrationAdapter, name: 
 
   await client.query("RESET ROLE");
   await noteMigrated(client, before, false);
-  await client.query(`INSERT INTO ${S}.migrations VALUES ($1)`, [name]);
+  await client.query(`INSERT INTO ${S}.migrations VALUES ($1)`, [noteOf(migration)]);
   await client.query("COMMIT");
 }
 
-/** The SQL of `migrations`, in their order; null when the tool has none, and its own command must run them. */
-async function readScripts({ adapter, dirs }: StartMigrations, migrations: string[]): Promise<{ name: string; sql: string }[] | null> {
-  if (adapter.migrationsDir(dirs[0]) === null) {
-    return null;
+/**
+ * `missing` without what was run on the start before. Each of the `notes` of that counts once: a later migration can have the same words in
+ * its name.
+ */
+function withoutKnown(missing: Missing[], notes: Note[]): Missing[] {
+  const tables = new Set(missing.map(({ history }) => history.table));
+  const left = [...notes];
+  const isOf = (note: Note, { history }: Missing): boolean => note.table === history.table;
+  // One from before the project had several folders, or before the table got another name.
+  const canBeOf = (note: Note, one: Missing): boolean => isOf(note, one) || note.table === undefined || !tables.has(note.table);
+  // The folder before a name comes and goes with what other folders have.
+  const isSame = (note: Note, { name }: Missing): boolean => posix.basename(note.name) === posix.basename(name);
+
+  const isRenamed = (note: Note, { history, name }: Missing): boolean =>
+    Boolean(history.adapter.isRenamed?.(posix.basename(note.name), posix.basename(name)));
+
+  /** From before the project had several folders, and of the one that it had. */
+  const isOfChecked = (note: Note, { isChecked }: Missing): boolean => note.table === undefined && isChecked;
+
+  // The surest first.
+  const ways = [
+    (note: Note, one: Missing) => isOf(note, one) && note.name === one.name,
+    (note: Note, one: Missing) => isOf(note, one) && isSame(note, one),
+    (note: Note, one: Missing) => isOfChecked(note, one) && (isSame(note, one) || isRenamed(note, one)),
+    (note: Note, one: Missing) => canBeOf(note, one) && isSame(note, one),
+    (note: Note, one: Missing) => canBeOf(note, one) && isRenamed(note, one),
+  ];
+
+  return ways.reduce(
+    (unknown, isIt) =>
+      unknown.filter((one) => {
+        const at = left.findIndex((note) => (note.madeAt ?? one.madeAt) === one.madeAt && isIt(note, one));
+
+        return at === -1 || left.splice(at, 1).length === 0;
+      }),
+    missing
+  );
+}
+
+/** Where the own command of a tool without SQL files runs in the checkout `dir`: only Prisma 8 is one. */
+const cwdOf = ({ migrationsRelativePath }: MigrationAdapter, dir: string): string =>
+  join(dir, commandDir(dir, migrationsRelativePath as string, "prisma").dir);
+
+/** Refuses when the checkout has a migration that the branch's database lacks: the tool's own command would run that on the start too. */
+async function assertNoneAhead({ applied, history: { adapter } }: Missing, dir: string, branch: string): Promise<void> {
+  const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dir));
+
+  if (ahead.length === 0) {
+    return;
   }
 
-  const scripts: { name: string; sql: string }[] = [];
+  const cwd = cwdOf(adapter, dir);
 
-  for (const name of migrations) {
-    let sql: string | null = null;
-
-    for (const dir of dirs) {
-      sql ??= await adapter.readMigrationSql(dir, name);
-    }
-
-    if (sql === null) {
-      throw new RefusalError(
-        `the migration ${name} was run since the branch began, but its SQL is not in ${dirs.join(" or ")}. A merge needs it`,
-        { code: "MIGRATIONS_UNREADABLE" }
-      );
-    }
-
-    scripts.push({ name, sql });
-  }
-
-  return scripts;
+  throw new RefusalError(
+    `${branch} lacks ${ahead.join(", ")}, which is in ${dir}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${branch}. Run \`branchkit run -- ${adapter.migrateCommand}\` in ${cwd === dir ? "its checkout" : cwd} first`,
+    { code: "MIGRATIONS_PENDING" }
+  );
 }
 
 /** Runs on the start what was run on both `databases` since the branch began, and returns the start as it is then. */
@@ -158,9 +236,12 @@ export async function migrateStart(
   start: MergeStart,
   databases: { base: string; branch: string }
 ): Promise<MergeStart> {
-  const { adapter, connectionString, connector, dirs, logs, onEvent } = migrations;
+  const { checkedFolder, connectionString, connector, dirs, histories, logs, onEvent, severalFolders } = migrations;
 
-  const listApplied = async (database: string): Promise<string[]> => {
+  /** What is left when a migration can't be run on the start. */
+  const otherWay = severalFolders ? ". `branchkit diff` shows the rows, to bring them over by hand" : ". A promote works without";
+
+  const listApplied = async (adapter: MigrationAdapter, database: string): Promise<string[]> => {
     const applied = await adapter.listAppliedMigrations(connector, database, dirs);
 
     if (applied === null) {
@@ -170,14 +251,66 @@ export async function migrateStart(
     return applied;
   };
 
-  const applied = adapter.guardsPromote ? await listApplied(databases.branch) : [];
-  const listMissing = async (): Promise<string[]> => missingFrom(await listApplied(start.dbName), applied);
+  const onBranch = await Promise.all(
+    histories.map(async (history) => ({ applied: await listApplied(history.adapter, databases.branch), history }))
+  );
+
+  /** What is missing on the start, without what was run on it before. The oldest first, as one can build on one of another folder. */
+  const findMissing = async (client: Client): Promise<Missing[]> => {
+    const notes = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.migrations`);
+
+    const missing = onBranch.map(async ({ applied, history }) => {
+      const { adapter } = history;
+      const before = await listApplied(adapter, start.dbName);
+      // The baseline of a tool that is new since the branch began says what was there already.
+      const marked = applied.length > 0 && before.length === 0 ? await adapter.listMarkedMigrations?.(connector, databases.branch) : [];
+
+      return Promise.all(
+        missingFrom([...before, ...(marked ?? [])], applied).map(async (name) => {
+          const { folder, madeAt = timeInName(name), sql = null } = (await adapter.locate?.(dirs, name)) ?? {};
+
+          return { applied, history, isChecked: folder === checkedFolder, madeAt, name, sql };
+        })
+      );
+    });
+
+    return withoutKnown(
+      byAge(await Promise.all(missing)),
+      notes.map(({ name }) => readNote(name))
+    );
+  };
+
+  /** Runs the tool's own command on the start. */
+  const runCommand = async (client: Client, { applied, history: { adapter } }: Missing, several: boolean): Promise<void> => {
+    const before = await readBefore(client);
+
+    await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
+
+    await runMigrateCommand({
+      command: adapter.migrateCommand as string,
+      connectionString: connectionStringForDb(connectionString, start.dbName),
+      cwd: cwdOf(adapter, dirs[0]),
+      onEvent,
+    });
+
+    await noteCommand(client, before, several);
+    const left = missingFrom(await listApplied(adapter, start.dbName), applied);
+
+    if (left.length > 0) {
+      throw new RefusalError(
+        `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`,
+        {
+          code: "MIGRATIONS_FAILED",
+        }
+      );
+    }
+  };
 
   const migrated = await withApp(connectionString, start.dbName, async (client) => {
     // Not something for an event trigger of the project to see. The migrations are.
     await client.query(`SET session_replication_role = replica; ${CREATE_STATE_SQL} RESET session_replication_role`);
 
-    if (applied.length === 0) {
+    if (onBranch.every(({ applied }) => applied.length === 0)) {
       return start;
     }
 
@@ -187,33 +320,39 @@ export async function migrateStart(
       await noteCommand(client, halfway.before, true);
     }
 
-    const known = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.migrations`);
-
-    // An upgrade of the tool can have given one another name since. Each counts once: a later one can have the same words in its name.
-    const missing = (await listMissing()).filter((name) => {
-      const at = known.findIndex((before) => before.name === name || adapter.isRenamed?.(before.name, name));
-
-      return at === -1 || known.splice(at, 1).length === 0;
-    });
+    const missing = await findMissing(client);
 
     if (missing.length === 0) {
       return start;
     }
 
-    return step({ onEvent }, "migrate-start", `run ${missing.join(", ")} on the data the branch began with`, async () => {
-      const scripts = await readScripts(migrations, missing);
+    const hasSql = ({ history }: Missing): boolean => history.adapter.migrationsDir(dirs[0]) !== null;
+    const ofTool = ({ history }: Missing): Missing[] => missing.filter((one) => one.history === history);
+    // The own command of a tool without SQL files runs all that it lacks at once.
+    const tasks = missing.filter((one) => hasSql(one) || one === ofTool(one)[0]);
+    const names = missing.map(({ name }) => name).join(", ");
 
-      if (scripts === null) {
-        const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
+    for (const task of tasks) {
+      const { adapter, needsConfig } = task.history;
 
-        if (ahead.length > 0) {
-          throw new RefusalError(
-            `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run \`branchkit run -- ${adapter.migrateCommand}\` in its checkout first`,
-            { code: "MIGRATIONS_PENDING" }
-          );
-        }
+      if (needsConfig) {
+        throw new RefusalError(
+          `${task.name} was run since the branch began, and a merge can't run it on the data it began with: \`${adapter.migrateCommand}\` can take another one of the configs in ${cwdOf(adapter, dirs[0])}${otherWay}`,
+          { code: "MIGRATIONS_FAILED" }
+        );
       }
 
+      if (!hasSql(task)) {
+        await assertNoneAhead(task, dirs[0], databases.branch);
+      } else if (task.sql === null) {
+        throw new RefusalError(
+          `the migration ${task.name} was run since the branch began, but its SQL is not in ${dirs.join(" or ")}. A merge needs it`,
+          { code: "MIGRATIONS_UNREADABLE" }
+        );
+      }
+    }
+
+    return step({ onEvent }, "migrate-start", `run ${names} on the data the branch began with`, async () => {
       await withClients(connectionString, [start.dbName, databases.base, databases.branch], (inStart, ...others) =>
         followNumbers(inStart, others)
       );
@@ -225,40 +364,20 @@ export async function migrateStart(
       await keepOldRows(client);
 
       try {
-        if (scripts !== null) {
-          for (const { name, sql } of scripts) {
-            // Each on its own connection: what one sets there is not for the next.
-            await withApp(connectionString, start.dbName, (own) => runMigration(own, adapter, name, sql));
-          }
-
-          return { dbName: start.dbName };
+        for (const task of tasks) {
+          // Each script on its own connection: what one sets there is not for the next.
+          await (hasSql(task)
+            ? withApp(connectionString, start.dbName, (own) => runMigration(own, task))
+            : runCommand(client, task, ofTool(task).length > 1));
+        }
+      } catch (error) {
+        if (isRefusalError(error)) {
+          throw error;
         }
 
-        const before = await readBefore(client);
-
-        await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
-
-        await runMigrateCommand({
-          command: adapter.migrateCommand as string,
-          connectionString: connectionStringForDb(connectionString, start.dbName),
-          cwd: dirs[0],
-          onEvent,
-        });
-
-        await noteCommand(client, before, missing.length > 1);
-      } catch (error) {
         throw new RefusalError(
-          `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that. A promote works without`,
+          `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that${otherWay}`,
           { cause: error, code: "MIGRATIONS_FAILED" }
-        );
-      }
-
-      const left = await listMissing();
-
-      if (left.length > 0) {
-        throw new RefusalError(
-          `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`,
-          { code: "MIGRATIONS_FAILED" }
         );
       }
 

@@ -102,6 +102,123 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
     expect(await adapter.listAppliedMigrations(fake, "db", [dirA, dirB])).toEqual(["0000_from_a"]);
   });
 
+  it("knows what the folders beside it have, and calls that by its folder too when this one has another with the same name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const [own, other] = ["drizzle", "packages/b/drizzle"];
+
+    // `0001_copy` is the same one in both.
+    await writeJournal(root, own, [
+      { idx: 0, tag: "0000_init", when: Date.UTC(2026, 0, 1) },
+      { idx: 1, tag: "0001_copy", when: Date.UTC(2026, 0, 2) },
+    ]);
+
+    await writeJournal(root, other, [
+      { idx: 0, tag: "0000_init", when: Date.UTC(2026, 0, 3) },
+      { idx: 1, tag: "0001_copy", when: Date.UTC(2026, 0, 2) },
+      { idx: 2, tag: "0002_tax", when: Date.UTC(2026, 0, 4) },
+    ]);
+
+    for (const [folder, tag] of [
+      [own, "0000_init"],
+      [own, "0001_copy"],
+      [other, "0000_init"],
+      [other, "0001_copy"],
+    ]) {
+      await writeSql(root, folder, tag, `-- ${folder} ${tag}`);
+    }
+
+    const fake = new FakePg();
+
+    fake.dbs.add("db");
+
+    fake.drizzleApplied.set("db", [
+      { created_at: String(Date.UTC(2026, 0, 3)), hash: "edited" },
+      { created_at: "99", hash: sha256(`-- ${own} 0000_init`) },
+      { created_at: String(Date.UTC(2026, 0, 2)), hash: "x" },
+      { created_at: "50", hash: "unknown" },
+    ]);
+
+    const adapter = new DrizzleMigrationAdapter(own, undefined, { beside: [other] });
+
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual([`${other}/0000_init`, "0000_init", "0001_copy", "unknown"]);
+    const locate = (name: string) => adapter.locate([join(root, "gone"), root], name);
+
+    expect(await locate("0000_init")).toEqual({ folder: own, madeAt: "20260101000000", sql: `-- ${own} 0000_init` });
+    expect(await locate(`${other}/0000_init`)).toEqual({ folder: other, madeAt: "20260103000000", sql: `-- ${other} 0000_init` });
+    // One without its SQL, and one that nobody has.
+    expect(await locate("0002_tax")).toBeNull();
+    expect(await locate("unknown")).toBeNull();
+
+    // `drizzle-kit migrate` of the other folder passes over its own too.
+    const passed = [`${other}/0000_init`, "0002_tax"];
+
+    fake.drizzleApplied.set("db", [{ created_at: String(Date.UTC(2026, 5, 1)), hash: "x" }]);
+
+    expect((await adapter.listPassedOver(fake, "db", passed, [root])).map(({ file, name }) => [file, name])).toEqual([
+      [`${other}/0000_init.sql`, `${other}/0000_init`],
+    ]);
+
+    // Since 1.0 it passes over none, also when the other folder is still of before that.
+    await mkdir(join(root, own, "20260101120000_tax"), { recursive: true });
+    await writeFile(join(root, own, "20260101120000_tax/migration.sql"), "-- tax");
+    expect((await adapter.listPassedOver(fake, "db", ["0000_init", ...passed], [root])).map(({ name }) => name)).toEqual([passed[0]]);
+    expect(await locate("20260101120000_tax")).toEqual({ folder: own, madeAt: "20260101120000", sql: "-- tax" });
+  });
+
+  it("tells two migrations apart that one command made for two folders in the same second", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const fake = new FakePg();
+
+    await writeJournal(root, "a", [
+      { idx: 0, tag: "0000_init", when: 5001 },
+      { idx: 1, tag: "0001_tenant", when: 7001 },
+    ]);
+
+    await writeJournal(root, "b", [
+      { idx: 0, tag: "0000_init", when: 5002 },
+      { idx: 1, tag: "0004_tenant", when: 7002 },
+    ]);
+
+    fake.dbs.add("db");
+
+    fake.drizzleApplied.set(
+      "db",
+      ["5002", "7002", "7001"].map((created_at) => ({ created_at, hash: "x" }))
+    );
+
+    const adapter = new DrizzleMigrationAdapter("a", undefined, { beside: ["b"] });
+
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["b/0000_init", "0004_tenant", "0001_tenant"]);
+  });
+
+  it("lists what is passed over of several folders in the order in which it was made", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const fake = new FakePg();
+    const day = (one: number): number => Date.UTC(2026, 0, one);
+
+    await writeJournal(root, "a", [{ idx: 0, tag: "0000_use", when: day(2) }]);
+
+    await writeJournal(root, "b", [
+      { idx: 0, tag: "0000_make", when: day(1) },
+      { idx: 1, tag: "0001_after", when: day(3) },
+    ]);
+
+    for (const [folder, tag] of [
+      ["a", "0000_use"],
+      ["b", "0000_make"],
+      ["b", "0001_after"],
+    ]) {
+      await writeSql(root, folder, tag, "SELECT 1");
+    }
+
+    fake.dbs.add("db");
+    fake.drizzleApplied.set("db", [{ created_at: String(day(9)), hash: "x" }]);
+    const adapter = new DrizzleMigrationAdapter("a", undefined, { beside: ["b"] });
+    const passed = await adapter.listPassedOver(fake, "db", ["0000_use", "0000_make", "0001_after"], [root]);
+
+    expect(passed.map(({ file }) => file)).toEqual(["b/0000_make.sql", "a/0000_use.sql", "b/0001_after.sql"]);
+  });
+
   it("guards a promote", () => {
     expect(new DrizzleMigrationAdapter().guardsPromote).toBe(true);
   });
