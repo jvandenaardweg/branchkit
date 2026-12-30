@@ -8,11 +8,10 @@ export const contents = [
   { id: "script", name: "Put it in a script", inside: true },
   { id: "compose", name: "Docker Compose", inside: true },
   { id: "clean", name: "Clean up", inside: true },
-  { id: "claude-code", name: "Claude Code" },
-  { id: "worktreeinclude", name: "Copy .env", inside: true },
-  { id: "hook", name: "Run the script", inside: true },
-  { id: "no-hook", name: "Let Claude run it", inside: true },
-  { id: "codex", name: "Codex" },
+  { id: "run-script", name: "Let your agent run it" },
+  { id: "hook", name: "Add a hook", inside: true },
+  { id: "line", name: "Add a line", inside: true },
+  { id: "start", name: "Start your agent", inside: true },
   { id: "branchkit", name: "Add the database" },
   { id: "setup", name: "Set up Branchkit", inside: true },
   { id: "new", name: "Copy the database", inside: true },
@@ -24,7 +23,7 @@ export const contents = [
 <H2 id="takeaways">Key takeaways</H2>
 
 - To run your app in a new git worktree, copy `.env`, install the packages, change the port, and give it its own database with `createdb` or `branchkit new`.
-- One short script does the first three, also in Claude Code and Codex.
+- One short script does the first three, and Claude Code, Codex and most other agents can run it by themselves.
 - A copied `.env` still has the address of your dev database, so every worktree changes the same data.
 - Branchkit, the free command-line tool I made, gives each worktree its own database, so a migration in one doesn’t touch the others.
 
@@ -156,7 +155,7 @@ cd "$(git rev-parse --show-toplevel)"
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 if [ "$main" = "$PWD" ]; then exit 0; fi
 
-# Claude Code and Codex may have copied .env already.
+# Some agents copy .env themselves.
 [ -f .env ] || cp "$main/.env" .env
 
 # A port from 3001 to 3999, always the same one for this folder.
@@ -179,7 +178,7 @@ Commit it on your main branch, so every worktree you make from there has it. A b
 sh scripts/setup-worktree.sh
 ```
 
-Your agents can do that for you: further down, [Claude Code](#claude-code) and [Codex](#codex) run it by themselves. The last line the script prints has the port, such as `Ready: this worktree uses port 3455`. Two folders can get the same port, but with 999 to pick from that’s rare. If it happens, change `PORT` in one of them.
+Your agents can do that for you: further down, you [let them run it by themselves](#run-script). The last line the script prints has the port, such as `Ready: this worktree uses port 3455`. Two folders can get the same port, but with 999 to pick from that’s rare. If it happens, change `PORT` in one of them.
 
 With Next.js or Vite, start the app with this command. It reads the port from `.env`, so it works in every worktree:
 
@@ -245,36 +244,29 @@ A worktree that Claude Code made is in `.claude/worktrees/add-sale`, on the bran
 
 If you already deleted the folder yourself, `git worktree prune` removes what git still remembers about it.
 
-<H2 id="claude-code">Set up Claude Code worktrees automatically</H2>
+<H2 id="run-script">Let Claude Code, Codex and other agents run the script</H2>
 
-Claude Code needs [the script](#script) from this article in your repository, a `.worktreeinclude` file that copies `.env`, and a hook that runs the script. After that, the worktree still uses your dev database. Give it a copy before Claude changes any data: do steps 5 to 7 [by hand](#by-hand), or use [Branchkit](#branchkit).
+Your coding agent can run [the script](#script) by itself in each new worktree. In Claude Code, GitHub Copilot, Codex and Grok Build (formerly Cursor), one hook does that. For most other agents, one line in `AGENTS.md` is enough.
 
-<H3 id="worktreeinclude">Copy .env with .worktreeinclude</H3>
+After that, the worktree still uses your dev database. Give it a copy before an agent changes any data: do steps 5 to 7 [by hand](#by-hand), or use [Branchkit](#branchkit).
 
-`.worktreeinclude` lists the ignored files that [Claude Code copies](https://code.claude.com/docs/en/worktrees) to each new worktree. Create it in the top folder of your project. It’s written like a `.gitignore`, and this one line also finds `apps/web/.env`:
+<H3 id="hook">Add one hook for four agents</H3>
 
-```text
-.env
-```
+A `SessionStart` hook runs the script when you start an agent in a new worktree, before it begins. This one works in all four when you run them in a terminal.
 
-It does nothing for `git worktree add`, which is why the script copies `.env` too.
-
-<H3 id="hook">Run the script when a session starts</H3>
-
-A `SessionStart` hook runs the script when you start a session in a new worktree, before Claude begins.
-
-1. Add this to `.claude/settings.json`:
+1. Add this to `.claude/settings.json`. GitHub Copilot and Grok Build read that file too:
 
    ```json
    {
      "hooks": {
        "SessionStart": [
          {
-           "matcher": "startup",
+           "matcher": "startup|new",
            "hooks": [
              {
                "type": "command",
-               "command": "cd \"$(jq -r .cwd)\" && sh \"$(git rev-parse --show-toplevel)/scripts/setup-worktree.sh\""
+               "command": "cd \"$(jq -r .cwd)\" && sh \"$(git rev-parse --show-toplevel)/scripts/setup-worktree.sh\"",
+               "timeout": 600
              }
            ]
          }
@@ -283,48 +275,77 @@ A `SessionStart` hook runs the script when you start a session in a new worktree
    }
    ```
 
-   The part with `jq` goes to the folder of the worktree. That’s for the desktop app, which runs hooks in your main folder, according to its documentation. macOS 27 comes with `jq`. If your system doesn’t have it, install it first.
+   Keep the `timeout`, which is in seconds. Without it, Grok Build stops the script after 5 seconds and Copilot after 30, and `npm ci` can take longer.
 
-2. Add `.claude/worktrees/` to `.gitignore`, because Claude Code makes its worktrees there.
+   The part with `jq` goes to the folder of the worktree, because the desktop app of Claude Code runs hooks in your main folder, according to its documentation. macOS 27 comes with `jq`. If your system doesn’t have it, install it first.
 
-3. Commit all of it on your main branch, and push. Claude Code starts a new worktree from the main branch on your remote, not from what’s only on your computer.
+2. For Codex, save the same text as `.codex/hooks.json`.
 
-4. If you’ve never used Claude Code in this project, run `claude` there once first, and accept that you trust the folder. Then start it with `claude --worktree add-sale`. It makes a worktree in `.claude/worktrees/add-sale`, on the branch `worktree-add-sale`.
+3. Add `.claude/worktrees/` to `.gitignore`, because Claude Code makes its worktrees there.
 
-5. Ask Claude which port the worktree uses. It sees what the script prints, so it knows the port if the hook worked.
+4. Commit all of it on your main branch, and push. Claude Code starts a new worktree from the main branch on your remote, not from what’s only on your computer.
 
-<H3 id="no-hook">Let Claude run it where the hook doesn’t</H3>
+5. Start your agent once in your main folder, and accept that you trust the project. Otherwise it skips the hook. In Codex you also approve the hook with `/hooks`, and in Grok Build with `/hooks-trust`.
 
-The hook only runs when you start a session, so these worktrees miss it:
+6. Start the agent in a new worktree, such as with `claude --worktree add-sale`. The commands of the others are [further down](#start).
 
-- A worktree that you ask Claude for halfway through a session.
-- The worktree of a subagent, a helper that Claude starts for part of the work.
+7. Ask it which port is in `.env`. If that isn’t the port of your main folder, the hook worked.
 
-In our tests, both had a `.env`, but no packages, and still port 3000. Add this line to your `CLAUDE.md`, and Claude runs the script there itself:
+<H3 id="line">Add a line for worktrees that the hook misses</H3>
+
+The hook only runs when you start a session. It misses a worktree that you ask for halfway through one, and the worktree of a subagent, a helper that an agent starts for part of the work. Add this line to `AGENTS.md` in the top folder of your project, and the agent runs the script there itself:
 
 ```text
 In a new git worktree, run `sh scripts/setup-worktree.sh` before you start the app.
 ```
 
-Commit and push that line too. We tried it three times for each kind of worktree. Every time, Claude ran the script before it started the app, and the worktree had its own packages and port.
+Claude Code skips `AGENTS.md` if your project has a `CLAUDE.md`, so then put the line in there too. Commit and push it.
 
-Without the script, the app may seem to work, because these worktrees are inside your main folder. Node also looks in the folders above it, and finds the packages of your main branch. That goes wrong once the agent’s branch needs different ones.
+We tried this three times for each of those two kinds of worktree in Claude Code. Every time, it ran the script before it started the app. GitHub Copilot and OpenCode followed the line too, but we tried those only once or twice.
 
-<H2 id="codex">Set up Codex worktrees automatically</H2>
+<H3 id="start">Start your agent in a new worktree</H3>
 
-Codex in the ChatGPT desktop app reads the same `.worktreeinclude`, and has a setting for [the script](#script). These steps come from its documentation of 29 December 2026. We haven’t run them in the app. Here too, the database is a separate step.
+Each agent has its own way to start in a new worktree:
 
-1. Create `.worktreeinclude`, as for Claude Code.
-2. Select Codex in the app, open the settings, and add a [local environment](https://learn.chatgpt.com/docs/environments/local-environment) for your project.
-3. Use this as its setup script. Codex runs it when a new chat gets a new worktree:
+<Table
+  caption="How to start six coding agents in a new worktree, and what runs the script there"
+  firstColumn="Agent"
+  head={["Start it in a new worktree", "What runs the script"]}
+  rows={[
+    ["Claude Code", <code>claude --worktree add-sale</code>, "The hook"],
+    ["GitHub Copilot", <code>copilot --worktree=add-sale</code>, "The hook"],
+    ["Codex", <code>codex --worktree</code>, "The hook"],
+    ["Codex in the ChatGPT app", "Choose Worktree", "A local environment"],
+    ["Grok Build", <code>grok --worktree=add-sale</code>, "The hook"],
+    ["Grok Build’s app", "Choose New worktree", <code>.cursor/worktrees.json</code>],
+    ["OpenCode 2", <code>opencode run --worktree=add-sale</code>, "A setting of the project"],
+    [
+      "Antigravity",
+      "Choose New worktree mode",
+      <>
+        The line in <code>AGENTS.md</code>
+      </>,
+    ],
+  ]}
+/>
 
-   ```sh
-   sh scripts/setup-worktree.sh
-   ```
+Three of them need a setup of their own:
 
-4. Choose **Worktree** when you start a chat, and pick that environment.
+- In the ChatGPT app, add a [local environment](https://learn.chatgpt.com/docs/environments/local-environment) for your project, with `sh scripts/setup-worktree.sh` as its setup script. Pick it when you start a chat.
+- In OpenCode 2, open the settings of your project, and put `sh scripts/setup-worktree.sh` in the field “Worktree startup script”. OpenCode saves it on your own computer, so everyone in your team does this once.
+- For Grok Build’s app, save this as `.cursor/worktrees.json`:
 
-Codex saves the setting in the folder `.codex` of your project, so you can commit it for your team. A worktree that you make yourself with git gets neither the env files nor the setup, so run the script there.
+  ```json
+  {
+    "setup-worktree": [
+      "sh scripts/setup-worktree.sh"
+    ]
+  }
+  ```
+
+We haven’t run the two apps and Antigravity. Those steps come from their documentation of 30 December 2026.
+
+Claude Code and the Codex app can also copy `.env` if you list it in a file called `.worktreeinclude`. You don’t need that here, because the script copies `.env` for every agent.
 
 <Opening>
 
@@ -391,7 +412,7 @@ We tested this with two Claude Code agents at the same time, both in a worktree 
 - Both apps worked, each on its own port and its own database.
 - `shop_dev` still had its old columns.
 
-Codex starts a worktree without a branch. We ran `branchkit new` in such a worktree ourselves, and it works. If an agent’s sandbox can’t reach your Postgres, Branchkit says so, and its docs have [the setting for Codex](/docs/ai-agents#if-your-agent-cant-reach-postgres).
+In the terminal, Codex, Grok Build and OpenCode start a worktree without a branch. We ran `branchkit new` in such a worktree ourselves, and it works. If an agent’s sandbox can’t reach your Postgres, Branchkit says so, and its docs have [the setting for Codex](/docs/ai-agents#if-your-agent-cant-reach-postgres).
 
 <H3 id="prune">Delete the copies of worktrees that are gone</H3>
 
@@ -438,4 +459,4 @@ Set it up by hand if you rarely have more than one worktree, or if your app has 
   ]}
 />
 
-We tested this on 30 December 2026, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358 and Branchkit 0.12.0. What we say about the Codex app, the Claude Code desktop app, and how both clean up worktrees, comes from their documentation.
+We tested this on 30 December 2026, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358, GitHub Copilot 1.0.129, Codex 0.180.0, Grok Build 2.0.31, OpenCode 2.7.0 and Branchkit 0.12.0. In Codex and Grok Build we only tested that the hook runs the script. What we say about the desktop apps, Antigravity, and how Claude Code and Codex clean up worktrees, comes from their documentation.
