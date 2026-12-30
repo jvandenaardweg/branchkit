@@ -118,8 +118,7 @@ jobs:
           retention-days: 3
 
       # The tests use some of their own, beside the ones in the program. In an archive, as an artifact loses what may be run.
-      - &pack-pg-tools
-        name: Pack pg_dump and pg_restore
+      - name: Pack pg_dump and pg_restore
         run: tar -czf pg-tools.tar.gz -C apps/cli/out pg-tools
 
       - uses: actions/upload-artifact@v7
@@ -133,14 +132,13 @@ jobs:
   # its commands to the program, and the end-to-end tests do on the first version. ci.yml tests on Postgres 18 and 13, so a pull
   # request does not wait here for the second version of each system: `main` and a release do.
   test:
-    name: test (${{ matrix.target }}, ${{ matrix.tests }}, Postgres ${{ matrix.postgres }}, ${{ matrix.shard }})
+    name: test (${{ matrix.target }}, ${{ matrix.tests }}, Postgres ${{ matrix.postgres }})
     needs: linux
     runs-on: ${{ matrix.target == 'linux-x64' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
         target: [linux-x64, linux-arm64]
         tests: [integration, src/e2e]
         postgres: ${{ fromJSON(github.event_name == 'pull_request' && '[19, 14]' || '[19, 13, 14, 16]') }}
@@ -175,27 +173,21 @@ jobs:
         env:
           BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/${{ matrix.target }}/branchkit
           BRANCHKIT_TEST_PG: ${{ matrix.postgres }}
-        run: pnpm --filter=@branchkit/cli exec vitest run ${{ matrix.tests }} --shard=${{ matrix.shard }}
+        run: pnpm --filter=@branchkit/cli exec vitest run ${{ matrix.tests }}
 
   # GitHub has Intel Macs free far more often than the others. Apple's tools build for both kinds there. Not macOS 26: some of
   # those freeze halfway, and then no limit works and nothing starts the job again.
   # https://github.com/actions/runner-images/issues/15596
   #
-  # Two Macs side by side, each with one program and half of the tests, as one Mac takes minutes for each of the four. The second
-  # one gets the program for Intel from the first, so that all tests run on exactly the program that people download.
+  # One Mac for both programs. A second one saves a release about 3 minutes, but then it waits for two Macs, and one that
+  # never comes costs it 15.
   mac:
-    name: programs (${{ matrix.target }})
+    name: programs (darwin-x64 darwin-arm64)
     if: *not-twice
     runs-on: macos-15-intel
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: darwin-x64, tests: "one-file e2e/terminal e2e/earlier-releases" }
-          - { target: darwin-arm64, tests: "e2e/killed" }
     env:
-      TARGETS: ${{ matrix.target }}
+      TARGETS: darwin-x64 darwin-arm64
     steps:
       - *checkout
       - *assert-tag
@@ -208,51 +200,14 @@ jobs:
       # `overwrite`: this job can be started again after the upload.
       - uses: actions/upload-artifact@v7
         with:
-          name: programs-${{ matrix.target }}
+          name: programs-darwin
           path: apps/cli/out/*.tar.gz
           if-no-files-found: error
           retention-days: 3
           overwrite: true
 
-      - *pack-pg-tools
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: pg-tools-${{ matrix.target }}
-          path: pg-tools.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-          overwrite: true
-
-      # When the other Mac never comes, restart-lost-jobs.yml starts both again.
-      - name: Wait for the program for Intel
-        if: matrix.target != 'darwin-x64'
-        timeout-minutes: 10
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # The tools are the last that the other Mac uploads.
-          until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=pg-tools-darwin-x64" --jq .total_count)" -gt 0 ]; do
-            sleep 5
-          done
-
-      - uses: actions/download-artifact@v8
-        if: matrix.target != 'darwin-x64'
-        timeout-minutes: 5
-        with:
-          pattern: "{programs,pg-tools}-darwin-x64"
-          path: apps/cli/out
-          merge-multiple: true
-
-      - name: Unpack the program for Intel
-        if: matrix.target != 'darwin-x64'
-        run: |
-          mkdir apps/cli/out/darwin-x64
-          tar -xzf apps/cli/out/branchkit-darwin-x64.tar.gz -C apps/cli/out/darwin-x64
-          tar -xzf apps/cli/out/pg-tools.tar.gz -C apps/cli/out
-
       - name: Test on a Mac
-        run: apps/cli/scripts/test-on-mac.sh darwin-x64 ${{ matrix.tests }}
+        run: apps/cli/scripts/test-on-mac.sh darwin-x64
 
   # The other program for a Mac. Neither a pull request nor a release waits for this kind of Mac, as GitHub often has none free:
   # release-cli.yml does this test itself, beside publishing.

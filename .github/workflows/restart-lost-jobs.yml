@@ -39,7 +39,6 @@ jobs:
           jobs="$(gh api --paginate "$api/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]
             | select(.conclusion | IN("success", "skipped") | not)
             | if .conclusion == "cancelled" and .runner_id == 0 and .steps == [] then "lost"
-              elif [.steps[] | select(.conclusion | IN("success", "skipped") | not) | .name] == ["Wait for the program for Intel"] then "lost"
               elif (.labels[0] // "" | startswith("macos"))
                 and ([.steps[] | select(.conclusion | IN("success", "skipped") | not) | .name] | . != [] and all(test(
                   "^(Set up job$|Run (actions/(checkout|setup-node|download-artifact)@|pnpm/action-setup@|pnpm install )|Download what the tests need$)"))) then "offline"
