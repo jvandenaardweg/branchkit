@@ -56,8 +56,8 @@ only in shop_dev_fix_tax, compared with shop_dev: 1 new row in products
 This DROPS database "shop_dev_fix_tax" and its checkpoints. Continue? [y/N]
 ```
 
-A changed row can also be one that changed in your dev database since the branch began. Above 1 GB, `rm` doesn't compare the
-rows, as that takes too long. Then `branchkit diff` shows them.
+A changed row can also be one that changed in your dev database since the branch began. When one of the two databases is larger
+than 1 GB, `rm` doesn't compare them, as that takes too long. Then `branchkit diff` shows the rows.
 
 ## Keep a database whatever happens
 

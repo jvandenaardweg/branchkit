@@ -381,6 +381,13 @@ suite("the commands when something is off", () => {
     expect((await inFeature(["checkpoint", "restore", "before"])).err).toContain(lost('checkpoint "before"', "2 new rows in sale"));
     expect((await cli(["rm", "feature", "--worktree", project.repo])).err).toContain(lost("shop", "2 new rows in sale"));
 
+    // A migration that is still open holds its table: the question comes all the same.
+    await createConnector(uriFor(own)).withClient(own, async (client) => {
+      await client.query("BEGIN; ALTER TABLE sale ADD COLUMN price int");
+      expect((await inFeature(["reset"])).err).toMatch(/warning: could not compare .* lock timeout/);
+      await client.query("ROLLBACK");
+    });
+
     const { code, err } = await inFeature(["reset"], true);
 
     expect(code).toBe(0);

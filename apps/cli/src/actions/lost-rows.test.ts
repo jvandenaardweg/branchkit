@@ -40,21 +40,23 @@ describe("lostText", () => {
     expect(said()).toBeNull();
   });
 
-  it("names a table whose rows can't be told apart", () => {
-    expect(said(entry("clicks", { counts: null, mode: "counts-only" }))).toMatch(/: rows in clicks \(not counted\)$/);
+  it("does not call it lost when it is not known which side has the rows", () => {
+    const clicks = entry("clicks", { counts: null, mode: "counts-only" });
+
+    expect(said(clicks)).toBe("not known whether shop_dev_add_sale has rows of its own in: clicks");
+    expect(said(entry("products"), clicks)).toMatch(/: 1 new row in products; not known whether .* in: clicks$/);
   });
 
   it("names five tables at most", () => {
     const tables = Array.from({ length: 7 }, (_, index) => entry(`t${index}`));
 
-    expect(said(...tables)).toMatch(/1 new row in t4, and rows in 2 more tables$/);
-    expect(said(...tables.slice(1))).toMatch(/1 new row in t5, and rows in 1 more table$/);
+    expect(said(...tables)).toMatch(/1 new row in t4, and 2 more$/);
   });
 });
 
 describe("before a database is dropped or replaced", () => {
   const context = {
-    ctx: { connector: { withClient: () => Promise.reject(new Error("connection lost")) } },
+    ctx: { connector: { withClient: () => Promise.reject(new Error("connection lost")) }, onEvent: () => {} },
   } as unknown as CliContext;
 
   const look = (): Promise<string | null> => notInCheckpoint(context, "shop_dev_add_sale", "ckpt_before", "before");
@@ -63,10 +65,12 @@ describe("before a database is dropped or replaced", () => {
     vi.mocked(pgClient.databaseSizeBytes).mockReset();
   });
 
-  it("does not read a large database unasked", async () => {
-    vi.mocked(pgClient.databaseSizeBytes).mockResolvedValue(4 * 1024 ** 3);
+  it("does not read a large database unasked, on either side", async () => {
+    vi.mocked(pgClient.databaseSizeBytes)
+      .mockResolvedValueOnce(1000)
+      .mockResolvedValueOnce(4 * 1024 ** 3);
 
-    expect(await look()).toBe('note: shop_dev_add_sale is 4.0 GB, so it was not compared with checkpoint "before"');
+    expect(await look()).toBe('note: shop_dev_add_sale was not compared with checkpoint "before", as that takes too long at 4.0 GB');
   });
 
   it("says that it is not known what is lost when the comparison fails", async () => {
