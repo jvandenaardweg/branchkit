@@ -7,7 +7,7 @@ import { findTable, readCatalog } from "./catalog";
 import { changeOf, createRows } from "./changes";
 import { assertReferences } from "./checks";
 import { NUMBER } from "./classify";
-import { known } from "./merge";
+import { haveSameTables, known } from "./merge";
 import { assertCanMerge, cantMerge, keepQuiet, writeRows } from "./write";
 
 const suite = hasServer() ? describe : describe.skip;
@@ -431,8 +431,10 @@ suite("a merge of what is hard on a real Postgres", () => {
         INSERT INTO shirts (size, also, fit) VALUES ('small', '{big}', 'small');`);
 
       const rename = "ALTER TYPE size RENAME VALUE 'small' TO 's'";
+      const { base, branch, start } = db.names;
 
       await db.run("branch", rename);
+      expect(await haveSameTables(db.url, [base, branch])).toBe(false);
 
       await expect(db.plan("branch")).rejects.toMatchObject({
         code: "TABLES_DIFFER",
@@ -440,6 +442,8 @@ suite("a merge of what is hard on a real Postgres", () => {
       });
 
       await db.run("base", rename);
+      expect(await haveSameTables(db.url, [base, branch])).toBe(true);
+      expect(await haveSameTables(db.url, [base, branch, start])).toBe(false);
       const why = "the tables changed since .* began, in a way that no migration tells";
 
       await expect(db.plan("branch")).rejects.toThrow(new RegExp(`${why}.*shirts.size .*; shirts.also .*; shirts.fit `));

@@ -3,23 +3,26 @@
  * the interactive view, which show the plan in their own way and ask.
  */
 import { RefusalError } from "@branchkit/core/errors";
+import { missingFrom } from "@branchkit/core/worktree-migrations";
 import {
   assertNotProtectedDb,
   assertSameDrizzleLog,
+  findStart,
   noteLeftBehind,
   privateStart,
+  readDbMeta,
   step,
   withBranchLock,
 } from "@branchkit/core/worktree-ops";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
-import { type Merge, type MergePlan, withMerge } from "@branchkit/node/merge/merge";
+import { haveSameTables, type Merge, type MergePlan, withMerge } from "@branchkit/node/merge/merge";
 import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
 import { type CliContext, migrationsProblem, shownSettings } from "../context";
-import { findMigrationLogs } from "../migration-logs";
+import { findMigrationLogs, type MigrationLogs } from "../migration-logs";
 import { aboutStayed, mergeFlags, type MergeResult } from "../output/merge-lines";
 import { plural, quoted } from "../output/text";
 import { mergedSettings, type MergeSettings, SETTINGS_FILENAME } from "../settings";
@@ -118,6 +121,31 @@ interface OpenMerge<Takes extends Take[]> {
   plans: { [K in keyof Takes]: MergePlan };
   /** What every merge goes by. */
   settings: MergeSettings;
+}
+
+/**
+ * Whether a merge can match the tables of base, of the database `branch` and of the data that began with. That data lacks the
+ * migrations that were run since, until a merge runs them on it, so its tables only count when there are none. Only reads, and throws
+ * when there is no such data.
+ */
+export async function canMatchTables(
+  { connectionStringForDb, ctx, naming: { baseDbName } }: CliContext,
+  branch: string,
+  { dirs, histories, ...logs }: MigrationLogs & { dirs: string[] }
+): Promise<boolean> {
+  const start = await findStart(ctx, branch, await readDbMeta(ctx.connector, branch));
+
+  const isMigrated = await Promise.all(
+    histories.map(async ({ adapter }) => {
+      const [before, now] = await Promise.all([start.dbName, branch].map((db) => adapter.listAppliedMigrations(ctx.connector, db, dirs)));
+
+      return before !== null && now !== null && missingFrom(before, now).length === 0;
+    })
+  );
+
+  const databases = [baseDbName, branch, ...(isMigrated.every(Boolean) ? [start.dbName] : [])];
+
+  return haveSameTables(connectionStringForDb(baseDbName), databases, logs);
 }
 
 /** Runs `fn` with what the merge of `place` would do, by each of `takes`. Meanwhile, nothing else works on the branch's database. `signal` gives up the search. */

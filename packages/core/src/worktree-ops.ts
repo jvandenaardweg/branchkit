@@ -707,8 +707,8 @@ export interface MergeStart {
   dbName: string;
 }
 
-/** The start of the worktree DB `dbName`, described by `meta`; `shared` when anything else uses it too. */
-async function findStart(
+/** The start of the worktree DB `dbName`, described by `meta`; `shared` when anything else uses it too. Refuses when there is none. */
+export async function findStart(
   ctx: WorktreeOpsContext,
   dbName: string,
   meta: DbMeta

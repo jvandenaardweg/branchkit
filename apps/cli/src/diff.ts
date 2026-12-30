@@ -23,10 +23,10 @@ import type { MigrationHistory } from "@branchkit/node/merge/start-schema";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
-import { findMigrationLogs } from "./migration-logs";
+import { findMigrationLogs, type MigrationLogs } from "./migration-logs";
 import { comparedSoFar, tableName } from "./output/diff-lines";
 
-export interface SchemaComparison {
+interface SchemaComparison {
   base: string;
   /** The git branch the database belongs to; null when it has none. */
   branch: string | null;
@@ -102,13 +102,18 @@ export async function compareHistories(
 
 /**
  * Compare the schema of `name` with the base's, reading no rows. `worktreePath`: its worktree, null when that is gone. `logs`: the
- * tables that were left out, as a migration tool's own.
+ * tables that were left out, as a migration tool's own. `tools`: where those are from, with the checkouts that were looked in.
  */
 export async function compareSchemas(
   context: CliContext,
   name: string,
   worktreePath: string | null
-): Promise<{ comparison: SchemaComparison; logs: DataDiffTableRef[]; tables: DataDiffTableRef[] }> {
+): Promise<{
+  comparison: SchemaComparison;
+  logs: DataDiffTableRef[];
+  tables: DataDiffTableRef[];
+  tools: MigrationLogs & { dirs: string[] };
+}> {
   const { ctx, mainWorktreeRoot, naming } = context;
 
   // A branch that is not checked out has no worktree, but can have a database from the primary checkout.
@@ -119,13 +124,14 @@ export async function compareSchemas(
 
   const found = findMigrationLogs(context, name, journals);
 
-  const [branch = null, compared, { histories, logs, severalFolders }, { diff, tables }] = await Promise.all([
+  const [branch = null, compared, migrationLogs, { diff, tables }] = await Promise.all([
     worktreePath === null ? notCheckedOut() : readWorktreeIdentity(worktreePath).then((identity) => identity.branch),
     found.then(({ histories: all }) => compareHistories(context, name, journals, all)),
     found,
     computeSchemaDiff(ctx.connector, naming.baseDbName, name),
   ]);
 
+  const { histories, logs, severalFolders } = migrationLogs;
   const labels = (lacked: Lacked[]): string[] => lacked.map(({ label }) => label);
 
   const migrations =
@@ -137,7 +143,12 @@ export async function compareSchemas(
   const isData = (ref: DataDiffTableRef): boolean => !left.has(tableKey(ref));
   const schema = { ...diff, tables: diff.tables.filter(({ ref }) => isData(ref)) };
 
-  return { comparison: { base: naming.baseDbName, branch, database: name, migrations, schema }, logs, tables: tables.filter(isData) };
+  return {
+    comparison: { base: naming.baseDbName, branch, database: name, migrations, schema },
+    logs,
+    tables: tables.filter(isData),
+    tools: { ...migrationLogs, dirs: journals },
+  };
 }
 
 interface CompareOptions {
