@@ -24,13 +24,9 @@ permissions:
 
 jobs:
   test:
-    name: program (linux-x64, end to end, ${{ matrix.shard }})
+    name: program (linux-x64, end to end)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,7 +49,6 @@ jobs:
           path: apps/cli/out/pg-tools
           key: pg-tools-linux-x64-${{ hashFiles('apps/cli/scripts/pg-tools.sh') }}
 
-      # Takes seconds, so each part builds its own and waits for no other job.
       - name: Build
         run: node apps/cli/scripts/one-file.mjs linux-x64
 
@@ -61,4 +56,4 @@ jobs:
         env:
           BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/linux-x64/branchkit
           BRANCHKIT_TEST_PG: 19
-        run: pnpm --filter=@branchkit/cli exec vitest run src/e2e --shard=${{ matrix.shard }}
+        run: pnpm --filter=@branchkit/cli exec vitest run src/e2e

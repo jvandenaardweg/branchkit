@@ -46,7 +46,7 @@ jobs:
       - uses: actions/download-artifact@v8
         timeout-minutes: 5
         with:
-          name: programs-darwin-arm64
+          name: programs-darwin
           path: apps/cli/out
 
       - name: Unpack the program
