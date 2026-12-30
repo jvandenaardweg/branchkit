@@ -52,7 +52,8 @@ With Prisma 7, one command does both:
 branchkit run -- npx prisma migrate dev --name add_sale
 ```
 
-With Prisma 8, your schema is in `contract.prisma`. The first two commands write the migration, and the last one runs it:
+With Prisma 8, your schema is in `contract.prisma`, or still in `schema.prisma` if you came from Prisma 7. The first two
+commands write the migration, and the last one runs it:
 
 ```bash
 npx prisma contract emit
@@ -162,17 +163,42 @@ command that it prints also deletes the migration that already ran on your dev d
 
 With Prisma 8 and with Drizzle Kit before 1.0, each migration builds on the one before it, so git also reports conflicts in the
 files that they make. Don't solve those by hand, because the migrations could end up in the wrong order. Take the ones of your
-main branch, and make the migration of `fix-tax` again:
+main branch, and make the migration of `fix-tax` again.
 
-1. If you added SQL of your own to the migration of `fix-tax`, copy it first.
-2. Replace the migrations of `fix-tax` by those of your main branch. If your config names other folders, use those. With
-   Prisma 8:
+With Prisma 8, the branch keeps its rows:
+
+1. If you changed the `migration.ts` of `fix-tax` yourself, copy it first.
+2. Replace the migrations of `fix-tax` by those of your main branch. If your config names other folders, use those:
 
    ```bash
    git checkout --no-overlay main -- migrations src/prisma/contract.json src/prisma/contract.d.ts
    ```
 
-   With Drizzle:
+3. Make the migration again:
+
+   ```bash
+   npx prisma contract emit
+   npx prisma migration plan --name fix_tax
+   ```
+
+4. Add the changes of your main branch to the database of `fix-tax`:
+
+   ```bash
+   branchkit run -- npx prisma db update
+   ```
+
+   When your main branch renamed or deleted a column, Prisma asks what to do with its values. For a renamed one, choose to
+   rename it, or add the `--rename` that Prisma prints. Deleting it loses the values.
+5. Commit the merge.
+
+`db update` only changes the tables. When a migration of your main branch also changes rows with code of its own, run
+`branchkit reset` and then `branchkit run -- npx prisma db migrate` instead of step 4. You then lose the rows that you changed on
+the branch.
+
+With Drizzle Kit before 1.0, the branch needs a new copy:
+
+1. If you added SQL of your own to the migration of `fix-tax`, copy it first.
+2. Replace the migrations of `fix-tax` by those of your main branch. If your config names another folder, use that one:
 
    ```bash
    git checkout --no-overlay main -- drizzle
@@ -180,7 +206,7 @@ main branch, and make the migration of `fix-tax` again:
 
 3. Run `branchkit reset` on `fix-tax`. It replaces the database of the branch with a new copy of your dev database, so you lose
    the rows that you changed on the branch. You may have to start your app again.
-4. Make and run the migration with [the commands for your tool](#run-a-migration-on-a-branch), and commit the merge.
+4. Make and run the migration with [the commands for Drizzle](#run-a-migration-on-a-branch), and commit the merge.
 
 ## Details
 
@@ -195,11 +221,16 @@ Three things don't work then:
 - `branchkit merge` stops, because it can't compare rows when the tables changed without a migration.
 - The next migration on that branch fails. Prisma 7 wants to reset the database, and Prisma 8 and Drizzle stop with an error.
 
-So when you want to keep the change, make a migration of it:
+So when you want to keep the change, make a migration of it. With Prisma 8, the branch keeps its rows:
+
+1. Put back the files that `db update` changed, with `git checkout -- migrations`.
+2. Your schema still has the change. Make and run the migration with [the commands for Prisma 8](#run-a-migration-on-a-branch).
+   Prisma sees that the database already has the change, and says `Already up to date`.
+
+With Prisma 7 and Drizzle:
 
 1. Run `branchkit reset`. The branch gets a new copy of your dev database, so you lose the rows that you changed on the branch.
-2. With Prisma 8, also put back its files with `git checkout -- migrations`.
-3. Your schema still has the change. Make and run the migration with [the commands for your
+2. Your schema still has the change. Make and run the migration with [the commands for your
    tool](#run-a-migration-on-a-branch).
 
 If your project has migrations, don't use these commands on your dev database. Every new branch is a copy of it, so the next
@@ -214,6 +245,31 @@ branches don't get in each other's way.
 If you set one yourself with `shadowDatabaseUrl`, all branches use that same one, as Branchkit leaves the setting alone. Two
 migrations at the same time then fail with an error such as `P3006`. Take the setting out if you can, or run them one after the
 other.
+
+### Upgrade from Prisma 7 to Prisma 8
+
+Upgrade your main branch first, with [Prisma's guide](https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql). Put
+`branchkit run --` before its `db sign` and `db migrate`, so that they run on your dev database. Prisma 8 starts a new list of
+migrations in the folder `migrations`, and your rows stay as they are. If you keep both versions for a while, go on with
+`branchkit run -- npx prisma7 migrate dev` until Prisma 8 takes over the migrations.
+
+You don't have to upgrade all branches at once, and they keep their rows too. On a branch without a migration of its own:
+
+1. Run `git merge main`, and then an install of your packages, such as `npm install`.
+2. Run `branchkit run -- npx prisma db migrate`. Prisma sees which tables are already there, and only runs what is new.
+
+On a branch that does have a migration, make that one again between those two steps:
+
+```bash
+npx prisma contract emit
+npx prisma migration plan --name add_sale
+```
+
+If you renamed a column in it, Prisma asks about that, because it can't read your old migration. After step 2, delete what is
+left in `prisma/migrations`.
+
+Once your main branch has a new migration of Prisma 8, upgrade an older branch before you run `branchkit new` or `branchkit reset`
+there. Its database is then a copy with a change that Prisma 7 doesn't know, so `prisma migrate dev` wants to reset it.
 
 ### Upgrade to Drizzle Kit 1.0
 
