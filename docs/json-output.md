@@ -382,7 +382,7 @@ the installed version only.
 
 ```text
 {project, base,
- databases: [{name, kind, branch, checkpoint, createdAt, sizeBytes, otherClone}],
+ databases: [{name, kind, branch, checkpoint, checkpointOf, createdAt, sizeBytes, otherClone}],
  parts,
  envFiles: [{file, keys, database}],
  projects: [{base, paths}],
@@ -394,7 +394,7 @@ the installed version only.
 |---|---|
 | `project` | The folder you cloned, or null outside of a project. |
 | `base` | The name of your dev database, or null with `--keep-databases`. |
-| `databases` | What it drops. `kind` is `branch`, `checkpoint`, `backup` or `copy`, such as the snapshot. `otherClone` is the git folder of another clone that uses it. |
+| `databases` | What it drops. `kind` is `branch`, `checkpoint`, `backup` or `copy`, such as the snapshot. `checkpointOf` is the database that a checkpoint is of. `otherClone` is the git folder of another clone that uses it. |
 | `parts` | What else it removes, in words. |
 | `envFiles` | The settings that lead to a database that is gone after this. They are yours to change. |
 | `projects` | Other projects on this server that use Branchkit. |

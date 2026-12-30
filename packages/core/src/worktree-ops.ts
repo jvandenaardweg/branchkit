@@ -2193,7 +2193,8 @@ const DROP_ORDER: readonly ProjectDbKind[] = ["checkpoint", "branch", "backup", 
 
 /**
  * Drop those of `names` that are this project's ({@link listProjectDbs}), the snapshot and backups too: for an uninstall, after its
- * user agreed to that list. Refuses before any drop when one is pinned. One that can't be dropped does not stop the rest.
+ * user agreed to that list. Refuses before any drop when one is pinned. One that can't be dropped does not stop the rest, except
+ * for what it began with: that stays too, as a merge needs it.
  */
 export async function dropProjectDbs(
   ctx: WorktreeOpsContext,
@@ -2211,10 +2212,16 @@ export async function dropProjectDbs(
   const dropped: string[] = [];
   const failed: Array<{ error: unknown; name: string }> = [];
 
-  for (const { kind, name } of agreed.toSorted((a, b) => DROP_ORDER.indexOf(a.kind) - DROP_ORDER.indexOf(b.kind))) {
+  for (const { kind, meta, name } of agreed.toSorted((a, b) => DROP_ORDER.indexOf(a.kind) - DROP_ORDER.indexOf(b.kind))) {
     const drop = async (): Promise<void> => {
       // Asked again: it can have been pinned while this one waited.
       await assertNotProtectedDb(ctx.connector, name);
+      const usedBy = meta.startId === undefined ? [] : (await startUse(ctx.connector, meta.startId)).usedBy;
+
+      if (usedBy.length > 0) {
+        throw new RefusalError(`${usedBy.join(", ")} began with it, and a merge needs that`, { code: "IN_USE" });
+      }
+
       await dropDatabase(ctx.connector, name);
     };
 

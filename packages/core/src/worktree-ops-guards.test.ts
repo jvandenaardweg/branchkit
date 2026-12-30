@@ -1047,6 +1047,34 @@ describe("an uninstall", () => {
     expect(await dropProjectDbs({ ...ctx, connector }, null, [DB, BACKUP])).toEqual({ dropped: [BACKUP], failed: [{ error, name: DB }] });
   });
 
+  it("keeps what a database that stays began with", async () => {
+    const { ctx, pg } = project();
+
+    pg.comments.set(NAMING.snapshotDbName, { clonedFrom: "app_dev", kind: "snapshot", startId: "2" });
+    pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", start: "2" });
+
+    const connector = interceptQueries(ctx.connector, (run, text, values) =>
+      text.startsWith("DROP") && text.includes(`"${DB}"`) ? Promise.reject(new Error("disk on fire")) : run(text, values)
+    );
+
+    const { dropped, failed } = await dropProjectDbs({ ...ctx, connector }, null, [DB, NAMING.snapshotDbName, "start_app_dev_1"]);
+
+    expect(dropped).toEqual(["start_app_dev_1"]);
+    expect(failed.map(({ name }) => name)).toEqual([DB, NAMING.snapshotDbName]);
+    expect(failed[1].error).toMatchObject({ code: "IN_USE", message: `${DB} began with it, and a merge needs that` });
+
+    // Of another project.
+    pg.dbs.add("start_app_dev_1");
+    pg.comments.set("start_app_dev_1", { clonedFrom: "app_dev", startId: "1" });
+    pg.dbs.add("other_dev_x");
+    pg.comments.set("other_dev_x", { clonedFrom: "other_snapshot", start: "1" });
+    const { needed, own } = await listProjectDbs(pg, NAMING, null);
+
+    expect(needed).toEqual(["start_app_dev_1"]);
+    expect(own.map(({ name }) => name)).not.toContain("start_app_dev_1");
+    expect(own.map(({ name }) => name)).toContain(NAMING.snapshotDbName);
+  });
+
   it("takes its own note off the base, and leaves a comment of the user's", async () => {
     const { changes, ctx, pg } = project();
 

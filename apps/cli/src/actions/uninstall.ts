@@ -31,6 +31,8 @@ export interface DoomedDb {
   branch: string | null;
   /** The label of a checkpoint. */
   checkpoint: string | null;
+  /** The database that a checkpoint is of. */
+  checkpointOf: string | null;
   createdAt: string | null;
   kind: ProjectDbKind;
   name: string;
@@ -104,7 +106,7 @@ const unprotectText = ({ kind, name }: ProjectDb): string =>
 /** The databases that go, and who else notices. Refuses when one of them is protected. */
 export async function findProjectDbs(context: CliContext, { commonDir, repo = null }: RepoPlace["identity"]): Promise<ProjectDbs> {
   const { ctx, naming } = context;
-  const { all, own, unsure } = await listProjectDbs(ctx.connector, naming, repo);
+  const { all, needed, own, unsure } = await listProjectDbs(ctx.connector, naming, repo);
   const pinned = own.filter(({ meta }) => meta.protectedAt !== undefined);
 
   if (pinned.length > 0) {
@@ -122,6 +124,7 @@ export async function findProjectDbs(context: CliContext, { commonDir, repo = nu
       return {
         branch: meta.worktreeBranch ?? null,
         checkpoint: meta.checkpointName ?? null,
+        checkpointOf: meta.checkpointOf ?? null,
         createdAt: (kind === "backup" ? parseBackupTimestamp(name, naming) : meta.clonedAt) ?? null,
         kind,
         name,
@@ -133,7 +136,10 @@ export async function findProjectDbs(context: CliContext, { commonDir, repo = nu
 
   return {
     databases,
-    kept: unsure === null ? [] : unsure.names.map((name) => `${name}: it can be of another project, whose base is ${unsure.base}`),
+    kept: [
+      ...(unsure === null ? [] : unsure.names.map((name) => `${name}: it can be of another project, whose base is ${unsure.base}`)),
+      ...needed.map((name) => `${name}: a database that stays began with it, and a merge needs that`),
+    ],
     envFiles: await staleEnvs(context, all, new Set(own.map(({ name }) => name))),
     projects: otherProjects(all, naming.baseDbName),
   };
@@ -161,13 +167,14 @@ export async function partsInBase({ connectionStringForDb, ctx, naming }: CliCon
   const { baseDbName } = naming;
   const url = connectionStringForDb(baseDbName);
   const { all } = await listProjectDbs(ctx.connector, naming, null);
+  const short = `the notes in ${baseDbName}`;
   const hasRecord = all.some(({ meta, name }) => name === baseDbName && kindOf(meta) === "base");
 
   return [
     ...((await isAskedBase(url, baseDbName))
-      ? [{ name: `the function in ${baseDbName} that gave branches their ids`, remove: () => removeCounters(url, baseDbName) }]
+      ? [{ name: `the function in ${baseDbName} that gave branches their ids`, short, remove: () => removeCounters(url, baseDbName) }]
       : []),
-    ...(hasRecord ? [wholePart(`the note on ${baseDbName} about its last promote or merge`, () => forgetBase(ctx))] : []),
+    ...(hasRecord ? [wholePart(`the note on ${baseDbName} about its last promote or merge`, short, () => forgetBase(ctx))] : []),
   ];
 }
 
@@ -181,13 +188,16 @@ async function removeFoundHook(repoDir: string): Promise<void> {
 export async function partsInGit({ identity, mainWorktreeRoot, settingsFile }: RepoPlace): Promise<Part[]> {
   const [records, hook] = await Promise.all([readCloneRecords(mainWorktreeRoot), findHook(mainWorktreeRoot)]);
   const shown = tilde(identity.commonDir, homedir());
+  const short = "the setup in .git";
 
   return [
-    ...(hook.isOwn ? [wholePart("the git hook", () => removeFoundHook(mainWorktreeRoot))] : []),
+    ...(hook.isOwn ? [wholePart("the git hook", "the git hook", () => removeFoundHook(mainWorktreeRoot))] : []),
     ...(records.files.length + records.variables.length > 0
-      ? [wholePart(`the ids of branches and worktrees in ${shown}`, () => forgetClone(mainWorktreeRoot, records))]
+      ? [wholePart(`the ids of branches and worktrees in ${shown}`, short, () => forgetClone(mainWorktreeRoot, records))]
       : []),
-    ...(existsSync(settingsFile) ? [wholePart(tilde(settingsFile, homedir()), () => rmSync(settingsFile, { force: true }))] : []),
+    ...(existsSync(settingsFile)
+      ? [{ ...wholePart(tilde(settingsFile, homedir()), short, () => rmSync(settingsFile, { force: true })), needsRest: true as const }]
+      : []),
   ];
 }
 

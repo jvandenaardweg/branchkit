@@ -74,6 +74,12 @@ suite("uninstall against a real Postgres", () => {
     return path;
   }
 
+  async function metaOf(name: string): Promise<Record<string, string>> {
+    const [{ comment }] = await sql(`SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`);
+
+    return JSON.parse(String(comment)) as Record<string, string>;
+  }
+
   /** Everything in the git folder with our name on it. */
   const inGit = (): string[] => [
     ...git(repo, "config", "--local", "--list")
@@ -119,13 +125,19 @@ suite("uninstall against a real Postgres", () => {
 
     expect(refused.code).toBe(2);
     expect(refused.err).toContain("This DROPS ");
-    expect(refused.err).toContain("which a promote made");
+    expect(refused.err).toMatch(/Drops the databases of these branches:\n {2}add-sale +shop_dev_add_sale · .* · 1 checkpoint\n/);
+    expect(refused.err).toMatch(/\n {2}1 backup of shop_development · .* · \d{4}-\d\d-\d\d\n/);
+    expect(refused.err).toContain("\n  the notes in shop_development, the git hook, the setup in .git\n");
+    expect(refused.err.match(/→ compare/g)).toHaveLength(1);
     expect(refused.err).toContain("only in shop_dev_fix_tax, compared with shop_development: ");
-    expect(refused.err).toContain("Leaves these settings alone");
+    expect(refused.err).toContain("Your env files stay as they are");
     expect(refused.err).not.toContain("Removes Branchkit itself");
     expect(await databases()).toEqual(all);
 
     const planned = await uninstall("--dry-run");
+
+    expect(planned.err).toContain("which a promote made");
+    expect(planned.err).toContain("Leaves these settings alone");
 
     expect(planned).toMatchObject({ base: "shop_development", code: 0, dropped: [], failed: [], project: repo, removed: [] });
     expect([...new Set(planned.databases.map(({ kind }) => kind))].toSorted()).toEqual(["backup", "branch", "checkpoint", "copy"]);
@@ -163,7 +175,8 @@ suite("uninstall against a real Postgres", () => {
 
     expect(again.code, again.err).toBe(0);
     expect(again.err).toContain("Branchkit has nothing to remove in ");
-  });
+    // Many runs of the CLI in a row, which take longer on a Postgres 13.
+  }, 30_000);
 
   it("never prints a password", async () => {
     await sql("CREATE ROLE shopper SUPERUSER LOGIN PASSWORD 'hunter2secret'").catch(() => []);
@@ -180,7 +193,7 @@ suite("uninstall against a real Postgres", () => {
     ];
 
     expect(printed.map(({ code }) => code)).toEqual([2, 0, 1, 0]);
-    expect(printed[3].out).toContain("put shop_development in place of the name");
+    expect(printed[3].out).toContain("Put shop_development back in these env files");
     expect(printed[2].err).toContain("`branchkit uninstall --keep-databases`");
     expect(JSON.stringify(printed)).not.toContain("hunter2secret");
     await sql("DROP ROLE shopper");
@@ -232,16 +245,16 @@ suite("uninstall against a real Postgres", () => {
     await sql("ALTER DATABASE shop_dev_add_sale IS_TEMPLATE true");
     const failed = await uninstall("--yes");
 
-    expect(failed).toMatchObject({ code: 1, dropped: ["shop_snapshot"], removed: [] });
-    expect(failed.failed.map(({ name }) => name)).toEqual(["shop_dev_add_sale"]);
+    expect(failed).toMatchObject({ code: 1, dropped: [], removed: [] });
+    expect(failed.failed.map(({ name }) => name)).toEqual(["shop_dev_add_sale", "shop_snapshot"]);
     expect(failed.err).toContain("warning: this closes 1 open connection to shop_dev_add_sale");
-    expect(failed.err).toContain("error: 1 thing could not be removed");
+    expect(failed.err).toContain("error: 2 things could not be removed");
     expect(inGit()).toContain("branchkit.json");
 
     expect((await cli(["uninstall", "--worktree", repo], yes)).out).toContain("Not removed:\n  shop_dev_add_sale: ");
 
     await sql("ALTER DATABASE shop_dev_add_sale IS_TEMPLATE false");
-    expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: ["shop_dev_add_sale"] });
+    expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: ["shop_dev_add_sale", "shop_snapshot"] });
     expect(inGit()).toEqual([]);
     await app.end().catch(() => undefined);
   });
@@ -305,26 +318,28 @@ suite("uninstall against a real Postgres", () => {
     await worktree("add-sale");
     await worktree("fix-tax");
 
+    const meta = await metaOf("shop_dev_fix_tax");
+
     await sql(
-      `COMMENT ON DATABASE shop_dev_fix_tax IS '{"clonedFrom":"shop_snapshot","worktreeRepo":"repo_aaaaaaaaaaaa@/code/other/.git"}'`
+      `COMMENT ON DATABASE shop_dev_fix_tax IS '${JSON.stringify({ ...meta, worktreeRepo: "repo_aaaaaaaaaaaa@/code/other/.git" })}'`
     );
 
     await sql("CREATE DATABASE shop");
     const { dropped, kept } = await uninstall("--yes");
 
-    expect(dropped.toSorted()).toEqual(["shop_dev_add_sale", "shop_snapshot"]);
-    expect(kept).toEqual(["shop_dev_fix_tax: it can be of another project, whose base is shop"]);
-    expect(await databases()).toEqual(["shop", "shop_dev_fix_tax", "shop_development"]);
+    expect(dropped).toEqual(["shop_dev_add_sale"]);
+
+    expect(kept).toEqual([
+      "shop_dev_fix_tax: it can be of another project, whose base is shop",
+      "shop_snapshot: a database that stays began with it, and a merge needs that",
+    ]);
+
+    expect(await databases()).toEqual(["shop", "shop_dev_fix_tax", "shop_development", "shop_snapshot"]);
   });
 
   it("marks a database of another clone, and says little of one without a record", async () => {
     await worktree("add-sale");
-
-    const [{ comment }] = await sql(
-      "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = 'shop_dev_add_sale'"
-    );
-
-    const meta = JSON.parse(String(comment)) as Record<string, string>;
+    const meta = await metaOf("shop_dev_add_sale");
 
     await sql(
       `COMMENT ON DATABASE shop_dev_add_sale IS '${JSON.stringify({ ...meta, worktreeRepo: "repo_aaaaaaaaaaaa@/code/other/.git" })}'`

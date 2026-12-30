@@ -3,13 +3,18 @@ import { codeOf, type ErrorCode, messageOf } from "@branchkit/core/errors";
 
 export interface Part {
   name: string;
+  /** Removed only when all before it are: without it, those could not be tried again. */
+  needsRest?: true;
+  /** What to call it in a list that is short: several parts can have the same one. */
+  short: string;
   /** Resolves to what is left of it and why, if anything is. */
   remove(): Promise<string | null>;
 }
 
 /** One of which nothing is left. */
-export const wholePart = (name: string, remove: () => unknown): Part => ({
+export const wholePart = (name: string, short: string, remove: () => unknown): Part => ({
   name,
+  short,
   async remove() {
     await remove();
 
@@ -26,13 +31,18 @@ export interface NotRemoved {
 
 export const notRemoved = (name: string, error: unknown): NotRemoved => ({ code: codeOf(error), error: messageOf(error), name });
 
-/** Remove `parts` in this order. One that fails does not stop the rest. `kept`: what they left on purpose. */
+/** Remove `parts` in this order. One that fails only stops what `needsRest`. `kept`: what they left on purpose. */
 export async function removeParts(parts: Part[]): Promise<{ failed: NotRemoved[]; kept: string[]; removed: string[] }> {
   const failed: NotRemoved[] = [];
   const kept: string[] = [];
   const removed: string[] = [];
 
-  for (const { name, remove } of parts) {
+  for (const { name, needsRest, remove } of parts) {
+    if (needsRest && failed.length > 0) {
+      kept.push(`${name}: it is needed to try again`);
+      continue;
+    }
+
     try {
       const left = await remove();
 

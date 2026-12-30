@@ -245,6 +245,8 @@ function branchDbOf(db: DbWithMeta, dbs: readonly DbWithMeta[]): DbWithMeta {
 interface ProjectDbs {
   /** Every database of the server. */
   all: DbWithMeta[];
+  /** Copies that would be its own, but that a database which stays began with: a merge of that one needs them. */
+  needed: string[];
   own: ProjectDb[];
   /** Those that can as well be of `base`, another one on the server that gives its databases the same names. */
   unsure: { base: string; names: string[] } | null;
@@ -267,10 +269,16 @@ export async function listProjectDbs(connector: PgConnector, naming: NamingConfi
   const hasOwnName = (db: ProjectDb): boolean => db.kind === "backup" || db.meta.clonedFrom === naming.baseDbName;
   const isOurs = (db: ProjectDb): boolean => hasOwnName(db) || (repo !== null && branchDbOf(db, all).meta.worktreeRepo === repo);
   const names = base === null ? [] : found.filter((db) => !isOurs(db)).map(({ name }) => name);
+  const ours = found.filter(({ name }) => !names.includes(name));
+  const goes = new Set(ours.map(({ name }) => name));
+
+  const isNeeded = ({ meta: { startId } }: ProjectDb): boolean =>
+    startId !== undefined && startUseIn(startId, all).usedBy.some((name) => !goes.has(name));
 
   return {
     all,
-    own: found.filter(({ name }) => !names.includes(name)),
+    needed: ours.filter(isNeeded).map(({ name }) => name),
+    own: ours.filter((db) => !isNeeded(db)),
     unsure: base === null || names.length === 0 ? null : { base, names },
   };
 }

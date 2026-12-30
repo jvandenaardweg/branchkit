@@ -89,24 +89,25 @@ merge.** Your dev database and its data stay.
 ```text
 Takes Branchkit out of ~/code/shop
 
-Drops these databases:
-  ckpt_shop_dev_add_sale_before_seed  checkpoint "before_seed" · 7.7 MB · made just now
-  shop_dev_add_sale                   branch add-sale · 7.7 MB · made just now
-  shop_dev_fix_tax                    branch fix-tax · 7.7 MB · made just now
-  shop_snapshot                       a copy to work with · 7.7 MB
+Drops the databases of these branches:
+  add-sale  shop_dev_add_sale · 7.7 MB · 1 checkpoint
+  fix-tax   shop_dev_fix_tax · 7.7 MB
 
-Removes:
-  the git hook
-  the ids of branches and worktrees in ~/code/shop/.git
-  ~/code/shop/.git/branchkit.json
+Also removes:
+  1 backup of shop_dev · 7.7 MB · 2026-12-30
+  2 copies that Branchkit works with · 15.3 MB
+  the notes in shop_dev, the git hook, the setup in .git
 
-Leaves these settings alone, which lead to a database that is gone then:
-  DATABASE_URL in ~/code/shop-add-sale/.env: shop_dev_add_sale
-  DATABASE_URL in ~/code/shop-fix-tax/.env: shop_dev_fix_tax
+Your env files stay as they are, so you change these yourself afterwards:
+  DATABASE_URL in ~/code/shop-add-sale/.env
+  DATABASE_URL in ~/code/shop-fix-tax/.env
 
-only in shop_dev_fix_tax, compared with shop_dev: 1 new row in products
-This DROPS 4 databases. That can't be undone. shop_dev stays as it is. Continue? [y/N]
+only in shop_dev_fix_tax, compared with shop_dev: 2 new rows in products
+
+This DROPS 5 databases and 1 backup. That can't be undone. shop_dev stays as it is. Continue? [y/N]
 ```
+
+`branchkit uninstall --dry-run` lists every database and file by name, and changes nothing.
 
 It asks two questions. The first is about this project:
 
@@ -127,7 +128,8 @@ If a database is [protected](clean-up.md#keep-a-database-whatever-happens), noth
 - **What you share through git**: the note in `AGENTS.md` or `CLAUDE.md`, a `branchkit.json`, and a line you added to a hook of
   your own.
 - **A database that can be of another project.** `shop` and `shop_dev` on one server give their databases the same names. With
-  both there, it only drops what was made in this folder's clone, and names the rest.
+  both there, it only drops what was made in this folder's clone, and names the rest. It also keeps the snapshot if one of
+  those began with it.
 - **The line in `.git/info/exclude`** that keeps an env file with a password out of git.
 - **Postgres tools** that `branchkit init` installed with Homebrew.
 
