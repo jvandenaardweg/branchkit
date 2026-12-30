@@ -86,7 +86,7 @@ function check(argv: string[], code: number, printed: string[]): void {
   const result = JSON.parse(printed[0]) as Record<string, unknown>;
 
   if ("error" in result) {
-    const isCoded = ERROR_CODES.some((known) => known === result.code);
+    const isCoded = (ERROR_CODES as readonly unknown[]).includes(result.code);
 
     if (Object.keys(result).join(",") !== "error,code,refused" || !isCoded || result.refused !== (code === 2) || code === 0) {
       throw new Error(`not how a failure is told, with exit ${code}: ${said}`);

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Non-published fixture: a minimal real project on Drizzle Kit 1.0, which has a folder for each migration and no journal, that the Drizzle adapter is conformance-tested against.",
   "devDependencies": {
-    "dotenv": "17.4.2",
+    "dotenv": "18.0.10",
     "drizzle-kit": "1.0.0-rc.6",
     "drizzle-orm": "1.0.0-rc.6",
     "pg": "8.23.1"

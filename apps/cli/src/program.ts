@@ -32,8 +32,8 @@ class ExitWithError extends Error {
 const namesOf = (command: Command): string[] => [command.name(), ...command.aliases()];
 
 /** The command that `verb` runs. */
-const commandOf = (program: Command, verb: string | undefined): Command | undefined =>
-  program.commands.find((command) => namesOf(command).some((name) => name === verb));
+const commandOf = (program: Command, verb: string): Command | undefined =>
+  program.commands.find((command) => namesOf(command).includes(verb));
 
 /** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
 function meantOption(program: Command): string | null {
