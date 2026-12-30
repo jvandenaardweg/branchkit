@@ -4,7 +4,7 @@ import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 type AppliedState = string[] | "missing" | "error";
 
 /** Sentinel values for a DB's drizzle applied-migrations rows in {@link FakePg}. */
-type DrizzleAppliedState = Array<{ created_at: string; hash: string }> | "missing" | "error";
+type DrizzleAppliedState = Array<{ created_at: string; hash: string; name?: string | null }> | "missing" | "error";
 
 /** Reverse of db-catalog's escapeLikePrefix: LIKE pattern back to a literal prefix. */
 function unescapeLikePrefix(pattern: string): string {
@@ -201,14 +201,19 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     if (text.includes("__drizzle_migrations")) {
-      const state = this.drizzleApplied.get(database);
-
-      if (state === undefined || state === "missing") {
-        throw pgError("42P01", 'relation "drizzle.__drizzle_migrations" does not exist');
-      }
+      const state = this.drizzleApplied.get(database) ?? "missing";
 
       if (state === "error") {
         throw new Error("connection lost");
+      }
+
+      // The question which tables there are, and not for what is in this one.
+      if (text.includes("pg_class")) {
+        return { rows: state === "missing" ? [] : [{ isDefault: true, name: "drizzle.__drizzle_migrations" }] };
+      }
+
+      if (state === "missing") {
+        throw pgError("42P01", 'relation "drizzle.__drizzle_migrations" does not exist');
       }
 
       return { rows: state };

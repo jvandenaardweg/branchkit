@@ -118,6 +118,14 @@ describe("a page", () => {
     }
   });
 
+  it("lets the browser get the next page while someone points at its link", async () => {
+    for (const path of ["/", "/docs", "/blog"]) {
+      const [, rules] = (await render(path)).match(/<script type="speculationrules"[^>]*>(.*?)<\/script>/) ?? [];
+
+      expect(JSON.parse(rules).prefetch).toMatchObject([{ eagerness: "moderate" }]);
+    }
+  });
+
   it("lists every article under /blog", async () => {
     const html = await render("/blog");
 
@@ -810,6 +818,18 @@ describe("the Worker", () => {
     expect(await ask("/", undefined, {})).toBe("rendered");
     expect(await ask("/docs/merge", undefined, {})).toBe("rendered");
     expect(await ask("/nowhere", "text/markdown")).toBe("rendered");
+  });
+
+  it.each([404, 406])("tells who asks for markdown that there is no such page, when rendering it gives a %i", async (status) => {
+    start.fetch.mockResolvedValue(new Response("rendered", { status }));
+    const answer = (accept: string) => worker.fetch(new Request(`${SITE}/nowhere`, { headers: { accept } }), assets(site));
+
+    const markdown = await answer("text/markdown, text/html, */*");
+
+    expect(markdown.status).toBe(404);
+    expect(markdown.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(await markdown.text()).toContain(`${SITE}/llms.txt`);
+    expect(await (await answer("text/html")).text()).toBe("rendered");
   });
 
   it("runs for every page, and caches are told that its answer depends on what the request asks for", async () => {

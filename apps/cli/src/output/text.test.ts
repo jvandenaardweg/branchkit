@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAge, keycap } from "./text";
+import { formatAge, inDoubleQuotes, keycap } from "./text";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 
@@ -8,6 +8,12 @@ describe("keycap", () => {
   it("is as wide in colour as without", () => {
     expect(keycap("d", false)).toBe("[d]");
     expect(keycap("d", true)).toBe("\u001B[7m d \u001B[27m");
+  });
+});
+
+describe("inDoubleQuotes", () => {
+  it("keeps the shell from reading anything in it", () => {
+    expect(inDoubleQuotes('INSERT INTO "a$b"."`c`\\d"')).toBe('INSERT INTO \\"a\\$b\\".\\"\\`c\\`\\\\d\\"');
   });
 });
 

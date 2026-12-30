@@ -76,7 +76,7 @@ export const take =
     side;
 export const takeNothing: Take = () => null;
 
-type MergeOptions = Partial<Pick<MergeRequest, "remembered" | "skip" | "start">> & {
+type MergeOptions = Partial<Pick<MergeRequest, "logs" | "remembered" | "skip" | "start">> & {
   /** Whether it may do nothing else than what was shown: always, unless there is a `meanwhile`. */
   isExact?: boolean;
   /** Runs after the plan was shown. */
@@ -286,12 +286,13 @@ export class MergeDatabases {
     }
   }
 
-  async request(from: MergeSide, { remembered, skip, start }: MergeOptions = {}): Promise<MergeRequest> {
+  async request(from: MergeSide, { logs, remembered, skip, start }: MergeOptions = {}): Promise<MergeRequest> {
     return {
       base: this.names.base,
       branch: this.names.branch,
       connectionString: this.url,
       from,
+      logs,
       remembered,
       skip,
       start: start ?? (await this.start()),

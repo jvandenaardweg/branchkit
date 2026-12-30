@@ -9,10 +9,12 @@ import {
   findRepoDir,
   isMissingRelationError,
   type ListDirEntries,
+  type LocatedMigration,
   type MaybePromise,
   type MigrationAdapter,
   readDirEntries,
   type RefTreeReader,
+  timeInName,
 } from "./adapter";
 import { detectPrismaMigrations, PrismaMigrationAdapter } from "./prisma";
 
@@ -40,6 +42,12 @@ interface LedgerRow {
 /** Where Prisma 8 keeps its own records in a database. */
 export const PRISMA_8_SCHEMA = "prisma";
 export const PRISMA_8_TABLES: ReadonlySet<string> = new Set(["config", "contract", "ledger", "signatures"]);
+
+/** What Prisma 8 noted in a database: nothing where it never ran. */
+interface Prisma8State {
+  ledger: LedgerRow[];
+  signature: string | undefined;
+}
 
 const SIGNATURE_QUERY = `SELECT core_hash FROM "prisma"."signatures" WHERE space = 'app';`;
 const LEDGER_QUERY = `SELECT migration_name, origin_core_hash, destination_core_hash FROM "prisma"."ledger" WHERE space = 'app' ORDER BY id;`;
@@ -151,6 +159,54 @@ function withoutObsolete(graph: Prisma8Migration[]): Prisma8Migration[] {
 
 const namesOf = (migrations: Iterable<Prisma8Migration>): string[] => [...migrations].map((migration) => migration.name).sort();
 
+/** Whether a migration of `graph` leads to `contract`, or from it. */
+const isIn = (graph: Prisma8Migration[], contract: string): boolean => graph.some(({ from, to }) => to === contract || from === contract);
+
+async function readState(connector: PgConnector, dbName: string): Promise<Prisma8State> {
+  try {
+    return await connector.withClient(dbName, async (client) => {
+      const signature = (await client.query<{ core_hash: string }>(SIGNATURE_QUERY)).rows[0]?.core_hash;
+
+      return { ledger: (await client.query<LedgerRow & Record<string, unknown>>(LEDGER_QUERY)).rows, signature };
+    });
+  } catch (error) {
+    if (!isMissingRelationError(error)) {
+      throw error;
+    }
+
+    return { ledger: [], signature: undefined };
+  }
+}
+
+/**
+ * The one of `folders` whose migrations Prisma 8 ran on any of `databases`, which have the contract of a single project; null when it ran
+ * none there. The first one when that can't be read: its adapter then says so. `dirs`: the checkouts.
+ */
+export async function findPrisma8Folder(
+  connector: PgConnector,
+  databases: string[],
+  folders: string[],
+  dirs: readonly string[]
+): Promise<string | null> {
+  if (folders.length === 0) {
+    return null;
+  }
+
+  const states = await Promise.all(databases.map((database) => readState(connector, database).catch(() => null)));
+
+  if (states.every((state) => state?.ledger.length === 0)) {
+    return null;
+  }
+
+  const graphs = await Promise.all(
+    folders.map(async (folder) => ({ folder, graph: (await new Prisma8MigrationAdapter(folder).readGraphs(dirs)).flat() }))
+  );
+
+  const known = states.flatMap((state) => graphs.filter(({ graph }) => state?.signature !== undefined && isIn(graph, state.signature)));
+
+  return known[0]?.folder ?? folders[0];
+}
+
 /**
  * Prisma 8. `prisma7Path` is set for a project upgraded from Prisma 7 that still has its old
  * migrations: both histories are then reported as one, because a branch from before the upgrade
@@ -167,9 +223,22 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     this.prisma7 = prisma7Path === undefined ? null : new PrismaMigrationAdapter(prisma7Path, undefined, prisma7Schema);
   }
 
+  /** The migrations in each of the checkouts `dirs`. */
+  readGraphs(dirs: readonly string[]): Promise<Prisma8Migration[][]> {
+    return Promise.all(dirs.map((dir) => this.readGraph(dir)));
+  }
+
   private async readGraph(worktreeDir: string): Promise<Prisma8Migration[]> {
+    const entries = await readDirEntries(join(worktreeDir, this.migrationsRelativePath));
+
+    return this.readNamed(
+      worktreeDir,
+      entries.filter((entry) => entry.isDirectory).map((entry) => entry.name)
+    );
+  }
+
+  private readNamed(worktreeDir: string, names: string[]): Promise<Prisma8Migration[]> {
     const dir = join(worktreeDir, this.migrationsRelativePath);
-    const names = (await readDirEntries(dir)).filter((entry) => entry.isDirectory).map((entry) => entry.name);
 
     return this.parseGraph(names, (name) => readFile(join(dir, name, "migration.json"), "utf8").catch(() => null));
   }
@@ -221,6 +290,12 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     return Promise.resolve(null);
   }
 
+  async locate(dirs: readonly string[], name: string): Promise<LocatedMigration | null> {
+    const found = await Promise.all(dirs.map((dir) => this.readNamed(dir, [name])));
+
+    return found.flat().length > 0 ? { folder: this.migrationsRelativePath, madeAt: timeInName(name), sql: null } : null;
+  }
+
   /**
    * The migrations that lead to the contract the database is signed with, read from the graphs of
    * `journalDirs`. When that contract is in none of them (`db update` moved the database, or the
@@ -228,25 +303,15 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
    * and the contract hash itself is listed so the database never counts as in sync.
    */
   async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
-    let state: { ledger: LedgerRow[]; signature: string | undefined };
+    const state = await readState(connector, dbName).catch(() => null);
 
-    try {
-      state = await connector.withClient(dbName, async (client) => {
-        const signature = (await client.query<{ core_hash: string }>(SIGNATURE_QUERY)).rows[0]?.core_hash;
-
-        return { ledger: (await client.query<LedgerRow & Record<string, unknown>>(LEDGER_QUERY)).rows, signature };
-      });
-    } catch (error) {
-      if (!isMissingRelationError(error)) {
-        return null;
-      }
-
-      state = { ledger: [], signature: undefined };
+    if (state === null) {
+      return null;
     }
 
     const [prisma7, graphs] = await Promise.all([
       this.listAppliedPrisma7(connector, dbName, journalDirs, state.signature !== undefined),
-      Promise.all(journalDirs.map((dir) => this.readGraph(dir))),
+      this.readGraphs(journalDirs),
     ]);
 
     if (prisma7 === null) {
@@ -286,20 +351,18 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
   }
 }
 
-function appliedNames(graph: Prisma8Migration[], { ledger, signature }: { ledger: LedgerRow[]; signature: string | undefined }): string[] {
+function appliedNames(graph: Prisma8Migration[], { ledger, signature }: Prisma8State): string[] {
   if (signature === undefined) {
     return [];
   }
 
-  const inGraph = (contract: string) => graph.some((migration) => migration.to === contract || migration.from === contract);
-
-  if (inGraph(signature)) {
+  if (isIn(graph, signature)) {
     return [...new Set(namesOf(leadingTo(graph, signature)))];
   }
 
   // Every contract the database has been at, oldest first; `past[i]` is where ledger row `i` started.
   const past = [ledger[0]?.origin_core_hash ?? "", ...ledger.map((row) => row.destination_core_hash)];
-  const last = past.findLastIndex(inGraph);
+  const last = past.findLastIndex((contract) => isIn(graph, contract));
   const reached = last === -1 ? [] : namesOf(leadingTo(graph, past[last]));
   const since = ledger.slice(Math.max(last, 0)).map((row) => row.migration_name);
 

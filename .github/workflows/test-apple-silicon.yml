@@ -1,0 +1,75 @@
+name: Test on Apple silicon
+
+# Tests the program for Apple silicon that build-cli.yml made earlier in the same run. Often GitHub has no such Mac free, and
+# cancels the job after 15 minutes: restart-lost-jobs.yml starts it again.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag that is tested (vX.Y.Z). Empty for a build of `main`.
+        type: string
+    outputs:
+      broken:
+        description: "`true` when the program itself failed, and not the Mac or its setup."
+        value: ${{ jobs.test.outputs.broken }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (darwin-arm64)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    outputs:
+      broken: ${{ steps.verdict.outputs.broken }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        timeout-minutes: 5
+
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .nvmrc
+          cache: ${{ !inputs.tag && 'pnpm' || '' }}
+
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+        timeout-minutes: 5
+
+      - uses: actions/download-artifact@v8
+        timeout-minutes: 5
+        with:
+          name: programs-darwin
+          path: apps/cli/out
+
+      - name: Unpack the program
+        id: unpack
+        run: |
+          mkdir apps/cli/out/darwin-arm64
+          tar -xzf apps/cli/out/branchkit-darwin-arm64.tar.gz -C apps/cli/out/darwin-arm64
+          codesign --verify --strict apps/cli/out/darwin-arm64/branchkit
+
+      # The tests use some of their own, beside the ones in the program.
+      - name: Build pg_dump and pg_restore
+        run: apps/cli/scripts/pg-tools.sh darwin-arm64
+
+      # Before the test, so that a Mac without a network does not count as a broken program.
+      - name: Download what the tests need
+        run: apps/cli/scripts/test-on-mac.sh download
+        timeout-minutes: 5
+
+      - name: Test
+        id: test
+        run: apps/cli/scripts/test-on-mac.sh darwin-arm64
+
+      - name: Say that the program is broken
+        id: verdict
+        if: failure() && (steps.unpack.outcome == 'failure' || steps.test.outcome == 'failure')
+        run: echo "broken=true" >> "$GITHUB_OUTPUT"

@@ -4,10 +4,10 @@
 import { type DataDiff, tableKey } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
-import { readDbMeta } from "@branchkit/core/worktree-ops";
 import { type BranchDb, findBranchDb } from "@branchkit/node/checkout";
 
-import { compareData, compareSchemas, findTable, type SchemaComparison } from "../diff";
+import { canMatchTables } from "../actions/merge";
+import { compareData, compareSchemas, findTable } from "../diff";
 import { type Globals, type Io, print } from "../io";
 import { diffCommand, NOT_COMPARED, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
 import { quoted } from "../output/text";
@@ -81,26 +81,25 @@ async function whatIsAsked(target: Target, typed: string[], table: string | unde
   return own ?? compareOwn(typed);
 }
 
-/** Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while migrations differ, and without a record of what the branch began with. */
-async function noteSides(
-  io: Io,
-  target: Target,
-  branchArg: string[],
-  { base, branch, database, migrations }: SchemaComparison,
-  data: DataDiff
-): Promise<void> {
+/**
+ * Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while
+ * migrations or tables differ, and without the data the branch began with.
+ */
+async function noteSides(io: Io, target: Target, { branchArg, schemas: { comparison, tools } }: Asked, data: DataDiff): Promise<void> {
   if (data.tables.length === 0) {
     return;
   }
 
+  const { base, branch, database, migrations } = comparison;
   const name = branch ?? database;
   const command = `branchkit merge ${branchArg.map((arg) => `${quoted(arg)} `).join("")}--dry-run`;
-  const { start } = await readDbMeta(target.ctx.connector, database);
-  const isSame = migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0;
+  const isMigrated = migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0;
+  // Not a reason for a diff to fail: another process can be replacing the data the branch began with.
+  const canMerge = isMigrated && (await canMatchTables(target, database, tools).catch(() => false));
   const how = branchArg.length === 0 || target.checkout.state === "primary" ? `\`${command}\`` : await onTheBase(target, command);
 
   io.err(
-    `note: ${base} can have changed too since ${name} began, so not every difference is a change of ${name}${isSame && start !== undefined ? `. What ${name} changed itself: ${how}` : ""}`
+    `note: ${base} can have changed too since ${name} began, so not every difference is a change of ${name}${canMerge ? `. What ${name} changed itself: ${how}` : ""}`
   );
 }
 
@@ -114,20 +113,21 @@ async function noteSides(
 export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table?: string }): Promise<void> {
   return withTarget(globals, io, async (context) => {
     const { ctx, naming } = context;
-    const { branchArg, dbName, schemas, words } = await whatIsAsked(context, typed, opts.table);
-    const { comparison, tables } = schemas;
+    const asked = await whatIsAsked(context, typed, opts.table);
+    const { branchArg, dbName, schemas, words } = asked;
+    const { comparison, logs, tables } = schemas;
     const [wanted, ...pk] = words;
     const columns = io.columns ?? DIFF_COLUMNS;
     const show = (json: object, lines: string[]): void => print(globals, io, json, lines.join("\n"));
 
     if (wanted === undefined) {
-      const { data } = await compareData(context, dbName);
+      const { data } = await compareData(context, dbName, { without: logs });
       const diff = { ...comparison, data };
       const [item] = tableItems(diff);
       const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
 
       show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
-      await noteSides(io, context, branchArg, comparison, data);
+      await noteSides(io, context, asked, data);
 
       return;
     }
@@ -176,6 +176,6 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
     const [item = { name, ref }] = tableItems({ data, schema });
 
     show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
-    await noteSides(io, context, branchArg, comparison, data);
+    await noteSides(io, context, asked, data);
   });
 }

@@ -1,3 +1,4 @@
+import { isDrizzleLogShape } from "@branchkit/core/adapters/drizzle";
 import type { StartCopy } from "@branchkit/core/db-catalog";
 /**
  * Moves the start on after a merge, and undoes the last one of a branch. The start keeps the rows that the merge replaced, its
@@ -291,10 +292,28 @@ async function isReplaced(target: Client, { database, into }: MergeRecord, usedB
   );
 }
 
+/**
+ * What makes that the merge of `counts` can't be undone in `one`, by what `other` keeps of it. Without the tables that can be Drizzle's log
+ * and got nothing from that merge: Drizzle can have made or changed those since.
+ */
+function differencesSince(counts: MergeRecord["counts"], ...sides: Parameters<typeof catalogDifferences>): string[] {
+  const written = new Set(counts.map(({ name }) => name));
+  const isLog = ({ types }: Table): boolean => isDrizzleLogShape([...types].map(([column, type]) => `${plain(column)} ${type}`));
+
+  const [one, other] = sides.map(({ catalog, name }) => ({
+    catalog: { ...catalog, tables: new Map([...catalog.tables].filter(([key, table]) => written.has(key) || !isLog(table))) },
+    name,
+  }));
+
+  return catalogDifferences(one, other);
+}
+
 /** The one of `found` that went into `into` at `mergedAt`; undefined when it can't be undone there, whatever was changed since. */
 async function findKept(target: Client, catalog: Catalog, found: Kept[], into: string, mergedAt: string): Promise<Kept | undefined> {
   const merge = found.find(({ record }) => record.into === into && record.mergedAt === mergedAt);
-  const isSame = merge && catalogDifferences({ catalog, name: into }, { catalog: merge.catalog, name: merge.dbName }).length === 0;
+
+  const isSame =
+    merge && differencesSince(merge.record.counts, { catalog, name: into }, { catalog: merge.catalog, name: merge.dbName }).length === 0;
 
   return isSame && !(await isReplaced(target, merge.record, merge.usedBy)) ? merge : undefined;
 }
@@ -466,7 +485,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     }
 
     const [catalog, startCatalog] = [await readCatalog(target), await readCatalog(start)];
-    const differences = catalogDifferences({ catalog, name: targetDb }, { catalog: startCatalog, name: "the merge" });
+    const differences = differencesSince(record.counts, { catalog, name: targetDb }, { catalog: startCatalog, name: "the merge" });
 
     if (differences.length > 0) {
       throw new RefusalError(`the tables changed since the merge, so it can't be undone: ${differences.join("; ")}`, {

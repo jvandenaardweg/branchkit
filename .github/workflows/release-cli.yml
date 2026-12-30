@@ -110,6 +110,36 @@ jobs:
           gh release upload "$TAG" --clobber "dist/download/$TAG"/* dist/latest/download/install.sh dist/latest/download/latest.json
           gh release edit "$TAG" --prerelease=false --latest
 
+  # Beside `publish`, and not before it: often GitHub has none of these Macs free, which made a release wait up to 40 minutes.
+  apple-silicon:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-apple-silicon.yml
+    with:
+      tag: ${{ inputs.tag }}
+
+  # Only when the program itself failed. A Mac that never came, or that lost its network, says nothing about the release, and
+  # restart-lost-jobs.yml starts that test again.
+  step-back:
+    needs: [publish, apple-silicon]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.apple-silicon.outputs.broken == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Make the version before this one the latest again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit "$TAG" --prerelease
+          # Only one with its files: a newer release can be there already, and get them after this run.
+          previous="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '[.[] | select((.draft or .prerelease) | not)
+            | select(any(.assets[]; .name == "install.sh")) | .tag_name | select(startswith("v") and . != env.TAG)][0]')"
+          gh release edit "$previous" --latest
+          echo "::error::$TAG fails on Apple silicon, so $previous is the latest release again. Who has $TAG keeps it until the next version. Was it not the program? Then publish it again: gh workflow run release-cli.yml --ref $TAG -f tag=$TAG"
+
   check:
     needs: publish
     runs-on: ${{ matrix.runner }}

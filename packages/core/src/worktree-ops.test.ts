@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MigrationAdapter } from "./adapters/adapter";
+import type { MigrationAdapter, PromoteTarget } from "./adapters/adapter";
 import { DrizzleMigrationAdapter } from "./adapters/drizzle";
 import { NoneAdapter } from "./adapters/none";
 import { PrismaMigrationAdapter } from "./adapters/prisma";
@@ -1924,8 +1924,8 @@ describe("promoteWorktreeDb — success", () => {
     // A slot follows its database, so base's would keep the server's WAL on behalf of the backup.
     expect(pg.sqlLog.some((sql) => sql.includes("pg_drop_replication_slot"))).toBe(true);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
-    // assertPromoteSafe passes [worktreePath, mainWorktreePath] as journalDirs for the source.
-    expect(adapter.journalDirsByDb.app_dev_wt_x).toEqual(["/wt", "/main"]);
+    // assertPromoteSafe passes [mainWorktreePath, worktreePath] as journalDirs for the source.
+    expect(adapter.journalDirsByDb.app_dev_wt_x).toEqual(["/main", "/wt"]);
   });
 
   it("gives the new snapshot the sync point of the copy that becomes base", async () => {
@@ -2019,6 +2019,100 @@ describe("promoteWorktreeDb — success", () => {
 
     expect(logText(events).match(/no migration adapter — cannot verify schema safety/g)).toHaveLength(1);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
+  });
+
+  it("does not promote an upgrade of the migration tool that the main checkout, or the main branch, lacks", async () => {
+    const pg = new FakePg();
+
+    pg.dbs.add("app_dev").add("app_dev_wt_x");
+
+    const adapter = Object.assign(new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] }), {
+      lacksUpgrade: () => Promise.resolve(true),
+    });
+
+    adapter.listAppliedMigrations = (_connector, _database, _dirs, onto?: PromoteTarget) =>
+      Promise.resolve([...(onto?.lacksUpgrade ? ["the upgrade"] : []), "m1"]);
+
+    const { ctx } = makeCtx(pg, adapter);
+    const refusal = { code: "MIGRATIONS_AHEAD", message: expect.stringMatching(/Merge first:\nthe upgrade$/) };
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject(refusal);
+    const mainBranch = { lacksUpgrade: true, migrations: ["m1"], name: "main" };
+
+    await expect(promoteWorktreeDb(ctx, { ...paths, mainBranch })).rejects.toMatchObject(refusal);
+    expect(pg.dumps).toEqual([]);
+    expect(await promoteWorktreeDb(ctx, { ...paths, mainBranch: { ...mainBranch, lacksUpgrade: false } })).toMatch(/_bak_/);
+  });
+
+  it("does not promote a migration that an upgraded tool would run again, and says how to bring it over", async () => {
+    const pg = new FakePg();
+
+    pg.dbs.add("app_dev").add("app_dev_wt_x");
+
+    for (const worktree of [["m1", "m2"], ["m1"]]) {
+      const adapter = new FakeAdapter({ "/main": ["m1", "m2"], "/wt": worktree }, {});
+
+      adapter.listAppliedMigrations = (_connector, _database, _dirs, onto?: PromoteTarget) => Promise.resolve(onto ? ["m1"] : ["m1", "m2"]);
+
+      await expect(promoteWorktreeDb(makeCtx(pg, adapter).ctx, paths)).rejects.toMatchObject({
+        code: "MIGRATIONS_PENDING",
+        message:
+          'refusing to promote: an older version of the migration tool ran 1 migration(s) in "app_dev_wt_x" after a newer one was used there, which would run them again. Run them on "app_dev" with the newer version and merge the rows instead:\nm2',
+      });
+    }
+  });
+
+  it("does not promote what Drizzle ran on only one of the two databases when it does not know the folder", async () => {
+    const [init, sale, tax] = ["a", "b", "c"].map((letter, at) => ({ created_at: String(at), hash: letter.repeat(64) }));
+
+    const promote = async (
+      base: object[],
+      branch: object[] | null,
+      { hasBase = true, later, migrations = new NoneAdapter() }: { hasBase?: boolean; later?: object[]; migrations?: MigrationAdapter } = {}
+    ): Promise<string | null> => {
+      const pg = new FakePg();
+
+      pg.dbs.add("app_dev_wt_x");
+
+      if (hasBase) {
+        pg.dbs.add("app_dev");
+      }
+
+      pg.drizzleApplied.set("app_dev", base as never).set("app_dev_wt_x", (branch ?? "missing") as never);
+
+      if (later) {
+        // What the branch runs once the copy of it is made.
+        const { dumpRestore } = pg;
+
+        pg.dumpRestore = async (from, to) => {
+          await dumpRestore.call(pg, from, to);
+          pg.drizzleApplied.set(from, later as never);
+        };
+      }
+
+      return promoteWorktreeDb(makeCtx(pg, migrations).ctx, paths);
+    };
+
+    await expect(promote([init, sale], [init, { ...tax, name: "20260103120000_fix_tax" }])).rejects.toMatchObject({
+      code: "MIGRATIONS_DIFFER",
+      message:
+        "Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder\nonly on app_dev: bbbbbbbbbbbb\nonly on app_dev_wt_x: 20260103120000_fix_tax\nIf that folder is not on the main branch yet, merge the code first. If it is, set it as the project's migrations path, or run them on the other database too",
+    });
+
+    await expect(promote([init], null)).rejects.toThrow(/folder\nonly on app_dev: a{12}\nIf/);
+    // Two migrations can have the same SQL.
+    await expect(promote([init], [init, init])).rejects.toThrow(/folder\nonly on app_dev_wt_x: a{12}\nIf/);
+    // The same ones, of which only one of the two databases has the names.
+    expect(await promote([init, sale], [sale, { ...init, name: "20260101120000_init" }])).toMatch(/_bak_/);
+    // What becomes the base is the copy.
+    expect(await promote([init], [init], { later: [init, sale] })).toMatch(/_bak_/);
+    // Somebody added a comment to the file in between.
+    expect(await promote([init, { ...sale, hash: "edited" }], [init, sale])).toMatch(/_bak_/);
+    expect(await promote([], [init], { hasBase: false })).toBeNull();
+    // Another tool is checked: then a log that Drizzle left behind says nothing.
+    const migrations = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] });
+
+    expect(await promote([init], null, { migrations })).toMatch(/_bak_/);
   });
 });
 

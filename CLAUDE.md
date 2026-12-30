@@ -7,6 +7,12 @@ and people, can work at the same time without sharing one dev database.
 an agent on its own: clear output, `--json`, useful errors, and no step that only works with a person at the keyboard. Before
 data is dropped or replaced, the agent still asks its user, and passes `--yes` after a yes.
 
+**The agent skill stays as short as possible**, and so plain that anyone who reads `apps/cli/skills/branchkit/SKILL.md`
+understands what an agent does with Branchkit. When an agent gets something wrong, first make the command, its output or its
+error clearer. Those stay short and are written for people too. The skill only has what no command can say at the right
+moment, such as when to ask the user. Before you add a line, look for one that can go. Never cut a rule that protects data
+without a test: try each change with real agents, also on a small model, as large ones get by with almost any text.
+
 It is a database tool, not a worktree manager: git only tells it which database belongs where. Worktrees are the user's to
 create and remove, and can be outside the repo's folder. The two places where the desktop app does touch them, its
 `claude-create` hook and its prune action, are deliberate.
@@ -83,11 +89,15 @@ squashed into one, with its title as the subject. The commit hook doesn't check 
 - **Ask the user before you make a breaking change.** It gets a `!` after the type, and a `BREAKING CHANGE:` footer in the commit
   message that says what broke and what to do about it.
 
-Claude reviews each new pull request once. When you fix a problem it found, resolve that comment's thread: nothing else
-marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`.
+Claude reviews each new pull request once, in GitHub Actions. Answer each of its comments with a short reply, and then resolve
+the conversation. The reply says what the fix is, or why you don't make the change. Never resolve one without a reply.
+
+How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`.
 
 ## Docs, website and research
 
+- **Read `MARKETING.md` before you promote Branchkit somewhere else**, such as in a news post, a mail or an entry in a list. It
+  has descriptions in every length, a full post, pictures, answers to the first questions, and the facts we can use.
 - **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`,
   the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write. For a page in
   `docs/`, read `.claude/rules/docs-pages.md` too.

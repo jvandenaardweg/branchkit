@@ -65,6 +65,9 @@ export function quoted(value: string): string {
     : `'${value.replaceAll("'", String.raw`'\''`)}'`;
 }
 
+/** The same between double quotes, for text that has single ones in it. */
+export const inDoubleQuotes = (text: string): string => text.replaceAll(/["$\\`]/g, String.raw`\$&`);
+
 /** A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide. */
 export const keycap = (key: string, color: boolean): string => (color ? painter(color)("inverse", ` ${key} `) : `[${key}]`);
 

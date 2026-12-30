@@ -1154,8 +1154,8 @@ describe("runStatus", () => {
     expect(text).toContain("migrations: behind");
     expect(text).toContain("behind (on main, missing here):");
     expect(text).toContain("    m2");
-    // journalDirs propagation: [worktree, cli.mainWorktreeRoot].
-    expect(adapter.journalDirsByDb.app_wt_feature_foo).toEqual(["/wt", "/repo"]);
+    // journalDirs propagation: [cli.mainWorktreeRoot, worktree].
+    expect(adapter.journalDirsByDb.app_wt_feature_foo).toEqual(["/repo", "/wt"]);
   });
 
   it("--fetch runs git fetch against the primary checkout before resolving origin state", async () => {

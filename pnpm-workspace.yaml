@@ -3,9 +3,38 @@ packages:
   - "packages/*"
   - "tests/fixtures/*"
 
+# The version of what more than one of our packages uses. They ask for it with "catalog:", so an update is one line here.
+# The apps in tests/fixtures have versions of their own.
+catalog:
+  "@tailwindcss/vite": ^4.3.5
+  "@tanstack/react-router": ^1.172.1
+  "@testcontainers/postgresql": ^12.2.4
+  "@types/node": ^26.6.12
+  "@types/pg": ^8.23.1
+  "@types/react": ^19.3.4
+  "@types/react-dom": ^19.3.0
+  "@vitejs/plugin-react": ^6.4.0
+  "@vitest/coverage-v8": "5.1.2"
+  commander: ^15.1.0
+  esbuild: ^0.28.2
+  lucide-react: ^1.96.0
+  oxfmt: ^0.85.0
+  oxlint: ^1.100.0
+  pg: ^8.23.1
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  tailwindcss: ^4.3.5
+  testcontainers: ^12.2.4
+  typescript: ^7.1.2
+  vite: ^8.4.6
+  vitest: "5.1.2"
+  zod: ^4.6.7
+
+# Lets `pnpm add` use the version from the catalog when it has one.
+catalogMode: prefer
+
 allowBuilds:
   cpu-features: false
-  msw: false
   electron: true
   electron-winstaller: false
   esbuild: true
@@ -20,17 +49,30 @@ allowBuilds:
   # plugin (vite build/preview) and wrangler; its install script links the platform binary.
   workerd: true
 
+# Some packages have a skill for agents. Without this, each install offers to add those to the agents' folders of this repo.
+skills:
+  dirs: []
+
 # Fixed versions of indirect dependencies whose own parent still asks for a vulnerable one.
 # Remove a line once `pnpm why` shows the parent asks for the fixed version itself.
 overrides:
   # electron-builder (packages the desktop app)
-  "minimatch@9 || 10": ^11.0.8
+  "minimatch@9 || 10": ^11.0.25
   "plist@3": ^5.0.1
-  "tar@7": ^8.0.2
+  "tar@7": ^8.2.2
   # electron-updater (ships in the desktop app)
   "semver@~7.7.3": ^7.8.6
+  # @tailwindcss/typography (styles the website's articles, at build time)
+  "postcss-selector-parser@6.0.10": ^6.1.6
   # Prisma and Drizzle, in tests/fixtures only
   "@esbuild-kit/core-utils>esbuild": ^0.25.0
   "@prisma/config>deepmerge-ts": ^8.0.0
   "@prisma/config>effect": ^3.22.1
   mysql2: ^3.25.0
+
+# Drizzle Kit before 1.0 doesn't say that it reads the project's Drizzle ORM. Without this it gets whichever of the two versions in
+# tests/fixtures pnpm puts first, and refuses the newer one.
+packageExtensions:
+  "drizzle-kit@<1":
+    peerDependencies:
+      drizzle-orm: "*"

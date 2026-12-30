@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.12.0](https://github.com/jvandenaardweg/branchkit/compare/v0.11.4...v0.12.0) (2026-12-30)
+
+
+### Features
+
+* **cli:** make the agent skill shorter and clearer ([#282](https://github.com/jvandenaardweg/branchkit/issues/282)) ([0bce92b](https://github.com/jvandenaardweg/branchkit/commit/0bce92b03885642f4123b3003a7892c5b2eb0df7))
+* **cli:** say which rows are lost before a database is dropped or replaced ([#281](https://github.com/jvandenaardweg/branchkit/issues/281)) ([5605c2c](https://github.com/jvandenaardweg/branchkit/commit/5605c2cffe7f0bafc995a7bbcdc6a04e507a588d))
+
+
+### Bug Fixes
+
+* **cli:** say in the agent skill what Branchkit is and where it is from ([#279](https://github.com/jvandenaardweg/branchkit/issues/279)) ([b818885](https://github.com/jvandenaardweg/branchkit/commit/b8188857f61ac4e3f20e5cbcc0e883ab62d74d73))
+
+## [0.11.4](https://github.com/jvandenaardweg/branchkit/compare/v0.11.3...v0.11.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cli:** don't point to a merge that refuses in diff ([#273](https://github.com/jvandenaardweg/branchkit/issues/273)) ([9da1da8](https://github.com/jvandenaardweg/branchkit/commit/9da1da8f036b1b08dff8ef30ab1104e7ba1f0b9d))
+
+## [0.11.3](https://github.com/jvandenaardweg/branchkit/compare/v0.11.2...v0.11.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **cli:** `branchkit merge`, `branchkit sync` and `branchkit diff` now check the migrations of every folder when your project has several, such as Prisma beside Drizzle or two packages with Prisma. Before, a migration of another folder that ran on only one of the two databases went unnoticed, and its rows could end up in a database twice. When one is missing, `merge` names it and the command to run ([#270](https://github.com/jvandenaardweg/branchkit/issues/270)) ([491192b](https://github.com/jvandenaardweg/branchkit/commit/491192bd8e554bf3460dbf19d467c9d91661a13c))
+
+## [0.11.2](https://github.com/jvandenaardweg/branchkit/compare/v0.11.1...v0.11.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **cli:** `branchkit merge` and `branchkit sync` no longer copy Drizzle's migrations table when your project gave it another name or schema. That made Drizzle skip a migration. `promote`, `status`, `ls` and `diff` now read that table too. With shared ids on, a branch from an older version needs one `branchkit reset`. Merge its rows first, because a reset drops them ([#267](https://github.com/jvandenaardweg/branchkit/issues/267)) ([d499554](https://github.com/jvandenaardweg/branchkit/commit/d499554f1bce0dd07d092cb429b660aa3032fed0))
+
+## [0.11.1](https://github.com/jvandenaardweg/branchkit/compare/v0.11.0...v0.11.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **cli:** `branchkit new` and `branchkit use-base` now warn that Rails runs your tests on `DATABASE_URL`, where they replace the rows, and show the line for `config/database.yml` that prevents it ([#266](https://github.com/jvandenaardweg/branchkit/issues/266)) ([8dc84db](https://github.com/jvandenaardweg/branchkit/commit/8dc84dbb9b6ee9ed0c6e410baa23975f8b90bda7))
+
+## [0.11.0](https://github.com/jvandenaardweg/branchkit/compare/v0.10.0...v0.11.0) (2026-12-29)
+
+
+### Features
+
+* **cli:** show what changed with headings and colors on a terminal, in `branchkit changelog` and `branchkit update`. In the interactive view you can scroll through it ([#256](https://github.com/jvandenaardweg/branchkit/issues/256)) ([5f4db83](https://github.com/jvandenaardweg/branchkit/commit/5f4db83918bb4513547960b8441c25ac3fdd19a6))
+* **cli:** support Drizzle Kit 1.0 beside the versions before it, also while a project moves from one to the other. Tested with 1.0.0-rc.6, as 1.0 itself is not out yet ([#259](https://github.com/jvandenaardweg/branchkit/issues/259)) ([777efdc](https://github.com/jvandenaardweg/branchkit/commit/777efdcf6caf1a2800d86fa74c8613777a55d33c))
+
+
+### Bug Fixes
+
+* **cli:** `merge`, `sync` and `promote` refuse when Drizzle ran a migration on only one of the two databases and Branchkit found no migrations in the project. Before, `promote` only warned ([#259](https://github.com/jvandenaardweg/branchkit/issues/259)) ([777efdc](https://github.com/jvandenaardweg/branchkit/commit/777efdcf6caf1a2800d86fa74c8613777a55d33c))
+
 ## [0.10.0](https://github.com/jvandenaardweg/branchkit/compare/v0.9.0...v0.10.0) (2026-12-29)
 
 

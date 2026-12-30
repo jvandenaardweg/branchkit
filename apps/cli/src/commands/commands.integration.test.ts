@@ -370,6 +370,37 @@ suite("the commands when something is off", () => {
     expect([await items(own), await items("shop")]).toEqual([0, 2]);
   }, 60_000);
 
+  it("says which rows are only in the database, before it asks whether they can go", async () => {
+    const lost = (other: string, rows: string): string => `only in ${own}, compared with ${other}: ${rows}`;
+
+    expect((await inFeature(["reset"])).err).not.toContain("only in");
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
+    await sql(own, "CREATE TABLE sale (id int PRIMARY KEY)");
+    await sql(own, "INSERT INTO sale VALUES (1), (2)");
+
+    expect((await inFeature(["checkpoint", "restore", "before"])).err).toContain(lost('checkpoint "before"', "2 new rows in sale"));
+    expect((await cli(["rm", "feature", "--worktree", project.repo])).err).toContain(lost("shop", "2 new rows in sale"));
+
+    // A migration that is still open holds its table: the question comes all the same.
+    await createConnector(uriFor(own)).withClient(own, async (client) => {
+      await client.query("BEGIN; ALTER TABLE sale ADD COLUMN price int");
+      expect((await inFeature(["reset"])).err).toMatch(/warning: could not compare .* lock timeout/);
+      await client.query("ROLLBACK");
+    });
+
+    const { code, err } = await inFeature(["reset"], true);
+
+    expect(code).toBe(0);
+    expect(err).toContain(lost("shop", "2 new rows in sale"));
+    // Its own look at the rows is no app that has to be restarted.
+    expect(err).not.toContain("closed");
+
+    // With `--yes` nobody has to answer.
+    await sql(own, "INSERT INTO item SELECT max(id) + 1 FROM item");
+    expect((await ok("rm", "--yes", "--worktree", project.feature)).err).not.toContain("only in");
+    expect(await dbNames()).not.toContain(own);
+  }, 60_000);
+
   it("says how many connections it closed, as not every app connects again", async () => {
     const closed = (count: string, db: string): string =>
       `note: closed ${count} to ${db}: restart an app that does not connect again by itself`;
@@ -619,6 +650,18 @@ suite("the commands when something is off", () => {
     await ok("new", ...at);
     expect((await cli(["use-base", ...at])).err).toContain("has its own database, shop_dev_prices");
   }, 60_000);
+
+  it.each(["new", "use-base"])(
+    "%s: says how to keep the tests of a Rails project off the database",
+    async (verb) => {
+      const { hotfix } = project;
+
+      mkdirSync(join(hotfix, "config"));
+      writeFileSync(join(hotfix, "config", "database.yml"), "test:\n  database: shop_test\n");
+      expect((await ok(verb, "--worktree", hotfix)).err).toContain("note: Rails uses DATABASE_URL for your tests too");
+    },
+    60_000
+  );
 
   it.each(["new", "use-base"])(
     "%s: keeps a --url that nothing else here says",

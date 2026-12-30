@@ -95,8 +95,18 @@ your local data. Prisma 8 has no reset, but won't migrate until the changes of t
 them.
 
 Branchkit can tell you [which branch is missing a migration](find-branches.md#see-which-branch-is-missing-a-migration). It
-knows Prisma 7 and 8, also a project that is moving between them, and Drizzle. [Prisma and Drizzle](prisma-and-drizzle.md) has
-the commands for each.
+knows Prisma 7 and 8, and Drizzle Kit 1.0 and the versions before it, also in a project that is moving from one to the other.
+[Prisma and Drizzle](prisma-and-drizzle.md) has the commands for each.
+
+## When not to use Branchkit
+
+Something else fits better:
+
+- For production. Branchkit is made for local development.
+- To share a branch with your team. The databases are on your own computer.
+- With a very large database on a disk that can't share files between copies, or on a Postgres before 18. Every branch is
+  then a full copy, which takes [time and room](#how-long-a-copy-takes).
+- When a small seed script is enough. If a branch doesn't need your own data, an empty database with a seed is simpler.
 
 ## Known limits
 

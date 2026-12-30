@@ -196,8 +196,10 @@ if (process.argv.includes("--check")) {
 
     try {
       image = readFileSync(pathOf(name));
-    } catch {
-      throw new Error(`public/${fileOf(name)}, an image for link previews, is missing. Run \`pnpm article-images\` and commit it.`);
+    } catch (error) {
+      throw new Error(`public/${fileOf(name)}, an image for link previews, is missing. Run \`pnpm article-images\` and commit it.`, {
+        cause: error,
+      });
     }
 
     if (!image.includes(textChunk(text))) {

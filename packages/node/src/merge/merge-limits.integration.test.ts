@@ -7,7 +7,7 @@ import { findTable, readCatalog } from "./catalog";
 import { changeOf, createRows } from "./changes";
 import { assertReferences } from "./checks";
 import { NUMBER } from "./classify";
-import { known } from "./merge";
+import { haveSameTables, known } from "./merge";
 import { assertCanMerge, cantMerge, keepQuiet, writeRows } from "./write";
 
 const suite = hasServer() ? describe : describe.skip;
@@ -256,6 +256,36 @@ suite("a merge of what is hard on a real Postgres", () => {
       });
     });
 
+    it("stops at a table that can be the one in which Drizzle notes its migrations, unless nothing changed in it", async () => {
+      const db = await shop(
+        `CREATE SCHEMA audit; CREATE TABLE audit."Log" (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);`
+      );
+
+      const logs = { logs: [], unsure: [{ schema: "audit", table: "Log" }] };
+
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      expect(await db.plan("branch", { logs })).toMatchObject({ tables: [{ table: "orders", updated: 1 }] });
+      await db.run("branch", `INSERT INTO audit."Log" (hash) VALUES ('a')`);
+
+      await expect(db.plan("branch", { logs })).rejects.toMatchObject({
+        code: "TABLE_NOT_MERGEABLE",
+        message: expect.stringContaining("audit.Log has changes, but it may be where Drizzle notes its migrations"),
+      });
+
+      expect(await db.plan("branch", { logs, skip: ["audit.Log"] })).toMatchObject({ tables: [{ table: "orders" }] });
+    });
+
+    it("does nothing with a skipped table that is the one in which Drizzle notes its migrations", async () => {
+      const db = await shop("CREATE TABLE changes (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);");
+      const logs = { logs: [{ schema: "public", table: "changes" }], unsure: [] };
+
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+
+      for (const skip of [["changes"], ["public.changes"]]) {
+        expect(await db.plan("branch", { logs, skip })).toMatchObject({ tables: [{ table: "orders", updated: 1 }] });
+      }
+    });
+
     it("stops when the tables change while somebody thinks about the plan", async () => {
       const db = await shop();
 
@@ -401,8 +431,10 @@ suite("a merge of what is hard on a real Postgres", () => {
         INSERT INTO shirts (size, also, fit) VALUES ('small', '{big}', 'small');`);
 
       const rename = "ALTER TYPE size RENAME VALUE 'small' TO 's'";
+      const { base, branch, start } = db.names;
 
       await db.run("branch", rename);
+      expect(await haveSameTables(db.url, [base, branch])).toBe(false);
 
       await expect(db.plan("branch")).rejects.toMatchObject({
         code: "TABLES_DIFFER",
@@ -410,6 +442,8 @@ suite("a merge of what is hard on a real Postgres", () => {
       });
 
       await db.run("base", rename);
+      expect(await haveSameTables(db.url, [base, branch])).toBe(true);
+      expect(await haveSameTables(db.url, [base, branch, start])).toBe(false);
       const why = "the tables changed since .* began, in a way that no migration tells";
 
       await expect(db.plan("branch")).rejects.toThrow(new RegExp(`${why}.*shirts.size .*; shirts.also .*; shirts.fit `));

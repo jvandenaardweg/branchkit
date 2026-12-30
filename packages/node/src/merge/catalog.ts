@@ -1,5 +1,6 @@
 /** What a merge has to know of a database's tables: how to tell their rows apart, and what must hold between them. */
-import { isBookkeepingTable, quoteIdent, USER_TABLE } from "@branchkit/core/data-diff";
+import type { DrizzleLogs } from "@branchkit/core/adapters/drizzle";
+import { type DataDiffTableRef, isBookkeepingTable, quoteIdent, USER_TABLE } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import type { Client } from "pg";
@@ -224,8 +225,17 @@ function countedColumn(columns: ColumnRow[], key: KeyColumn[], uniques: KeyColum
   );
 }
 
-/** `own`: per table, the columns to leave out of `compared`. */
-export async function readCatalog(client: Client, own = new Map<string, string[]>()): Promise<Catalog> {
+/** Why a table is not merged that nothing tells apart from Drizzle's. Merging that would tell Drizzle that a migration ran which did not. */
+const UNSURE = "may be where Drizzle notes its migrations, and none of those in it are in your code";
+
+export interface CatalogOptions {
+  /** Where Drizzle notes its migrations, for a project that gave that table another name. */
+  logs?: DrizzleLogs;
+  /** Per table, the columns to leave out of `compared`. */
+  own?: Map<string, string[]>;
+}
+
+export async function readCatalog(client: Client, { logs, own }: CatalogOptions = {}): Promise<Catalog> {
   const tableRows = await queryRows<{ name: string; obstacle: string | null; partitioned: boolean; schema: string }>(client, TABLES_SQL);
   const columns = group(await queryRows<ColumnRow>(client, COLUMNS_SQL));
   const uniqueRows = group(await queryRows<UniqueRow>(client, UNIQUES_SQL));
@@ -236,9 +246,10 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
   for (const { name: table, obstacle, partitioned, schema } of tableRows) {
     const name = qualified(schema, table);
     const all = columns.get(name);
+    const isThis = (ref: DataDiffTableRef): boolean => ref.schema === schema && ref.table === table;
 
     // Without columns there is nothing in it to merge.
-    if (all === undefined || isBookkeepingTable({ schema, table })) {
+    if (all === undefined || isBookkeepingTable({ schema, table }) || logs?.logs.some(isThis)) {
       continue;
     }
 
@@ -262,7 +273,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
     tables.set(name, {
       checks: (checks.get(name) ?? []).map(({ columns: about, name: rule, sql }) => ({ columns: about, name: rule, sql })),
       columns: writable.map((column) => quoteIdent(column.name)),
-      compared: writable.map((column) => quoteIdent(column.name)).filter((column) => !own.get(name)?.includes(column)),
+      compared: writable.map((column) => quoteIdent(column.name)).filter((column) => !own?.get(name)?.includes(column)),
       counted: countedColumn(all, key, uniques, new Set(references.map(({ child }) => child))),
       counters: countersOf(all),
       from: partitioned ? name : `ONLY ${name}`,
@@ -270,7 +281,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
       key,
       label: dataDiffTableName({ schema, table }),
       name,
-      obstacle,
+      obstacle: logs?.unsure.some(isThis) ? UNSURE : obstacle,
       partitioned,
       touched: writable
         .filter(({ name: column, type }) => TOUCHED.test(column) && /^(timestamp|date)/.test(type))

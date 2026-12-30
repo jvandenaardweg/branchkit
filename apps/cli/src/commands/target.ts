@@ -28,6 +28,7 @@ import type { RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress, silent } from "../io";
 import { folderOfBranch, isBranch, notCheckedOut } from "../named-branch";
 import { escaped, leftBehindText, quoted } from "../output/text";
+import { railsTestNote } from "../rails";
 import { newBranch } from "../words";
 
 /** The branch that a command was given; undefined when it is about the checkout it runs in. */
@@ -231,6 +232,15 @@ export async function warnLeftBehind({ ctx, naming }: CliContext, io: Io, dbName
   }
 }
 
+/** Says what `find` finds that is lost, to who still has to say yes: with `--yes` nobody reads it, and it can take a while. */
+export async function sayLost(globals: Globals, io: Io, find: () => Promise<string | null>): Promise<void> {
+  const text = globals.yes ? null : await find();
+
+  if (text !== null) {
+    io.err(escaped(text));
+  }
+}
+
 /** This checkout's own database, for a command that can't do without: refuses to `what` when it has none. */
 export async function ownDb(target: Target, what: string): Promise<string> {
   const { checkout } = target;
@@ -341,6 +351,15 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
         : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run <command>\``;
 
     io.err(escaped(line));
+  }
+}
+
+/** What to change in a Rails project, so that its tests stay off the database this checkout uses. */
+export function reportRailsTests({ settings, worktreePath }: Target, io: Io): void {
+  const note = railsTestNote(worktreePath, settings.at(worktreePath).envKey.value);
+
+  if (note !== null) {
+    io.err(escaped(`note: ${note}`));
   }
 }
 

@@ -18,11 +18,11 @@ the others stops working.
 
 With Branchkit, a branch can have its own copy of your dev database, data included. Change what
 you like in it, and your other branches keep working. That helps when you switch between two
-features, and even more when a few AI agents work at the same time.
+features, and even more when AI agents work at the same time.
 
 It uses the Postgres you already run, also in Docker, and works with any ORM, such as Prisma and
 Drizzle. There is no account, and your data stays on your machine. It's for local development, not
-production.
+production. See [when not to use it](https://branchkit.dev/docs/how-it-works#when-not-to-use-branchkit).
 
 **Why a CLI?** AI agents already work in the terminal, just like you. So Branchkit is a command-line
 tool: you and your agents use the same commands.

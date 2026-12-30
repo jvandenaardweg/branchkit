@@ -9,8 +9,8 @@ import { dirname, join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computerIn } from "../testing/computer";
-import { addColumn, installIn, ORM_TOOLS } from "../testing/orm-tools";
+import { type Computer, computerIn } from "../testing/computer";
+import { addColumn, DRIZZLE_UPGRADE, installIn, ORM_TOOLS, type OrmTool } from "../testing/orm-tools";
 import { useServer } from "../testing/server";
 import { systemPgMajor } from "../testing/system-pg";
 
@@ -28,9 +28,31 @@ function adviceFor(refusal: string, database: string): string {
   return advice;
 }
 
+function commit({ git }: Computer, path: string, message: string): void {
+  git(path, "add", "-A");
+  git(path, "commit", "-q", "-m", message);
+}
+
 describe.skipIf(major === null)("a project with a real migration tool", () => {
   const { sql, uriFor } = useServer(major as number);
   let tmp: string;
+
+  /** A new project in `shop`, as it is before Branchkit, with its first migration on the database `base`. */
+  async function startProject(computer: Computer, shop: string, tool: OrmTool, base: string): Promise<void> {
+    for (const [name, text] of Object.entries(tool.files)) {
+      mkdirSync(dirname(join(shop, name)), { recursive: true });
+      writeFileSync(join(shop, name), text);
+    }
+
+    writeFileSync(join(shop, "package.json"), '{ "type": "module" }\n');
+    writeFileSync(join(shop, ".gitignore"), "node_modules\n.env\n.env.local\n");
+    writeFileSync(join(shop, ".env"), `DATABASE_URL="${uriFor(base)}"\n`);
+    computer.git(dirname(shop), "init", "-q", "-b", "main", shop);
+    installIn(shop, tool);
+    await sql("postgres", `CREATE DATABASE ${base}`);
+    await tool.migrate(computer, shop, "init");
+    commit(computer, shop, "init");
+  }
 
   beforeAll(() => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-orm-")));
@@ -45,7 +67,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
   it.concurrent.each(ORM_TOOLS.filter(({ oldestPostgres = 0 }) => (major as number) >= oldestPostgres))(
     "$name: takes the migrations and the data of every branch to the base",
     async (tool) => {
-      const slug = tool.name.toLowerCase().replace(" ", "");
+      const slug = tool.name.toLowerCase().replaceAll(" ", "");
       const base = `${slug}_dev`;
       const dir = join(tmp, base);
       const [shop, sale, tax] = ["shop", "shop-add-sale", "shop-fix-tax"].map((name) => join(dir, name));
@@ -55,25 +77,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       const rows = async (db: string, table: string): Promise<string> =>
         (await sql(db, `SELECT * FROM ${table} ORDER BY id`)).map((row) => Object.values(row).map(String).join(" ")).join(", ");
 
-      const commit = (path: string, message: string): void => {
-        git(path, "add", "-A");
-        git(path, "commit", "-q", "-m", message);
-      };
-
-      // The project, as it is before Branchkit.
-      for (const [name, text] of Object.entries(tool.files)) {
-        mkdirSync(dirname(join(shop, name)), { recursive: true });
-        writeFileSync(join(shop, name), text);
-      }
-
-      writeFileSync(join(shop, "package.json"), '{ "type": "module" }\n');
-      writeFileSync(join(shop, ".gitignore"), "node_modules\n.env\n.env.local\n");
-      writeFileSync(join(shop, ".env"), `DATABASE_URL="${uriFor(base)}"\n`);
-      git(dir, "init", "-q", "-b", "main", shop);
-      installIn(shop, tool);
-      await sql("postgres", `CREATE DATABASE ${base}`);
-      await tool.migrate(computer, shop, "init");
-      commit(shop, "init");
+      await startProject(computer, shop, tool, base);
 
       await sql(
         base,
@@ -122,7 +126,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
 
       // The data can't go before the code.
       expect(await run(sale, "branchkit promote --yes")).toMatchObject({ code: 2 });
-      commit(sale, "add sale");
+      commit(computer, sale, "add sale");
       const early = await run(shop, "branchkit merge add-sale --yes");
 
       expect(early.code).toBe(2);
@@ -141,14 +145,14 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       expect(await rows(base, "product")).toBe(merged);
 
       // The second branch takes in what the first one brought: its code, its migration and its data.
-      commit(tax, "fix tax");
+      commit(computer, tax, "fix tax");
       const pulled = await run(tax, "git -c user.name=t -c user.email=t@example.com merge -q -m main main");
 
       expect(pulled.code === 0, pulled.out).toBe(tool.settle === undefined);
 
       if (tool.settle) {
         await tool.settle(computer, tax);
-        commit(tax, "main");
+        commit(computer, tax, "main");
       }
 
       const behind = await run(tax, "branchkit merge main --yes");
@@ -182,7 +186,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       addColumn(shop, tool, "customer", "cart");
       await tool.migrate(computer, shop, "new_cart");
       await tool.check(computer, shop);
-      commit(shop, "new cart");
+      commit(computer, shop, "new cart");
       expect(git(shop, "show", "HEAD")).not.toMatch(/branchkit|dblink|trigger/i);
       const [cartId] = await sql(cartDb, "INSERT INTO product (name, price) VALUES ('sofa', 60) RETURNING id");
       const [baseId] = await sql(base, "INSERT INTO product (name, price) VALUES ('shelf', 70) RETURNING id");
@@ -208,9 +212,111 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       const { databases } = await json(shop, "tree");
       const listed = (databases as { name: string }[]).map(({ name }) => name).toSorted();
 
-      expect(names.filter((name) => name.includes(slug)).toSorted()).toEqual(listed);
+      expect(names.filter((name) => name.includes(`${slug}_`)).toSorted()).toEqual(listed);
       expect(listed).toEqual([base, backup, expect.stringMatching(/_snapshot$/)]);
     },
     300_000
   );
+
+  it.concurrent("Drizzle: goes to 1.0 while there are branches, on either side first", async () => {
+    const { after, before } = DRIZZLE_UPGRADE;
+    const base = "upgrade_dev";
+    const dir = join(tmp, base);
+    const [shop, sale, tax] = ["shop", "shop-add-sale", "shop-fix-tax"].map((name) => join(dir, name));
+    const computer = computerIn(dir);
+    const { git, json, ok, run } = computer;
+    const names = async (): Promise<unknown> => (await sql(base, "SELECT name FROM product ORDER BY id")).map(({ name }) => name);
+
+    const upgrade = async (path: string): Promise<void> => {
+      installIn(path, after);
+      await ok(path, "npx drizzle-kit up");
+      commit(computer, path, "Drizzle 1.0");
+    };
+
+    await startProject(computer, shop, before, base);
+    await sql(base, "INSERT INTO product (name, price) VALUES ('lamp', 10)");
+    await ok(shop, "branchkit init --yes");
+
+    for (const path of [sale, tax]) {
+      git(shop, "worktree", "add", "-q", "-b", path.replace(`${shop}-`, ""), path);
+      installIn(path, before);
+      await ok(path, "cp ../shop/.env .env");
+      await json(path, "new");
+    }
+
+    const [saleDb, taxDb] = await Promise.all([sale, tax].map(async (path) => String((await json(path, "status")).database)));
+
+    // One branch has a migration of its own from before, and the other one is where the upgrade is made.
+    addColumn(tax, before, "customer", "tax");
+    await before.migrate(computer, tax, "fix_tax");
+    commit(computer, tax, "fix tax");
+    await upgrade(sale);
+    expect(await json(sale, "status")).toMatchObject({ migrations: { state: "in_sync" } });
+    // Now 1.0 writes the names down, in this database only.
+    await ok(sale, "npx drizzle-kit migrate");
+
+    expect(await json(sale, "status")).toMatchObject({
+      migrations: { ahead: ["the upgrade to Drizzle Kit 1.0"], pending: [], state: "ahead" },
+    });
+
+    await sql(saleDb, "INSERT INTO product (name, price) VALUES ('chair', 20)");
+    await ok(shop, "branchkit merge add-sale --yes");
+    expect(await names()).toEqual(["lamp", "chair"]);
+
+    // The names that 1.0 goes by would be on the base then, and a migration of the version that main still has gets none.
+    expect(await run(sale, "branchkit promote --yes")).toMatchObject({
+      code: 2,
+      err: expect.stringContaining("the upgrade to Drizzle Kit 1.0"),
+    });
+
+    // A migration that only 1.0 has is one that the base lacks, and it gets there with the code.
+    addColumn(sale, after, "product", "sale");
+    await after.migrate(computer, sale, "add_sale");
+    commit(computer, sale, "add sale");
+
+    expect(await json(sale, "status")).toMatchObject({
+      migrations: { ahead: [expect.any(String), expect.stringMatching(/^\d{14}_add_sale$/)], state: "ahead" },
+    });
+
+    expect(await run(sale, "branchkit promote --yes")).toMatchObject({ code: 2 });
+    const early = await run(shop, "branchkit merge add-sale --yes");
+
+    expect(early).toMatchObject({ code: 2, err: expect.stringContaining("_add_sale") });
+    expect(early.err).not.toContain("init");
+    git(shop, "merge", "-q", "add-sale");
+    installIn(shop, after);
+    await ok(shop, adviceFor(early.err, base));
+    await after.check(computer, shop);
+    await sql(saleDb, "INSERT INTO product (name, price, sale) VALUES ('rug', 30, 25)");
+    await ok(shop, "branchkit merge add-sale --yes");
+    expect(await names()).toEqual(["lamp", "chair", "rug"]);
+
+    // The other branch still is on the version of before, and knows which migrations are the same.
+    expect(await json(tax, "status")).toMatchObject({
+      migrations: { ahead: ["0001_fix_tax"], behind: [expect.stringMatching(/^\d{14}_add_sale$/)] },
+    });
+
+    const behind = await run(tax, "branchkit merge main --yes");
+
+    expect(behind).toMatchObject({ code: 2, err: expect.stringContaining("0001_fix_tax") });
+    expect(behind.err).not.toContain("init");
+    // It is upgraded before the code of main comes in: the same migration gets the same files, so that git has nothing to ask.
+    await upgrade(tax);
+    git(tax, "merge", "-q", "-m", "main", "main");
+    const upgraded = await run(tax, "branchkit merge main --yes");
+
+    expect(upgraded.code).toBe(2);
+    await ok(tax, adviceFor(upgraded.err, taxDb));
+    await after.check(computer, tax);
+    git(shop, "merge", "-q", "fix-tax");
+    await ok(shop, adviceFor(upgraded.err, base));
+    await after.check(computer, shop);
+    await ok(tax, "branchkit merge main --yes");
+    await json(tax, "promote --yes");
+    expect(await names()).toEqual(["lamp", "chair", "rug"]);
+    expect(await json(tax, "status")).toMatchObject({ migrations: { state: "in_sync" } });
+    // Drizzle has nothing left to run either.
+    await ok(shop, "npx drizzle-kit migrate");
+    await after.check(computer, shop);
+  }, 300_000);
 });

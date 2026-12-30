@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { FakePg, fakeConnector } from "../testing/fake-pg";
+import { writeFiles } from "../testing/write-files";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { ListDirEntries, RefTreeReader } from "./adapter";
 import { detectPrismaMigrations, findPrismaMigrationsPath, PrismaMigrationAdapter } from "./prisma";
@@ -33,6 +34,31 @@ describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
       expect.stringContaining('FROM "my ""app"""."_prisma_migrations" '),
       expect.stringContaining('FROM "app"."_prisma_migrations" '),
     ]);
+  });
+
+  it("finds a migration in its own folder first, and then in those beside it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "branchkit-prisma-"));
+
+    await writeFiles(root, {
+      "shop/migrations/0_init/migration.sql": "-- shop",
+      "users/migrations/0_init/migration.sql": "-- users",
+      "users/migrations/20260102030405_users/migration.sql": "-- more",
+    });
+
+    const adapter = new PrismaMigrationAdapter("shop/migrations", undefined, undefined, ["users/migrations"]);
+    const locate = (name: string) => adapter.locate([join(root, "gone"), root], name);
+
+    expect(await locate("0_init")).toEqual({ folder: "shop/migrations", madeAt: "", sql: "-- shop" });
+    expect(await locate("20260102030405_users")).toEqual({ folder: "users/migrations", madeAt: "20260102030405", sql: "-- more" });
+    expect(await locate("20260103000000_gone")).toBeNull();
+  });
+
+  it("lists what somebody only marked as run", async () => {
+    const connector = fakeConnector((text) =>
+      Promise.resolve({ rows: text.includes(`"log"."_prisma_migrations"`) ? [{ name: "0_init" }] : [] })
+    );
+
+    expect(await new PrismaMigrationAdapter(undefined, undefined, "log").listMarkedMigrations(connector, "db")).toEqual(["0_init"]);
   });
 
   it("treats a missing _prisma_migrations table (42P01) as no migrations applied", async () => {
@@ -287,6 +313,26 @@ describe("PrismaMigrationAdapter migrate command + paths", () => {
     expect(new PrismaMigrationAdapter("prisma/migrations", "migrate-deploy").migrateCommand).toBe("npx prisma migrate deploy");
     expect(new PrismaMigrationAdapter("prisma/migrations", "migrate-dev").migrateCommand).toBe("npx prisma migrate dev");
     expect(new PrismaMigrationAdapter("prisma/migrations", "db-push").migrateCommand).toBe("npx prisma db push");
+  });
+});
+
+describe("findPrismaMigrationsPath beside Drizzle Kit 1.0, which has dated folders too", () => {
+  const INIT = "migrations/20260101000000_init";
+
+  const repoWith = async (...files: string[]): Promise<string> =>
+    writeFiles(await mkdtemp(join(tmpdir(), "pg-wt-")), Object.fromEntries(files.map((file) => [file, ""])));
+
+  it("does not take those for Prisma's, and goes on to the real ones", async () => {
+    const drizzle = [`${INIT}/migration.sql`, `${INIT}/snapshot.json`];
+
+    expect(await findPrismaMigrationsPath(await repoWith(...drizzle))).toBeNull();
+    expect(await findPrismaMigrationsPath(await repoWith(...drizzle, `packages/db/${INIT}/migration.sql`))).toBe("packages/db/migrations");
+  });
+
+  it("still goes by the lock file", async () => {
+    expect(
+      await findPrismaMigrationsPath(await repoWith(`${INIT}/snapshot.json`, `${INIT}/migration.sql`, "migrations/migration_lock.toml"))
+    ).toBe("migrations");
   });
 });
 

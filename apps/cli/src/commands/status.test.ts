@@ -118,14 +118,14 @@ describe("statusLines", () => {
 
     expect(lines({ ...own, uncheckedMigrations }).slice(-4)).toEqual([
       "",
-      "! not checked: the migrations in packages/auth/drizzle, packages/shop/prisma/migrations. Branchkit can check only one folder, so promote refuses",
+      "! not checked here: the migrations in packages/auth/drizzle, packages/shop/prisma/migrations. merge, sync and diff do check them. promote can't, so it refuses",
       "",
       "See what changed: branchkit diff",
     ]);
 
     const base = lines({ ...own, state: "primary", uncheckedMigrations }).join("\n");
 
-    expect(base).toContain("Branchkit can check only one folder\n");
+    expect(base).toContain("merge, sync and diff do check them\n");
   });
 
   it("says which settings lead to the database of another branch, and what points them back", () => {

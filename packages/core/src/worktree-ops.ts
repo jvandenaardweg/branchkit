@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
+import { compareDrizzleLogs } from "./adapters/drizzle";
 import { isStartInUse, listCheckpoints, listManagedDbs, listStartCopies, type StartCopy, startUse } from "./db-catalog";
 import { keepDatabaseGrants, keepGrants } from "./db-grants";
 import {
@@ -706,8 +707,8 @@ export interface MergeStart {
   dbName: string;
 }
 
-/** The start of the worktree DB `dbName`, described by `meta`; `shared` when anything else uses it too. */
-async function findStart(
+/** The start of the worktree DB `dbName`, described by `meta`; `shared` when anything else uses it too. Refuses when there is none. */
+export async function findStart(
   ctx: WorktreeOpsContext,
   dbName: string,
   meta: DbMeta
@@ -1464,19 +1465,46 @@ export interface PromoteRequest extends Omit<MigrationReference, "mainOnDisk"> {
 }
 
 /**
+ * Refuse when Drizzle ran something on only one of the base and `database`, in a project where no migrations were found. Nothing else
+ * notices then, and a migration that was run on one of the two gets lost or runs twice. `dirs`: the checkouts of both.
+ */
+export async function assertSameDrizzleLog(
+  { connector, migrations, naming: { baseDbName } }: WorktreeOpsContext,
+  database: string,
+  dirs: string[]
+): Promise<void> {
+  if (migrations.guardsPromote || !(await databaseExists(connector, baseDbName))) {
+    return;
+  }
+
+  const lines = await compareDrizzleLogs(connector, baseDbName, database, dirs);
+
+  if (lines.length > 0) {
+    throw new RefusalError(
+      [
+        "Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder",
+        ...lines,
+        "If that folder is not on the main branch yet, merge the code first. If it is, set it as the project's migrations path, or run them on the other database too",
+      ].join("\n"),
+      { code: "MIGRATIONS_DIFFER" }
+    );
+  }
+}
+
+/**
  * Refuse promote unless the source DB's applied migrations are consistent with the
  * main checkout, or with `mainBranch` in its place (no ahead/behind/pending) and, when origin state is known, with
- * origin's default branch (no behind-origin). Skipped entirely for adapters that do
- * not guard promote (the "none" adapter): {@link promoteWorktreeDb} warns about those.
+ * origin's default branch (no behind-origin). For adapters that do not guard promote
+ * (the "none" adapter) only {@link assertSameDrizzleLog} holds: {@link promoteWorktreeDb} warns about those.
  * Exported for callers that want the refusal before they ask for a confirmation.
  * `copy` is the copy of the source to judge in its place, once there is one.
  */
 export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: PromoteRequest, copy: string = request.source): Promise<void> {
-  if (!ctx.migrations.guardsPromote) {
-    return;
-  }
-
   const { defaultBranch, mainBranch, mainWorktreePath, source, worktreePath } = request;
+
+  if (!ctx.migrations.guardsPromote) {
+    return assertSameDrizzleLog(ctx, copy, [worktreePath, mainWorktreePath]);
+  }
 
   // An unreadable migrations source lists as [] — indistinguishable from "no
   // migrations" — so without this check a misconfigured path would assess in_sync.
@@ -1507,6 +1535,18 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
 
   const count = blocker.migrations.length;
   const list = blocker.migrations.join("\n");
+
+  if (blocker.reason === "pending" || blocker.reason === "behind") {
+    const ran = await ctx.migrations.listAppliedMigrations(ctx.connector, copy, [mainWorktreePath, worktreePath]);
+    const again = blocker.migrations.filter((name) => ran?.includes(name));
+
+    if (again.length > 0) {
+      throw new RefusalError(
+        `refusing to promote: an older version of the migration tool ran ${again.length} migration(s) in "${source}" after a newer one was used there, which would run them again. Run them on "${ctx.naming.baseDbName}" with the newer version and merge the rows instead:\n${again.join("\n")}`,
+        { code: "MIGRATIONS_PENDING" }
+      );
+    }
+  }
 
   switch (blocker.reason) {
     case "ahead":
@@ -1651,7 +1691,8 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   try {
     // No journalDirs: this is a hash-vs-hash comparison via missingFrom, which is
     // internally consistent regardless of namespace, and WorktreeOpsContext deliberately
-    // carries no repo path to resolve a journal from.
+    // carries no repo path to resolve a journal from. When a project gave Drizzle's table another
+    // name, nothing is found in either, and this sees no difference.
     const [baseApplied, snapshotApplied] = await Promise.all([
       ctx.migrations.listAppliedMigrations(ctx.connector, baseDbName),
       ctx.migrations.listAppliedMigrations(ctx.connector, snapshotDbName),

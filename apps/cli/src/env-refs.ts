@@ -205,7 +205,7 @@ type EnvFiles = ReadonlyMap<string, string[]>;
 export const lookForEnvFiles = async (...roots: string[]): Promise<EnvFiles> =>
   new Map(await Promise.all([...new Set(roots)].map(async (root) => [root, await envFiles(root)] as const)));
 
-function readText(path: string): string {
+export function readText(path: string): string {
   try {
     return isFile(path) ? readFileSync(path, "utf8") : "";
   } catch {

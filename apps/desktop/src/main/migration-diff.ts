@@ -57,11 +57,12 @@ export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePat
   const origin = mainDir ? await (deps.getOriginMigrations ?? resolveOriginMigrations)(deps.adapter, mainDir) : null;
 
   // Empty when the applied migrations can't be read (DB missing/unreachable, or no adapter) → an empty diff.
-  const assessment = await readMigrationStatus({ connector: deps.connector, migrations: deps.adapter }, dbName, target.path, {
-    mainBranch: origin?.mainBranch,
-    mainWorktreePath: mainDir,
-    originMigrations: origin?.migrations,
-  });
+  const assessment = await readMigrationStatus(
+    { connector: deps.connector, migrations: deps.adapter, naming: deps.naming },
+    dbName,
+    target.path,
+    { mainBranch: origin?.mainBranch, mainWorktreePath: mainDir, originMigrations: origin?.migrations }
+  );
 
   return buildMigrationDiff({
     assessment,

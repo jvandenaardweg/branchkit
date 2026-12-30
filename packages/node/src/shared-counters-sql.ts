@@ -1,4 +1,5 @@
 /** The SQL of ./shared-counters, which says what it is for. */
+import { DRIZZLE_LOG_SHAPE_SQL } from "@branchkit/core/adapters/drizzle";
 import { quoteIdent } from "@branchkit/core/data-diff";
 import { quoteLiteral } from "@branchkit/core/db-meta";
 
@@ -20,7 +21,7 @@ export interface CounterRow {
   tableId: string;
 }
 
-// By their default or as their identity. A partition gets its triggers from its parent. Not Drizzle's own table: every database runs its migrations itself.
+// By their default or as their identity. A partition gets its triggers from its parent. Not Drizzle's own table, also with another name: every database runs its migrations itself.
 export const FILLED_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attname AS column, c.oid::text AS "tableId", format('%I.%I', n.nspname, c.relname) AS table,
     s.oid::text AS "sequenceId", format('%I.%I', sn.nspname, s.relname) AS sequence, q.seqincrement < 0 AS down,
     (q.seqstart::numeric - q.seqincrement)::text AS before, pg_sequence_last_value(s.oid)::text AS last,
@@ -35,6 +36,7 @@ export const FILLED_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attn
   JOIN pg_sequence q ON q.seqrelid = CASE WHEN d.classid = 'pg_attrdef'::regclass THEN d.refobjid ELSE d.objid END
   JOIN pg_class s ON s.oid = q.seqrelid JOIN pg_namespace sn ON sn.oid = s.relnamespace
   WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND NOT a.attisdropped AND n.nspname !~ '^(pg_|information_schema$)' AND c.relname <> '__drizzle_migrations'
+    AND NOT (${DRIZZLE_LOG_SHAPE_SQL})
   ORDER BY c.oid, a.attnum`;
 
 /**
@@ -173,9 +175,10 @@ export const LEDGERS_SQL = `SELECT coalesce(array_agg(oid::text) FILTER (WHERE r
 
 /**
  * Whether the statement is one of a migration. Prisma 7 and older note that they start one, and Prisma 8 holds a lock. Drizzle runs them
- * in the transaction that follows at once on `CREATE TABLE IF NOT EXISTS` for its own table. When it finds none to run, an app can go on with
- * that connection, but a migration has no parameters: at most its text and comments look like one. Of any other tool it is one when the
- * transaction changed the schema.
+ * in the transaction that follows at once on `CREATE TABLE IF NOT EXISTS` for its own table. Since 1.0 that is only there when there is no such
+ * table, but it always begins with `CREATE SCHEMA IF NOT EXISTS`, and adds columns to the table of an older version first. When it finds none to
+ * run, an app can go on with that connection, but a migration has no parameters: at most its text and comments look like one. Of any other tool
+ * it is one when the transaction changed the schema.
  */
 const migratingSql = ({ ids, isPrisma8 }: Ledgers): string[] => [
   ours(
@@ -215,7 +218,10 @@ END`,
     "ddl()",
     "event_trigger",
     `BEGIN
-  IF current_query() ~* 'if not exists[^(]*migrations' THEN
+  -- A project can give the table and its schema another name. The columns are always the same.
+  IF current_query() ~* 'if not exists[^(]*migrations|if not exists.*[(]\\s*id serial primary key,\\s*hash text not null,\\s*created_at bigint|schema if not exists "drizzle"|add column if not exists "applied_at" timestamp with time zone default now'
+    OR tg_tag = 'CREATE SCHEMA' AND EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${DRIZZLE_LOG_SHAPE_SQL}
+      AND n.nspname = replace(substring(current_query() from '(?i)^\\s*create schema if not exists "(([^"]|"")+)"\\s*;?\\s*$'), '""', '"')) THEN
     PERFORM set_config('branchkit.migrating', 'next ' || extract(epoch FROM clock_timestamp()), false);
   ELSIF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE schema_name <> 'pg_temp' AND command_tag <> 'REFRESH MATERIALIZED VIEW') THEN
     PERFORM set_config('branchkit.migrating', pg_current_xact_id()::text, false);

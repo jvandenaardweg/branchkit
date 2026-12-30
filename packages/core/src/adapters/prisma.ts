@@ -9,10 +9,13 @@ import {
   findRepoDir,
   isMissingRelationError,
   type ListDirEntries,
+  type LocatedMigration,
   type MigrationAdapter,
   readDirEntries,
   type RefTreeReader,
+  timeInName,
 } from "./adapter";
+import { hasDrizzleFolders, sqlFileHash } from "./drizzle";
 
 /** Prisma's migration bookkeeping table. */
 export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
@@ -34,14 +37,19 @@ export const PRISMA_MIGRATION_DIR_PATTERN = /^(\d{14}|0\d*)(_|$)/;
 /**
  * A Prisma migrations dir carries a committed `migration_lock.toml`; a dir named
  * `migrations` holding timestamped entries counts too (lock file gitignored). Not one
- * with only `0_init` or `0001_init`: other tools number theirs like that.
+ * with only `0_init` or `0001_init`: other tools number theirs like that. Nor one of
+ * Drizzle Kit 1.0, which dates its folders too.
  */
-function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
+async function isPrismaMigrationsDir(name: string, entries: DirEntry[], listChild: ListDirEntries): Promise<boolean> {
   if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
     return true;
   }
 
-  return name === "migrations" && entries.some((entry) => entry.isDirectory && DATED_MIGRATION_DIR_PATTERN.test(entry.name));
+  return (
+    name === "migrations" &&
+    entries.some((entry) => entry.isDirectory && DATED_MIGRATION_DIR_PATTERN.test(entry.name)) &&
+    !(await hasDrizzleFolders(entries, listChild))
+  );
 }
 
 /**
@@ -61,11 +69,11 @@ export async function findPrismaMigrationsPath(
   // The probe applies the exact matcher the walk would.
   const conventional = await list(join(repoDir, DEFAULT_PRISMA_MIGRATIONS_PATH));
 
-  if (isPrismaMigrationsDir("migrations", conventional)) {
+  if (await isPrismaMigrationsDir("migrations", conventional, (rel) => list(join(repoDir, DEFAULT_PRISMA_MIGRATIONS_PATH, rel)))) {
     return DEFAULT_PRISMA_MIGRATIONS_PATH;
   }
 
-  return findRepoDir(repoDir, list, (name, entries) => isPrismaMigrationsDir(name, entries), isListed);
+  return findRepoDir(repoDir, list, isPrismaMigrationsDir, isListed);
 }
 
 /**
@@ -107,18 +115,80 @@ async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath
     .sort();
 }
 
+/** A table of Prisma's in a database. */
+interface PrismaLog {
+  /** Whether it is the one that Prisma uses when the connection string names no schema. */
+  isDefault: boolean;
+  /** What it ran, with the checksum of the SQL. */
+  rows: { checksum: string | null; name: string }[];
+  schema: string;
+}
+
+/** Every table of Prisma's in `dbName` that this user can read: one for each schema that a connection string names. */
+export const readPrismaLogs = (connector: PgConnector, dbName: string): Promise<PrismaLog[]> =>
+  connector.withClient(dbName, async (client) => {
+    const { rows: tables } = await client.query<Pick<PrismaLog, "isDefault" | "schema">>(
+      `SELECT n.nspname AS schema, pg_table_is_visible(c.oid) AS "isDefault" FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relname = '${PRISMA_MIGRATIONS_TABLE}' AND c.relkind = 'r'
+          AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT') ORDER BY 2 DESC, 1;`
+    );
+
+    const logs: PrismaLog[] = [];
+
+    for (const table of tables) {
+      const { rows } = await client.query<PrismaLog["rows"][number]>(
+        `SELECT migration_name AS name, to_jsonb(m) ->> 'checksum' AS checksum FROM ${migrationsTable(table.schema)} m;`
+      );
+
+      logs.push({ ...table, rows });
+    }
+
+    return logs;
+  });
+
+/**
+ * `folders`, the one first that has the most of what is in `rows`. One that is for another database can have a migration with the same name,
+ * but not with the same SQL. `dirs`: the checkouts.
+ */
+export async function rankPrismaFolders(folders: string[], rows: PrismaLog["rows"], dirs: readonly string[]): Promise<string[]> {
+  if (folders.length < 2) {
+    return folders;
+  }
+
+  const ranked = folders.map(async (folder) => {
+    const inDirs = await Promise.all(dirs.map(async (dir) => (await listOnDiskMigrations(dir, folder)).map((name) => ({ dir, name }))));
+    const migrations = inDirs.flat();
+    const names = new Set(migrations.map(({ name }) => name));
+    const hashes = new Set(await Promise.all(migrations.map(({ dir, name }) => sqlFileHash(join(dir, folder, name, "migration.sql")))));
+
+    return {
+      folder,
+      same: rows.filter(({ checksum }) => checksum !== null && hashes.has(checksum)).length,
+      sameName: rows.filter(({ name }) => names.has(name)).length,
+    };
+  });
+
+  return (await Promise.all(ranked))
+    .toSorted((one, other) => other.same - one.same || other.sameName - one.sameName)
+    .map(({ folder }) => folder);
+}
+
 export class PrismaMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
   /** The one that the connection string names, where Prisma then keeps its table. */
   readonly schema: string | undefined;
+  private readonly beside: readonly string[];
 
+  /** `beside`: the other folders whose migrations can be in the same table. */
   constructor(
     migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH,
     migrateStrategy: PrismaMigrateStrategy = "migrate-deploy",
-    schema?: string
+    schema?: string,
+    beside: readonly string[] = []
   ) {
+    this.beside = beside;
     this.migrationsRelativePath = migrationsPath;
     this.schema = schema;
     this.migrateCommand = PRISMA_COMMANDS[migrateStrategy];
@@ -161,6 +231,20 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
     }
   }
 
+  async locate(dirs: readonly string[], name: string): Promise<LocatedMigration | null> {
+    for (const folder of [this.migrationsRelativePath, ...this.beside]) {
+      for (const dir of dirs) {
+        const sql = await new PrismaMigrationAdapter(folder).readMigrationSql(dir, name);
+
+        if (sql !== null) {
+          return { folder, madeAt: timeInName(name), sql };
+        }
+      }
+    }
+
+    return null;
+  }
+
   async listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null> {
     try {
       return await connector.withClient(dbName, async (client) => {
@@ -179,5 +263,16 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
 
       return null;
     }
+  }
+
+  /** With `prisma migrate resolve --applied`, which notes that it ran no steps of it. */
+  listMarkedMigrations(connector: PgConnector, dbName: string): Promise<string[]> {
+    return connector.withClient(dbName, async (client) => {
+      const { rows } = await client.query<{ name: string }>(
+        `SELECT migration_name AS name FROM ${migrationsTable(this.schema)} m WHERE to_jsonb(m) ->> 'applied_steps_count' = '0';`
+      );
+
+      return rows.map(({ name }) => name);
+    });
   }
 }

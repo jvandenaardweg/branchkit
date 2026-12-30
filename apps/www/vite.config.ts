@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 import { docs } from "./docs-md.ts";
 import { articles } from "./mdx.ts";
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
   // Lets a phone on the same network open the dev server (`vite dev --host`) at the computer's .local name.
   server: { allowedHosts: [".local"] },
   plugins: [
@@ -16,7 +16,9 @@ export default defineConfig({
     tailwindcss(),
     // `viteEnvironment: { name: "ssr" }` hands TanStack Start's SSR/server-entry code to
     // the Cloudflare Workers runtime (workerd) instead of Node.
-    cloudflare({ viteEnvironment: { name: "ssr" } }),
+    // Only the dev server has a debugger. The build and the preview took its port too, so two builds at once on a computer
+    // could want the same one, and then the first page, /sitemap.xml, failed.
+    cloudflare({ viteEnvironment: { name: "ssr" }, inspectorPort: command === "build" || isPreview ? false : undefined }),
     // Statically prerender the marketing site: every route is crawled from `/` and emitted
     // as HTML at build time, then served from Workers static assets. The Worker (server
     // entry) stays as the fallback for anything not prerendered.
@@ -37,4 +39,4 @@ export default defineConfig({
     }),
     react(),
   ],
-});
+}));

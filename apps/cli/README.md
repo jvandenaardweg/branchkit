@@ -65,9 +65,13 @@ Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`
 attaches seven files to that GitHub Release: Branchkit for each of the four systems (`branchkit-<system>.tar.gz`), `branchkit.cjs`,
 `install.sh` and `latest.json` (the version, the checksums, its notes and the changelog). `branchkit.cjs` has to stay:
 `branchkit update` in 0.2.0 and older knows no other file. The bundle script writes the version and checksums into
-`install.sh`. `build-cli.yml` builds it all, and does that for every change to the CLI, with the tests on each system.
-Pull requests leave out the ones on Apple silicon, as GitHub often has no such Mac free: those run on `main` and for a release.
-A job that got no computer is started again by `restart-lost-jobs.yml`.
+`install.sh`. `build-cli.yml` builds it all, and does that on `main` for every change to the CLI, with the tests on each system.
+A pull request tests only the program for Linux on x64 (`test-program.yml`), unless it changes how the programs are built.
+
+A release doesn't wait for the test on Apple silicon, as GitHub often has no such Mac free. When that test fails, `release-cli.yml`
+makes the version before it the latest again, and the broken one stays as a prerelease. Who already installed it keeps it until the
+next version. A job that got no computer is started again by `restart-lost-jobs.yml`.
+
 The files for the Mac are not signed by Apple, which only matters for a file that a browser downloads. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.

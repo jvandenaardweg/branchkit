@@ -16,7 +16,7 @@ who asked for less motion, they are simply finished. `parts.tsx` has what the ot
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
 `not-found.tsx` is what visitors see at an address that doesn't exist. One line draws the 404 and goes on to three links. The Worker
-makes this page for every such visit, with status 404.
+makes this page for every such visit, with status 404. Who asks for markdown gets a short text instead, with a link to the list of pages.
 
 `top-bar.tsx` is the bar on top of every page. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
@@ -190,6 +190,10 @@ Free plan keeps those for about a month. It sets no cookies, and it counts click
 Cloudflare's Web Analytics shows page views, which sites visitors come from and how fast the pages load for them. It is turned on
 in the Cloudflare dashboard, not in this repo: Cloudflare adds its script to every page on the way to the visitor, so it isn't
 in the build. It sets no cookies. Ad blockers stop it, so it misses some visitors.
+
+Chrome and Edge get a page as soon as someone points at a link to it (`PREFETCH` in `src/routes/__root.tsx`). Cloudflare's own count of
+requests has those too, also when nobody opens the page. Such a request has `prefetch` in its `Sec-Purpose` header, and asks for the page without its
+scripts. Web Analytics counts a page only once it is opened.
 
 ## Keeping our own tests out of the numbers
 

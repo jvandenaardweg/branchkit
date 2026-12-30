@@ -131,6 +131,8 @@ interface DataDiffOptions {
   pkListCap?: number;
   rowDiffCap?: number;
   signal?: AbortSignal;
+  /** Tables to leave out, besides those that {@link isBookkeepingTable} knows by their name. */
+  without?: DataDiffTableRef[];
 }
 
 export type RowDiffBucket = "added" | "changed" | "removed";
@@ -534,6 +536,7 @@ export async function computeDataDiff(
   const batchSize = opts.batchSize ?? KEYSET_BATCH_SIZE;
   const rowDiffCap = opts.rowDiffCap ?? ROW_DIFF_CAP;
   const pkListCap = opts.pkListCap ?? PK_LIST_CAP;
+  const without = new Set(opts.without?.map(tableKey));
 
   return connector.withClient(baseDb, (base) =>
     connector.withClient(worktreeDb, async (worktree) => {
@@ -544,7 +547,9 @@ export async function computeDataDiff(
       // 4 round trips per side, sequential within a side (concurrent query() on one
       // client leans on pg's implicit queue, deprecated for pg@9), sides in parallel.
       const enumerateSide = async (client: SqlClient) => {
-        const tables = (await listTables(client)).filter((ref) => opts.only === undefined || tableKey(ref) === tableKey(opts.only));
+        const tables = (await listTables(client)).filter(
+          (ref) => !without.has(tableKey(ref)) && (opts.only === undefined || tableKey(ref) === tableKey(opts.only))
+        );
 
         return { ...(await listShapes(client)), jsonByTable: await listAllNames(client, LIST_ALL_JSON_COLUMNS_SQL), tables };
       };

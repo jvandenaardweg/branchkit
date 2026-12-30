@@ -32,8 +32,8 @@ class ExitWithError extends Error {
 const namesOf = (command: Command): string[] => [command.name(), ...command.aliases()];
 
 /** The command that `verb` runs. */
-const commandOf = (program: Command, verb: string | undefined): Command | undefined =>
-  program.commands.find((command) => namesOf(command).some((name) => name === verb));
+const commandOf = (program: Command, verb: string): Command | undefined =>
+  program.commands.find((command) => namesOf(command).includes(verb));
 
 /** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
 function meantOption(program: Command): string | null {
@@ -89,9 +89,7 @@ function withAdvice(program: Command, error: string): string {
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
 const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
-  Promise.reject(
-    new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`, { code: "NEEDS_YES" })
-  );
+  Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Ask first, then pass ${flags ?? "--yes"}`, { code: "NEEDS_YES" }));
 
 export function defaultIo(): Io {
   const color = process.stdout.isTTY && !process.env.NO_COLOR;

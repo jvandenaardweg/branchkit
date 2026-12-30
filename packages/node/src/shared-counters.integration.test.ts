@@ -320,6 +320,75 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
       })
     );
 
+    // What drizzle-kit 1.0.0-rc.6 sends for a migration that adds rows. It asks for its table first, and only makes it when there is none.
+    const LEDGER = "id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint";
+
+    const byDrizzle1 = async (client: Client, schema: string, table: string): Promise<number[]> => {
+      await client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+
+      const { rows } = await client.query<{ name: string }>(
+        `SELECT attname AS name FROM pg_attribute WHERE attrelid = to_regclass('${schema}.${table}') AND attnum > 0`
+      );
+
+      if (rows.length === 0) {
+        await client.query(`CREATE TABLE IF NOT EXISTS ${schema}.${table} (${LEDGER}, name text, applied_at timestamptz DEFAULT now())`);
+      } else if (!rows.some(({ name }) => name === "name")) {
+        await client.query("BEGIN");
+        await client.query(`ALTER TABLE ${schema}.${table} ADD COLUMN IF NOT EXISTS "name" text`);
+        await client.query(`ALTER TABLE ${schema}.${table} ADD COLUMN IF NOT EXISTS "applied_at" timestamp with time zone DEFAULT now()`);
+
+        await client.query("COMMIT");
+      }
+
+      await client.query(`SELECT id, hash, created_at, name FROM ${schema}.${table}`);
+      await client.query("BEGIN");
+      // An earlier migration of the same run, which adds nothing. What notes it has parameters, like the statement of an app.
+      await client.query("UPDATE users SET name = name");
+      await client.query(`INSERT INTO ${schema}.${table} (hash, created_at) VALUES ($1, $2)`, ["a", 1]);
+      const added = await ids(client, TWO);
+
+      await client.query("COMMIT");
+
+      return added;
+    };
+
+    describe.each([
+      ["drizzle", "__drizzle_migrations"],
+      ["public", "changes"],
+      ['The "log"', "Done (all)"],
+    ])("noted by Drizzle in %s.%s", (...names) => {
+      const [schema, table] = names.map((name) => `"${name.replaceAll('"', '""')}"`);
+      const made = `CREATE SCHEMA IF NOT EXISTS ${schema}; CREATE TABLE ${schema}.${table}`;
+
+      it("get the same ids in the base", () =>
+        migrate("", async (client) => {
+          await client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+
+          await client.query(`
+			CREATE TABLE IF NOT EXISTS ${schema}.${table} (
+				id SERIAL PRIMARY KEY,
+				hash text NOT NULL,
+				created_at bigint
+			)
+		`);
+
+          await client.query("BEGIN");
+          const added = await ids(client, TWO);
+
+          await client.query("COMMIT");
+
+          return added;
+        }));
+
+      it.each([
+        ["for the first time", ""],
+        ["after an earlier migration", `${made} (${LEDGER}, name text, applied_at timestamptz)`],
+        ["for the first time after an upgrade", `${made} (${LEDGER})`],
+      ])("get the same ids in the base with Drizzle Kit 1.0 %s", (_, before) =>
+        migrate(before, (client) => byDrizzle1(client, schema, table))
+      );
+    });
+
     it("get the same ids in the base with a tool that changes the schema in that transaction", () =>
       migrate("", async (client) => {
         await client.query("BEGIN");
@@ -331,13 +400,16 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         return added;
       }));
 
-    it("are not those of an app on the connection with which Drizzle found nothing to migrate", async () => {
+    it.each([
+      ["Drizzle", "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text)"],
+      ["Drizzle Kit 1.0", 'CREATE SCHEMA IF NOT EXISTS "drizzle"'],
+    ])("are not those of an app on the connection with which %s found nothing to migrate", async (_, asked) => {
       const { a, b } = await setUp(
         `${USERS} CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text)`
       );
 
       const find = async (): Promise<void> => {
-        await a.query("CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text)");
+        await a.query(asked);
         await a.query("BEGIN");
         await a.query("COMMIT");
       };

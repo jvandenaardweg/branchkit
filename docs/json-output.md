@@ -32,7 +32,7 @@ branchkit reset --json | jq
 
 ```json
 {
-  "error": "nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Pass --yes once the user has agreed to this",
+  "error": "nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Ask first, then pass --yes",
   "code": "NEEDS_YES",
   "refused": true
 }
@@ -423,12 +423,12 @@ The text of an error can change, but its `code` keeps the same name and meaning.
 | `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |
 | `SNAPSHOT_FAILED`, `COPY_FAILED` | The snapshot or the copy could not be made. |
 | **Migrations** | |
-| `MIGRATIONS_AHEAD` | The branch's database has migrations that your main branch lacks. |
+| `MIGRATIONS_AHEAD` | The branch's database has migrations that your main branch lacks, or your main branch lacks the upgrade to Drizzle Kit 1.0. |
 | `MIGRATIONS_BEHIND` | Your main branch has migrations that the branch's database lacks. |
-| `MIGRATIONS_PENDING` | The code has migrations that were not run on its database yet. |
+| `MIGRATIONS_PENDING` | The code has migrations that were not run on its database yet, or that Drizzle Kit 1.0 would run again. |
 | `MAIN_BEHIND_ORIGIN` | Your main branch has to be pulled first. |
-| `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. |
-| `MIGRATIONS_UNCHECKED` | The repo has migration folders that Branchkit doesn't check. |
+| `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. Or those of a promote, in a project where Branchkit didn't find the folder of your Drizzle migrations. |
+| `MIGRATIONS_UNCHECKED` | The repo has several migration folders, and `promote` can check only one. |
 | `MIGRATIONS_UNREADABLE`, `MIGRATIONS_FAILED` | They can't be read, or can't be run on the data that the branch began with. |
 | **Merge and diff** | |
 | `PLAN_CHANGED` | The merge would do something else than what was shown with that `--plan`. Nothing was written. |

@@ -76,9 +76,14 @@ export async function resolveMainBranch(adapter: MigrationAdapter, mainWorktreeP
   }
 
   const main = await findMainBranch(mainWorktreePath);
+  const reader = { listTreeDirectories, readTreeFile };
 
-  const migrations =
-    main && (await adapter.listMigrationsOnRef({ listTreeDirectories, readTreeFile }, mainWorktreePath, main.ref).catch(() => []));
+  const [migrations, lacksUpgrade] = main
+    ? await Promise.all([
+        adapter.listMigrationsOnRef(reader, mainWorktreePath, main.ref).catch(() => []),
+        adapter.lacksUpgrade?.(mainWorktreePath, { reader, ref: main.ref }),
+      ])
+    : [[]];
 
-  return { migrations: migrations ?? [], name: main?.name ?? "main" };
+  return { lacksUpgrade, migrations, name: main?.name ?? "main" };
 }
