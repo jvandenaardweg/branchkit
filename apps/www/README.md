@@ -16,7 +16,7 @@ who asked for less motion, they are simply finished. `parts.tsx` has what the ot
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
 `not-found.tsx` is what visitors see at an address that doesn't exist. One line draws the 404 and goes on to three links. The Worker
-makes this page for every such visit, with status 404.
+makes this page for every such visit, with status 404. Who asks for markdown gets a short text instead, with a link to the list of pages.
 
 `top-bar.tsx` is the bar on top of every page. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On

@@ -812,6 +812,18 @@ describe("the Worker", () => {
     expect(await ask("/nowhere", "text/markdown")).toBe("rendered");
   });
 
+  it.each([404, 406])("tells who asks for markdown that there is no such page, when rendering it gives a %i", async (status) => {
+    start.fetch.mockResolvedValue(new Response("rendered", { status }));
+    const answer = (accept: string) => worker.fetch(new Request(`${SITE}/nowhere`, { headers: { accept } }), assets(site));
+
+    const markdown = await answer("text/markdown, text/html, */*");
+
+    expect(markdown.status).toBe(404);
+    expect(markdown.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(await markdown.text()).toContain(`${SITE}/llms.txt`);
+    expect(await (await answer("text/html")).text()).toBe("rendered");
+  });
+
   it("runs for every page, and caches are told that its answer depends on what the request asks for", async () => {
     const { runWorkerFirst } = config.worker.assets;
     const matches = (pattern: string, path: string) => new RegExp(`^${pattern.replaceAll("*", ".*")}$`).test(path);
