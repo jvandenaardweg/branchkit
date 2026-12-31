@@ -391,12 +391,16 @@ The script goes first, because it copies `.env`. Without that file, Branchkit ma
 Start the app, and open a page that reads from the database. Then ask Branchkit which database the app really uses, in a second terminal in the same folder:
 
 ```sh
-branchkit check
+branchkit status
 ```
 
+The line `App` has the answer:
+
 ```ansi
-\e[32m✓\e[0m shop_dev_fix_tax is what this worktree really uses
+  \e[2mApp\e[0m          \e[32m✓\e[0m node (pid 67143) uses shop_dev_fix_tax
 ```
+
+With Postgres in Docker, Branchkit can’t see that while your other apps are connected too. The line then says what to do.
 
 `branchkit new` also works in a worktree you already have. If you made a copy by hand for it, first change its `.env` back to `shop_dev`. Branchkit then makes a new copy, and your changes stay in the old one. Restart its app afterwards.
 
