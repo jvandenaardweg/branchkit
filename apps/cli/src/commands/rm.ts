@@ -1,24 +1,18 @@
 /**
  * `branchkit rm`: drop the database of this checkout, or of the branch that is named.
  */
-import { homedir } from "node:os";
-
 import { readDbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import { isMadeForBranch } from "@branchkit/core/worktree-link";
-import { listCheckpoints, listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
-import { findOtherUse } from "@branchkit/node/other-clones";
+import { listCheckpoints } from "@branchkit/core/worktree-ops";
 
 import { dropBranchDb } from "../actions/branch-db";
 import { notInBase } from "../actions/lost-rows";
 import type { CliContext } from "../context";
 import { goneLines, otherSettings } from "../env-owner";
 import { type Globals, type Io, print } from "../io";
-import { escaped, otherUseText } from "../output/text";
-import { askAbout, holderOf, onBranch, pointBack, sameBranch, sayLost, type Target, warnLeftBehind } from "./target";
-
-/** What says yes to a drop that another clone notices too: `--yes` alone can be from someone who does not know of that clone. */
-const FLAGS = "--yes --even-if-used";
+import { escaped } from "../output/text";
+import { askAbout, holderOf, onBranch, pointBack, sameBranch, sayLost, type Target, usedElsewhere, warnLeftBehind } from "./target";
 
 /**
  * `rm` — destructive: drop the database of a worktree or branch, and its checkpoints. `evenIfUsed`: with `--yes` also one that
@@ -32,21 +26,12 @@ export function runRm(globals: Globals, io: Io, name?: string, { evenIfUsed = fa
     find: () => Promise<string | null>
   ): Promise<Awaited<ReturnType<typeof dropBranchDb>> | null> => {
     const ask = await askAbout(context, globals, io, [dbName]);
-    const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
-    const used = otherUseText(dbName, await findOtherUse(context.mainWorktreeRoot, context.naming, dbs, dbName), homedir());
-
-    if (used !== null && globals.yes && !evenIfUsed) {
-      throw new RefusalError(`nothing is dropped: ${used}. Ask whether it can go there too, then pass ${FLAGS}`, {
-        code: "USED_ELSEWHERE",
-      });
-    }
+    const { also, flags } = await usedElsewhere(context, dbName, globals.yes === true && !evenIfUsed, "dropped");
 
     await warnLeftBehind(context, io, dbName);
     await sayLost(globals, io, find);
 
-    const question = `This DROPS database "${dbName}" and its checkpoints.${used === null ? "" : ` But ${used}.`}`;
-
-    return (await ask(question, used === null ? undefined : FLAGS)) ? dropBranchDb(context, dbName) : null;
+    return (await ask(`This DROPS database "${dbName}" and its checkpoints.${also}`, flags)) ? dropBranchDb(context, dbName) : null;
   };
 
   const dropHere = async (target: Target): Promise<void> => {

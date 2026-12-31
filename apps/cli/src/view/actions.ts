@@ -155,6 +155,8 @@ export function touchedBy(
 
 /** The question a destructive action asks before it runs; null for the ones that need none, and for those that have a page of their own ({@link hasPlan}). */
 export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], baseDbName: string): string | null {
+  const inUse = (use: string | null | undefined): string => (use ? ` It may still be in use: ${use}.` : "");
+
   switch (action) {
     case "drop": {
       if (isCheckpoint(db)) {
@@ -167,13 +169,11 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
 
       const checkpoints = checkpointsOf(dbs, db.name).length;
       const also = checkpoints === 0 ? "" : ` and its ${checkpoints === 1 ? "checkpoint" : `${checkpoints} checkpoints`}`;
-      const use = db.doubt?.message ?? db.otherUse;
-      const doubt = use ? ` It may still be in use: ${use}.` : "";
 
-      return `Drop ${db.name}${also}?${doubt} Its data is lost.`;
+      return `Drop ${db.name}${also}?${inUse(db.doubt?.message ?? db.otherUse)} Its data is lost.`;
     }
     case "reset":
-      return `Replace ${db.name} with a fresh clone of the snapshot? Its data is lost.`;
+      return `Replace ${db.name} with a fresh clone of the snapshot?${inUse(db.otherUse)} Its data is lost.`;
     case "restore":
       return isCheckpoint(db)
         ? `Roll ${db.from} back to checkpoint "${db.checkpoint}"? Everything written since is lost.`

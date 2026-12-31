@@ -3,12 +3,15 @@
  * is none.
  */
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, relative } from "node:path";
 
 import { readDbMeta } from "@branchkit/core/db-meta";
 import { isIgnored, writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
+import { listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
+import { findOtherUse } from "@branchkit/node/other-clones";
 
 import { elsewhereError, OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { countingClosed } from "../actions/closed-connections";
@@ -27,7 +30,7 @@ import { otherBranchLines, otherSettings } from "../env-owner";
 import type { RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress, silent } from "../io";
 import { folderOfBranch, isBranch, notCheckedOut } from "../named-branch";
-import { escaped, leftBehindText, quoted } from "../output/text";
+import { escaped, leftBehindText, otherUseText, quoted } from "../output/text";
 import { railsTestNote } from "../rails";
 import { newBranch } from "../words";
 
@@ -239,6 +242,35 @@ export async function askAbout(
 
     return agreed;
   };
+}
+
+/** What says yes to what another clone notices too: `--yes` alone can be from someone who does not know of that clone. */
+const EVEN_IF_USED = "--yes --even-if-used";
+
+/**
+ * What to add to the question before `dbName` is `done` ("dropped"), and the flags that say yes to it, when another clone still
+ * uses that database. `refuses`: nobody is asked, and nobody said that it can go there too.
+ */
+export async function usedElsewhere(
+  { ctx, mainWorktreeRoot, naming }: CliContext,
+  dbName: string,
+  refuses: boolean,
+  done: "dropped" | "replaced"
+): Promise<{ also: string; flags?: string }> {
+  const dbs = await listWorktreeDbsWithMeta(ctx.connector, naming);
+  const used = otherUseText(dbName, await findOtherUse(mainWorktreeRoot, naming, dbs, dbName), homedir());
+
+  if (used === null) {
+    return { also: "" };
+  }
+
+  if (refuses) {
+    throw new RefusalError(`nothing is ${done}: ${used}. Ask whether it can be ${done} there too, then pass ${EVEN_IF_USED}`, {
+      code: "USED_ELSEWHERE",
+    });
+  }
+
+  return { also: ` But ${used}.`, flags: EVEN_IF_USED };
 }
 
 /** Warns about those before `dbName` is dropped or replaced, also when nobody is asked. */
