@@ -24,7 +24,12 @@ async function open(path: string): Promise<HTMLIFrameElement> {
 
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   await router.load();
-  const html = renderToString(<RouterProvider router={router} />).replaceAll(/<script\b.*?<\/script>/gs, "");
+  const { documentElement } = new DOMParser().parseFromString(renderToString(<RouterProvider router={router} />), "text/html");
+
+  for (const script of documentElement.querySelectorAll("script")) {
+    script.remove();
+  }
+
   const frame = document.createElement("iframe");
 
   frame.style.cssText = "position: fixed; inset: 0; height: 800px; border: 0";
@@ -32,7 +37,7 @@ async function open(path: string): Promise<HTMLIFrameElement> {
   const page = frame.contentDocument as Document;
 
   page.open();
-  page.write(`<!doctype html>${html}`);
+  page.write(`<!doctype html>${documentElement.outerHTML}`);
   page.close();
   page.head.append(...[...document.querySelectorAll("style")].map((style) => style.cloneNode(true)));
   await page.fonts.ready;
