@@ -200,6 +200,8 @@ The line `App` has the answer:
   \e[2mApp\e[0m          \e[32m✓\e[0m node (pid 13939) uses shop_dev_add_sale
 ```
 
+With Postgres in Docker, Branchkit can’t see that while your other apps are connected too. The line then says what to do.
+
 <Figure of="own-copies" title="Every branch has its own copy">
 
 `add-sale` has the lower prices, and `fix-tax` has the new name of the column. Your dev database, `main` in this picture, has neither.
