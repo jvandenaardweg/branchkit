@@ -52,8 +52,10 @@ If you ask your coding agent for a promote, it first names the rows that you wou
 branchkit undo
 ```
 
-Run this on your main branch, or on the branch that you promoted. When you merged or synced something after the promote, `undo` takes that back
-first. It says which one it is, and asks before it does anything.
+Run this on your main branch, or on the branch that you promoted. It says what it takes back, and asks before it does anything.
+
+If you merged a branch into your dev database after the promote, undo that merge first. Otherwise `undo` refuses, because its rows
+would go too. When you want that, the error has a command that takes back all of it at once.
 
 For a promote, it puts the backup back, and first makes a backup of what your dev database is by then. Like the promote itself, it closes
 the connections to your dev database for a moment.

@@ -66,11 +66,11 @@ Go to a command:
   [`checkpoint save`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
   [`checkpoint restore`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
   [`checkpoint rm`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm), [`checkpoint ls`](#checkpoint-ls)
-- Looking: [`status`](#status), [`check`](#check), [`diff`](#diff), [`diff <table>`](#diff-table),
+- Looking: [`status`](#status), [`diff`](#diff), [`diff <table>`](#diff-table),
   [`diff <table> <id>`](#diff-table-id), [`ls`](#ls-and-tree), [`tree`](#ls-and-tree)
 - Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`promote`](#promote), [`undo`](#undo-of-a-merge-or-sync),
-  [`undo` of a promote](#undo-of-a-promote), [`undo --list`](#undo---list)
-- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`changelog`](#changelog)
+  [`undo`](#undo-of-a-promote) of a promote, [`undo --list`](#undo---list)
+- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update)
 
 ### Databases
 
@@ -193,26 +193,17 @@ The other fields:
 | `worktree` | Null for a branch that no folder has checked out. |
 | `migrations` | Those of `database`. Null without a migration tool, and for your dev database also while the folder you cloned is not on the main branch. |
 | `uncheckedMigrations` | Migration folders that `migrations` says nothing about. With one of those, `promote` refuses. |
-| `settings` | As in [`check`](#check). |
-| `apps` | `{state, clients, wrong}`, as in [`check`](#check). Null when that can't be seen. |
+| `settings` | The settings in env files that lead to another database, and the `branch` that one belongs to. |
+| `apps` | What your running apps use. Null when that can't be seen. |
 | `sharedIds` | False when the database gives out [ids](shared-ids.md) by itself. Null without a database of its own, or when that has no counters. |
 
-#### `check`
-
-```text
-{state, database, wrong, clients,
- settings: [{key, file, database, branch}]}
-```
-
-`status` has all of this too. `check` is from earlier versions and still works. It ends with 1 unless `state` is `ok`.
+In `apps`:
 
 | Field | What it has |
 |---|---|
 | `state` | `ok`, `wrong`, `none` when no app is connected, or `unknown` when the server hides which connection is whose. |
-| `database` | The one that this worktree should use. |
-| `wrong` | The other databases that its apps use. |
+| `wrong` | The databases that the apps use and should not. |
 | `clients` | The programs that are connected. |
-| `settings` | The settings in env files that lead to another database, and the `branch` that one belongs to. |
 
 #### `diff`
 
@@ -322,16 +313,13 @@ comparison failed.
 {undone, from, into, tables}
 ```
 
-`merge --undo` and `sync --undo`, from earlier versions, print this too.
-
 #### `undo` of a promote
 
 ```text
 {undone, base, restored, backup}
 ```
 
-`restored` is the backup that was put back, and `backup` what your dev database was until then. `promote --undo`, from
-earlier versions, prints this too.
+`restored` is the backup that was put back, and `backup` what your dev database was until then.
 
 #### `undo --list`
 
@@ -341,7 +329,7 @@ earlier versions, prints this too.
 ```
 
 The newest merge is first. It has the merges in both directions. `promote` is the last promote, or null when that can't be
-undone. `merge --list` and `sync --list`, from earlier versions, print only `merges`.
+undone.
 
 ### Setup and updates
 
@@ -372,18 +360,8 @@ The setup in use, where each value has a `source`: `saved`, `project` for `branc
 ```
 
 You get the same object on the exit 2 of a version that breaks something. `updated` is false until it is installed, and
-`sections` has lists of changes by their heading. With `--check`, when there is no newer version, `lastUpdate` has the `from` and
-`changes` of [`changelog`](#changelog). Otherwise it is null.
-
-#### `changelog`
-
-```text
-{from, to,
- changes: [{version, date, breaking, sections}]}
-```
-
-`from` is the version you named, or else the one before the last update. When that is not known it is null, and `changes` has
-the installed version only.
+`sections` has lists of changes by their heading. With `--check`, when there is no newer version, `lastUpdate` has what
+the last update brought, as `{from, changes}`. Otherwise it is null.
 
 ## Error codes
 

@@ -15,7 +15,7 @@ import { isProjectDb } from "../env-refs";
 import { type Globals, type Io, print } from "../io";
 import { whileLoading } from "../output/loading";
 import { escaped, plural } from "../output/text";
-import { decidedDb, holderOf, onBranch, pointBack, sameBranch } from "./target";
+import { decidedDb, holderOf, onBranch, pointBack, pointingTo, sameBranch } from "./target";
 
 /** Every connection to the server, as both ends of it see them now. */
 interface Connections {
@@ -119,7 +119,7 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
       none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`${sameBranch("status", target)} --wait 30\` waits for that`,
       ok: `${expected} is what ${holder} really uses`,
       unknown: `${holder} is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run <command>\``,
-      wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run \`${sameBranch(expected === naming.baseDbName ? "use-base" : "new", target)}\` and restart the app, or start it with \`branchkit run <command>\``,
+      wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run ${pointingTo(expected, naming.baseDbName, target)} and restart the app, or start it with \`branchkit run <command>\``,
     }[verdict.state];
 
     const lines = [

@@ -12,12 +12,13 @@ import {
   restoreBackupDb,
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
+import { mergesIn } from "@branchkit/node/merge/write";
 import { promoteRequest } from "@branchkit/node/origin-migrations";
 
 import { type CliContext, migrationsProblem } from "../context";
 import { type BranchDiff, compareWithBase } from "../diff";
 import { migrationFolders } from "../migration-folders";
-import { escapedLines, formatAge } from "../output/text";
+import { escapedLines, formatAge, plural } from "../output/text";
 import { assertStillOn } from "./branch-db";
 
 /** A promote the guard allows, and what to show before asking for it. */
@@ -136,19 +137,13 @@ export async function promoteBranchDb(context: CliContext, source: string, workt
  * The backup that undoing a promote puts back, and the question to ask first: what the base was before the last promote. It goes
  * by what the base says of itself: the newest backup can be of another moment, and one that is back already is not undone again.
  */
-export async function planPromoteUndo(context: CliContext): Promise<{ backup: string; question: string }> {
+export async function planPromoteUndo(
+  context: CliContext
+): Promise<{ backup: string; from: string; promotedAt: string; question: string }> {
   const { ctx, naming } = context;
   const { baseDbName } = naming;
-
-  const {
-    mergedAt = "",
-    mergedFrom,
-    oldBase,
-    promotedAt = "",
-    promotedFrom,
-    restoredAt = "",
-    restoredFrom,
-  } = await readDbMeta(ctx.connector, baseDbName);
+  const base = await readDbMeta(ctx.connector, baseDbName);
+  const { oldBase, promotedAt = "", promotedFrom, restoredAt = "", restoredFrom } = base;
 
   const age = (at: string): string => formatAge(at, Date.now());
 
@@ -172,11 +167,17 @@ export async function planPromoteUndo(context: CliContext): Promise<{ backup: st
   }
 
   await assertBaseCanBeBackup(ctx, "restore");
-  // A promote starts the record of the base anew, so this one came after it.
-  const since = mergedFrom === undefined ? "" : ` What was merged from ${mergedFrom} ${age(mergedAt)} is then only in that backup.`;
+  // A promote starts the record of the base anew, so these came after it.
+  const merges = mergesIn(base).length;
+
+  const since =
+    merges === 0
+      ? ""
+      : ` ${plural(merges, "merge")} into ${baseDbName} came after it: what ${merges === 1 ? "that" : "those"} brought is then only in that backup.`;
+
   const question = `This REPLACES ${baseDbName} with ${oldBase}, which it was before ${promote}, and disconnects its clients. ${baseDbName} as it is now is backed up first.${since}`;
 
-  return { backup: oldBase, question };
+  return { backup: oldBase, from: promotedFrom, promotedAt, question };
 }
 
 /** Replace the base (and the snapshot) with a copy of `backup`. Returns the name of the backup of what the base was until now. */

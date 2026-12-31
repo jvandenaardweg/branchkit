@@ -62,8 +62,12 @@ suite("undo", () => {
     expect((await cli(["undo", "main", "--worktree", project.feature], false)).err).toContain(`merged from ${other} just now out of shop`);
     expect(await undo(project.repo, "--yes")).toMatchObject({ code: 0 });
     expect(await ids("shop")).toEqual(expect.not.arrayContaining([30]));
+
     // Once: the merge before it needs its name.
-    expect((await undo(project.repo, "--yes")).err).toBe(`error: there is no merge into shop, and no promote, to undo${nothing}`);
+    expect((await undo(project.repo, "--yes")).err).toBe(
+      `error: the last merge into shop is undone already. For an earlier one, name its branch${nothing}`
+    );
+
     expect(await undo(project.repo, "feature", "--yes")).toMatchObject({ code: 0 });
     expect(await ids("shop")).not.toContain(20);
   }, 120_000);
@@ -94,13 +98,18 @@ suite("undo", () => {
 
     expect((await undo(project.repo, "--list")).out).toContain(`The promote of ${own} into shop, just now, can be undone too`);
 
-    // A merge that came after it goes first, and goes along when the promote is what is named.
+    // A merge that came after it goes first, whoever is named. Only the option of `promote` takes both back.
     await add(other, 30);
     await inBase("merge", "hotfix");
     expect((await cli(["undo", "--worktree", project.repo], false)).err).toContain(`merged from ${other} just now out of shop`);
 
-    expect((await cli(["undo", "feature", "--worktree", project.repo], false)).err).toContain(
-      `What was merged from ${other} just now is then only in that backup.`
+    expect(await undo(project.repo, "feature", "--yes")).toMatchObject({
+      code: 2,
+      err: `error: the promote of ${own} is not the last change of shop: 1 merge came after it. To take back all of that at once: \`branchkit promote --undo\`${nothing}`,
+    });
+
+    expect((await cli(["promote", "--undo", "--worktree", project.repo], false)).err).toContain(
+      "1 merge into shop came after it: what that brought is then only in that backup."
     );
 
     expect(await undo(project.repo, "--yes")).toMatchObject({ code: 0 });
@@ -119,8 +128,36 @@ suite("undo", () => {
     await inBase("merge", "feature");
     expect(await undo(project.repo, "--yes")).toMatchObject({ code: 0 });
 
-    expect(await undo(project.repo, "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("no merge into shop") });
+    expect(await undo(project.repo, "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("1 merge came after it") });
     expect(await ids("shop")).toContain(30);
+  }, 120_000);
+
+  it("does not undo a promote for a merge after it that can't be undone any more", async () => {
+    await ok("new", "--worktree", project.hotfix);
+    await ok("promote", "--yes", "--worktree", project.feature);
+    await ok("reset", "--yes", "--worktree", project.feature);
+    await ok("reset", "--yes", "--worktree", project.hotfix);
+    await add(own, 40);
+    await inBase("merge", "feature");
+    await add(other, 30);
+    await inBase("merge", "hotfix");
+    await ok("rm", "hotfix", "--yes", "--worktree", project.repo);
+
+    expect(await undo(project.repo, "feature", "--yes")).toMatchObject({
+      code: 2,
+      err: expect.stringContaining("2 merges came after it"),
+    });
+
+    expect((await cli(["promote", "--undo", "--worktree", project.repo], false)).err).toContain("what those brought is then only in");
+    expect(await ids("shop")).toEqual(expect.arrayContaining([30, 40]));
+  }, 120_000);
+
+  it("needs no database of the branch to undo its promote", async () => {
+    await add(own, 20);
+    await ok("promote", "--yes", "--worktree", project.feature);
+    await ok("rm", "feature", "--yes", "--worktree", project.repo);
+    expect(await undo(project.repo, "feature", "--yes")).toMatchObject({ code: 0, out: expect.stringContaining("back as shop") });
+    expect(await ids("shop")).not.toContain(20);
   }, 120_000);
 
   it("refuses where there is nothing that it can be about", async () => {

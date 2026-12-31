@@ -16,13 +16,12 @@ import { type CliContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
-import { notCheckedOut } from "../named-branch";
 import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { migrationsOf, TONE_STYLE } from "../output/tree-lines";
 import { assessMigrations, baseOf, checkpointsOf, nameBranches, placeTree, rowLabel } from "../project-tree";
 import { judgeApps, lookAtConnections, waitingForApp } from "./check";
-import { findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, sameBranch } from "./target";
+import { atBranch, findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, pointingTo, sameBranch } from "./target";
 
 export interface Status {
   /** What its branch is about; null when nothing says so, and without a database of its own. */
@@ -99,9 +98,8 @@ function appText(
   const meant = clients.filter(({ databases }) => databases === null || databases.some((name) => about.includes(name)));
   const who = `${few(meant.map((client) => `${escaped(client.command)} (pid ${client.pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
   const start = "start it with `branchkit run <command>`";
-  const point = sameBranch(uses === base ? "use-base" : "new", { named });
   // While that is undecided, the last line says what to do.
-  const restart = database === null ? "" : `: run \`${point}\` and restart it, or ${start}`;
+  const restart = database === null ? "" : `: run ${pointingTo(uses, base, { named })} and restart it, or ${start}`;
 
   return {
     none:
@@ -208,47 +206,47 @@ interface LookedAtApps {
   appsIssue: string | null;
 }
 
-/** What the apps have open. That it can't be seen is only a failure for who waits for it. */
-async function readApps(
-  io: Io,
-  context: CliContext,
-  {
-    checkouts,
-    connections,
-    expected,
-    wait,
-  }: { checkouts: string[]; connections: ReturnType<typeof lookAtConnections> | null; expected: string; wait: number | undefined }
-): Promise<LookedAtApps> {
-  if (wait !== undefined) {
-    const look = async (): Promise<Verdict> => judgeApps(context, expected, checkouts, await lookAtConnections(context));
-
-    return { apps: await waitingForApp(io, context.worktreePath, wait, look), appsIssue: null };
-  }
-
-  try {
-    const seen = await connections;
-
-    return { apps: seen && (await judgeApps(context, expected, checkouts, seen)), appsIssue: null };
-  } catch (error) {
-    return { apps: null, appsIssue: messageOf(error) };
-  }
-}
-
-/** {@link readApps}, and the settings in the env files, which are for the next app that starts: they can be changed during a wait. */
+/**
+ * What the apps have open, and the settings in the env files, which are for the next app that starts: those can be changed during a
+ * wait. That the apps can't be seen is only a failure for who waits for one. `connections`: as they are now.
+ */
 async function readRunning(
   io: Io,
   context: CliContext,
-  { checkout, ...apps }: Parameters<typeof readApps>[2] & { checkout: Checkout | null }
+  connections: ReturnType<typeof lookAtConnections> | null,
+  { checkout, checkouts, expected, wait }: { checkout: Checkout | null; checkouts: string[]; expected: string; wait: number | undefined }
 ): Promise<LookedAtApps & { onBase: OtherSetting[]; settings: OtherSetting[] }> {
-  const looked = readApps(io, context, apps);
-
-  if (apps.wait !== undefined) {
-    await looked;
+  if (connections === null || checkout === null) {
+    return { apps: null, appsIssue: null, onBase: [], settings: [] };
   }
 
-  const { onBase, settings } = checkout === null ? { onBase: [], settings: [] } : await otherSettings(context, apps.expected);
+  const judged = async (seen: typeof connections): Promise<Verdict> => judgeApps(context, expected, checkouts, await seen);
 
-  return { ...(await looked), onBase, settings };
+  if (wait !== undefined) {
+    let first: typeof connections | null = connections;
+
+    const apps = await waitingForApp(io, context.worktreePath, wait, () => {
+      const seen = first ?? lookAtConnections(context);
+
+      first = null;
+
+      return judged(seen);
+    });
+
+    const { onBase, settings } = await otherSettings(context, expected);
+
+    return { apps, appsIssue: null, onBase, settings };
+  }
+
+  const [looked, { onBase, settings }] = await Promise.all([
+    judged(connections).then(
+      (apps) => ({ apps, appsIssue: null }),
+      (error: unknown) => ({ apps: null, appsIssue: messageOf(error) })
+    ),
+    otherSettings(context, expected),
+  ]);
+
+  return { ...looked, onBase, settings };
 }
 
 /** For `--wait`: whether the apps are on the database that was chosen. */
@@ -259,12 +257,10 @@ const exitCodeOf = ({ apps, database }: Status): number => (database !== null &&
  * to the exit code. With `wait` (seconds) an app gets that long to connect, and it is 1 unless that is on the database chosen here.
  */
 export async function runStatus(globals: Globals, io: Io, name?: string, { wait }: { wait?: number } = {}): Promise<number> {
-  const found: Partial<NamedBranch> = name === undefined ? globals : await findNamed(globals, name);
+  // An app runs in a folder, so there is nothing to wait for without one.
+  const isAnywhere = name !== undefined && wait === undefined;
+  const found: Partial<NamedBranch> = isAnywhere ? await findNamed(globals, name) : await atBranch(globals, name);
   const { alone = null, named, place } = found;
-
-  if (alone !== null && wait !== undefined) {
-    throw notCheckedOut(named as string, `has the database ${alone}, but `);
-  }
 
   const show = askingGitOnce(async (context: CliContext): Promise<number> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
@@ -290,7 +286,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string, { wait 
     const checkouts = [mainWorktreeRoot, ...worktrees.map(({ path }) => path)];
 
     const [{ apps, appsIssue, onBase, settings }, sharedIds, folders, refusal, work] = await Promise.all([
-      readRunning(io, context, { checkout, checkouts, connections, expected: uses, wait: waited }),
+      readRunning(io, context, connections, { checkout, checkouts, expected: uses, wait: waited }),
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
       judged && checkout ? migrationFolders(context, own ? worktreePath : mainWorktreeRoot) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,

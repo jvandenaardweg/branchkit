@@ -56,14 +56,16 @@ export const documented = new Map(
   )
 );
 
-/** What the options of earlier versions print, which only have a sentence there. */
-const OLD_SHAPES = Object.entries({
-  "merge --list": "{merges: [{from, into, mergedAt, tables}]}",
-  "merge --undo": "{undone, from, into, tables}",
-  "promote --undo": "{undone, base, restored, backup}",
-  "sync --list": "{merges: [{from, into, mergedAt, tables}]}",
-  "sync --undo": "{undone, from, into, tables}",
-}).map(([name, shape]) => [name, parseShape(shape)] as const);
+/** What the commands and options of earlier versions print, which are not on that page any more. */
+const OLD_SHAPES = [
+  ...["merge", "sync"].flatMap((verb) => [
+    [`${verb} --undo`, documented.get("undo of a merge") as Shape] as const,
+    [`${verb} --list`, parseShape("{merges: [{from, into, mergedAt, tables}]}")] as const,
+  ]),
+  ["promote --undo", documented.get("undo of a promote") as Shape] as const,
+  ["check", parseShape("{state, database, wrong, clients, settings: [{key, file, database, branch}]}")] as const,
+  ["changelog", parseShape("{from, to, changes: [{version, date, breaking, sections}]}")] as const,
+];
 
 /** Where `value` has other keys than `shape`. */
 function mismatches(shape: Shape, value: unknown, path = ""): string[] {
@@ -132,7 +134,7 @@ function check(argv: string[], code: number, printed: string[]): void {
   }
 }
 
-const VERBS = new Set([...documented.keys()].map((name) => name.split(" ")[0]));
+const VERBS = new Set([...documented, ...OLD_SHAPES].map(([name]) => name.split(" ")[0]));
 /** A script has no use for what these print, so docs/json-output.md leaves it out. */
 const FOR_PEOPLE = new Set(["config", "feedback", "hook"]);
 /** Their stdout is not theirs, or not a result. */

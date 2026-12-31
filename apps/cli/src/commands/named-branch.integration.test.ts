@@ -138,6 +138,10 @@ suite("a branch that is given by name", () => {
     });
 
     expect((await cli(["diff", "item", "nothing", ...atFeature])).err).toContain("has a row nothing in item");
+    // A table that only the other branch has.
+    await sql(own, "CREATE TABLE fresh (id int PRIMARY KEY)");
+    expect(await table("fresh", "feature", ...atHotfix)).toEqual(await table("feature", "fresh", ...atHotfix));
+    expect((await cli(["diff", "nowhere", "feature", ...atHotfix])).err).toContain(`neither shop nor ${own} has a table nowhere`);
   }, 120_000);
 
   it("has a database without a folder once its worktree is gone, and only what needs a folder refuses that", async () => {

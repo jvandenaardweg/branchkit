@@ -48,7 +48,7 @@ A question that only reads the base needs no choice. `branchkit status` names th
   `branchkit --help` lists all commands.
 - **Before a change that is hard to undo**: `branchkit checkpoint save <name>`. It cuts the connections of running apps, so
   check that the user's app still runs. `reset` is no undo: it takes the newest data of the base.
-  `branchkit undo` only takes back a merge, a sync or a promote.
+  `branchkit undo` only takes back a merge, a sync or a promote. Run it once: a second one takes back what was done before that.
 - **Before you run a worker of a job queue in Postgres**, or an app that starts one: a copy has the waiting jobs of the base
   too, and the worker does them again, such as an email to a customer. Delete them in the branch's database first, test with
   a job of your own, and pass `--skip <table>` to each `sync` and `merge`.

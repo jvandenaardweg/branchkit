@@ -5,6 +5,7 @@ import { type DataDiff, tableKey } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 import { type BranchDb, findBranchDb } from "@branchkit/node/checkout";
+import { askingGitOnce } from "@branchkit/node/exec-git";
 
 import { canMatchTables } from "../actions/merge";
 import { compareData, compareSchemas, findTable } from "../diff";
@@ -36,10 +37,15 @@ async function branchFirst(target: Target, typed: string[]): Promise<string[]> {
   const [first, second, ...rest] = typed;
   const { ctx, mainWorktreeRoot } = target;
 
+  if (second === undefined) {
+    return typed;
+  }
+
   const isOne = async (name: string): Promise<boolean> =>
     (await isBaseName(target, name)) || (await findBranchDb(ctx, mainWorktreeRoot, name)).exists;
 
-  return second !== undefined && (await isOne(second)) && !(await isOne(first)) ? [second, first, ...rest] : typed;
+  // The usual order first: then the second word, which is a table, isn't looked for among the branches.
+  return !(await isOne(first)) && (await isOne(second)) ? [second, first, ...rest] : typed;
 }
 
 /**
@@ -125,76 +131,92 @@ async function noteSides(io: Io, target: Target, { branchArg, schemas: { compari
  * `opts.table`: the table, when that is not one of them.
  */
 export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table?: string }): Promise<void> {
-  return withTarget(globals, io, async (context) => {
-    const { ctx, naming } = context;
-    const asked = await whatIsAsked(context, typed, opts.table);
-    const { branchArg, dbName, schemas, words } = asked;
-    const { comparison, logs, tables } = schemas;
-    const [wanted, ...pk] = words;
-    const columns = io.columns ?? DIFF_COLUMNS;
-    const show = (json: object, lines: string[]): void => print(globals, io, json, lines.join("\n"));
+  return withTarget(
+    globals,
+    io,
+    askingGitOnce((context) => showDiff(globals, io, context, typed, opts.table))
+  );
+}
 
-    if (wanted === undefined) {
-      const { data } = await compareData(context, dbName, { without: logs });
-      const diff = { ...comparison, data };
-      const [item] = tableItems(diff);
-      const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
+/** {@link runDiff} of `target`. */
+async function showDiff(globals: Globals, io: Io, target: Target, typed: string[], table: string | undefined): Promise<void> {
+  const { ctx, naming } = target;
+  const asked = await whatIsAsked(target, typed, table);
+  const { branchArg, dbName, schemas, words } = asked;
+  const { comparison, logs, tables } = schemas;
+  const [wanted, ...pk] = words;
+  const columns = io.columns ?? DIFF_COLUMNS;
+  const show = (json: object, lines: string[]): void => print(globals, io, json, lines.join("\n"));
 
-      show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
-      await noteSides(io, context, asked, data);
+  if (wanted === undefined) {
+    const { data } = await compareData(target, dbName, { without: logs });
+    const diff = { ...comparison, data };
+    const [item] = tableItems(diff);
+    const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
 
-      return;
+    show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
+    await noteSides(io, target, asked, data);
+
+    return;
+  }
+
+  const ref = findTable(tables, wanted);
+
+  // A word that is no table or key here can be the branch, behind the table.
+  const typedAgain = async (): Promise<string[]> => (table === undefined ? branchFirst(target, typed) : typed);
+
+  if (ref === undefined) {
+    const turned = await typedAgain();
+
+    if (turned !== typed) {
+      return showDiff(globals, io, target, turned, table);
     }
 
-    const ref = findTable(tables, wanted);
+    throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a table ${wanted}`, { code: "NOT_FOUND" });
+  }
 
-    if (ref === undefined) {
-      throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a table ${wanted}`, { code: "NOT_FOUND" });
+  const name = tableName(ref);
+
+  if (pk.length > 0) {
+    const { base, branch, database } = comparison;
+    const { pkColumns, row } = await readRow(ctx.connector, naming.baseDbName, dbName, ref, pk);
+    const turned = row === null ? await typedAgain() : typed;
+
+    if (turned !== typed) {
+      return showDiff(globals, io, target, turned, table);
     }
 
-    const name = tableName(ref);
-
-    if (pk.length > 0) {
-      const { base, branch, database } = comparison;
-      const { pkColumns, row } = await readRow(ctx.connector, naming.baseDbName, dbName, ref, pk);
-      const turned = row === null && opts.table === undefined ? await branchFirst(context, typed) : typed;
-
-      if (turned !== typed) {
-        return runDiff(globals, io, turned, opts);
-      }
-
-      if (pkColumns.length === 0) {
-        throw new RefusalError(`${name} has no primary key that both databases have, so none of its rows can be looked up`, {
-          code: "NO_PRIMARY_KEY",
-        });
-      }
-
-      if (pkColumns.length !== pk.length) {
-        throw new RefusalError(
-          `a row of ${name} is found by its ${pkColumns.join(" and ")}: ${diffCommand([...branchArg, name])} ${pkColumns.map((column) => `<${column}>`).join(" ")}`,
-          { code: "USAGE" }
-        );
-      }
-
-      if (row === null) {
-        throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`, { code: "NOT_FOUND" });
-      }
-
-      const { worktree, ...found } = row;
-
-      show({ base, branch, database, row: { ...found, branch: worktree }, table: ref }, rowLines(name, row, io.color, columns, branchArg));
-
-      return;
+    if (pkColumns.length === 0) {
+      throw new RefusalError(`${name} has no primary key that both databases have, so none of its rows can be looked up`, {
+        code: "NO_PRIMARY_KEY",
+      });
     }
 
-    const limit = globals.json ? DIFF_ROWS_JSON : DIFF_ROWS;
-    const { data, detail } = await compareData(context, dbName, { limit, only: ref });
-    const [entry] = data.tables;
-    const rows = entry === undefined ? [] : await listDifferingRows(ctx.connector, naming.baseDbName, dbName, entry, { detail, limit });
-    const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
-    const [item = { name, ref }] = tableItems({ data, schema });
+    if (pkColumns.length !== pk.length) {
+      throw new RefusalError(
+        `a row of ${name} is found by its ${pkColumns.join(" and ")}: ${diffCommand([...branchArg, name])} ${pkColumns.map((column) => `<${column}>`).join(" ")}`,
+        { code: "USAGE" }
+      );
+    }
 
-    show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
-    await noteSides(io, context, asked, data);
-  });
+    if (row === null) {
+      throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`, { code: "NOT_FOUND" });
+    }
+
+    const { worktree, ...found } = row;
+
+    show({ base, branch, database, row: { ...found, branch: worktree }, table: ref }, rowLines(name, row, io.color, columns, branchArg));
+
+    return;
+  }
+
+  const limit = globals.json ? DIFF_ROWS_JSON : DIFF_ROWS;
+  const { data, detail } = await compareData(target, dbName, { limit, only: ref });
+  const [entry] = data.tables;
+  const rows = entry === undefined ? [] : await listDifferingRows(ctx.connector, naming.baseDbName, dbName, entry, { detail, limit });
+  const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
+  const [item = { name, ref }] = tableItems({ data, schema });
+
+  show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
+  await noteSides(io, target, asked, data);
 }

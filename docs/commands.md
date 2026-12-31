@@ -46,7 +46,7 @@ the one your main branch uses.
 | `merge [branch]` | Experimental. [Bring the rows that a branch changed](merge.md) into your dev database, and keep the rest of it. **Can replace or delete rows.** |
 | `sync [branch]` | Experimental. Bring what changed in your dev database [into the branch](merge.md#bring-your-dev-databases-changes-into-a-branch), and keep what the branch changed. **Can replace or delete rows.** |
 | `promote [branch]` | [Replace your dev database](promote.md) with a copy of the branch's database, after a backup. **Drops data.** |
-| `undo [branch]` | Take back the last [merge or sync](merge.md#take-a-merge-back) or [promote](promote.md#take-a-promote-back). It says which one it is, and asks first. **Can replace or delete rows.** |
+| `undo [branch]` | Take back the last [merge or sync](merge.md#take-a-merge-back) or [promote](promote.md#take-a-promote-back). It says which one it is, and asks first. **Can replace or delete rows, or all of your dev database.** |
 
 ## Clean up
 
@@ -102,13 +102,13 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--env-path <path>` | `init` | The env file that each worktree gets its URL in. |
 | `--no-snapshot` | `init` | Leave the first copy to the first `new`. |
 | `--table <name>` | `diff` | The table, when a branch has the same name. |
-| `--wait <seconds>` | `status` | Give an app this long to connect, and fail when it [uses another database](find-branches.md#check-which-database-your-app-really-uses). |
+| `--wait <seconds>` | `status` | Give an app this long to connect. It fails when none does, or when one [uses another database](find-branches.md#check-which-database-your-app-really-uses). |
 | `--dry-run` | `merge`, `sync`, `prune` | Only show what it would do. |
 | `--take <side>` | `merge`, `sync` | [Say who wins a conflict](merge.md#when-both-sides-changed-a-row): `base` or `branch`. |
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
 | `--list` | `undo` | [Show what can be undone](merge.md#take-back-an-older-one). |
-| `--check` | `update` | Show what a newer version changes, without installing it. |
+| `--check` | `update` | Show what a newer version changes, without installing it, or what your last update changed. |
 
 ## Name another branch
 
@@ -169,14 +169,5 @@ If you type another word that can only mean one command, Branchkit runs that one
 | `pull` | `sync` |
 | `upgrade` | `update` |
 | `hooks` | `hook` |
-
-Earlier versions had other words for some commands. Those still work:
-
-| You used to type | Now it is |
-|---|---|
-| `merge --undo`, `sync --undo` or `promote --undo` | `undo` |
-| `merge --list` or `sync --list` | `undo --list` |
-| `check` | `status`, or `status --wait 30` to wait for your app |
-| `changelog` | `update --check` |
 
 For another word of git, such as `checkout`, it says what to use.
