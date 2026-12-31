@@ -9,7 +9,8 @@ import { useProject } from "./testing/project";
 import { systemPgMajor } from "./testing/system-pg";
 
 const major = systemPgMajor();
-const suite = major === null ? describe.skip : describe;
+// Slow, and the same on every Postgres: the run on the oldest one goes without it.
+const suite = major === null || major < 14 ? describe.skip : describe;
 const own = "shop_dev_feature";
 
 /** How often a command is cut off, spread over all it does. */
