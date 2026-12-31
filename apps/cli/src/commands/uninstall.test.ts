@@ -30,6 +30,7 @@ async function asked(answers: boolean[], ...argv: string[]): Promise<{ code: num
   const questions: string[] = [];
 
   const result = await invoke(["uninstall", ...argv], {
+    color: true,
     confirm(prompt) {
       questions.push(prompt);
 
@@ -52,7 +53,7 @@ describe("uninstalling Branchkit itself", () => {
 
     expect(no.questions).toEqual(["This removes Branchkit from ~/shop.", "Remove Branchkit itself?"]);
 
-    expect(no.out).toBe("removed Branchkit from ~/shop");
+    expect(no.out).toBe("\u001B[32mSuccessfully removed Branchkit from ~/shop\u001B[39m");
     expect(isInstalled()).toBe(true);
 
     expect(await asked([true], "--worktree", repo)).toMatchObject({
@@ -75,7 +76,7 @@ describe("uninstalling Branchkit itself", () => {
 
     expect(questions).toEqual(["This removes Branchkit from ~/shop and removes Branchkit itself."]);
 
-    expect(out).toBe("removed Branchkit");
+    expect(out).toBe("\u001B[32mSuccessfully removed Branchkit\u001B[39m");
     expect(isInstalled()).toBe(false);
   });
 

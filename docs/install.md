@@ -95,7 +95,7 @@ data stay.
   start_shop_dev_47da29a69e09         7.7 MB
 This DROPS 6 databases. Continue? [y/N] y
 Remove Branchkit itself? [y/N] y
-removed Branchkit
+Successfully removed Branchkit
 ```
 
 `branchkit uninstall --dry-run` also names every file and setting, and changes nothing.

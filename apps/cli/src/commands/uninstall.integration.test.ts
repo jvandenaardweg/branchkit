@@ -191,7 +191,7 @@ suite("uninstall against a real Postgres", () => {
     ];
 
     expect(printed.map(({ code }) => code)).toEqual([2, 0, 1, 0]);
-    expect(printed[3].out).toMatch(/^removed Branchkit from [^\n]+$/);
+    expect(printed[3].out).toMatch(/^Successfully removed Branchkit from [^\n]+$/);
     expect(printed[2].err).toContain("`branchkit uninstall --keep-databases`");
     expect(JSON.stringify(printed)).not.toContain("hunter2secret");
     await sql("DROP ROLE shopper");

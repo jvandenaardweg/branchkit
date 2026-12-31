@@ -237,8 +237,8 @@ async function uninstallItself(run: Run, answer: Answer): Promise<void> {
   }
 }
 
-/** What is gone, in a few words. */
-function doneText({ itself, result: { dropped, failed, project, removed } }: Run): string {
+/** What is gone, in a few words: green when that is all of it. */
+function doneText({ io, itself, result: { dropped, failed, project, removed } }: Run): string {
   if (dropped.length + removed.length === 0) {
     return "removed nothing";
   }
@@ -247,11 +247,15 @@ function doneText({ itself, result: { dropped, failed, project, removed } }: Run
     return "removed only a part";
   }
 
-  if (itself.parts.some(({ name }) => removed.includes(name))) {
-    return itself.kept.length === 0 ? "removed Branchkit" : "removed what it could";
+  const isItself = itself.parts.some(({ name }) => removed.includes(name));
+
+  if (isItself && itself.kept.length > 0) {
+    return "removed what it could";
   }
 
-  return `removed Branchkit from ${escaped(tilde(String(project), homedir()))}`;
+  const from = isItself ? "" : ` from ${escaped(tilde(String(project), homedir()))}`;
+
+  return painter(io.color)("green", `Successfully removed Branchkit${from}`);
 }
 
 function summaryOf(run: Run): string {
