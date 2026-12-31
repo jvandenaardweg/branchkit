@@ -130,12 +130,9 @@ suite("uninstall against a real Postgres", () => {
     });
 
     expect(refused.code).toBe(2);
-    expect(refused.err).toMatch(/^only in fix-tax: .*products/);
-
-    expect(refused.err).toContain(
-      "\nThis DROPS 2 databases (add-sale and fix-tax), 1 checkpoint and 1 backup for good. shop_development stays.\n"
-    );
-
+    expect(refused.err).toMatch(/^ {2}ckpt_shop_dev_add_sale_before\n {2}shop_dev_add_sale\n/);
+    expect(refused.err).toMatch(/\n {2}shop_dev_fix_tax +only here: .*products/);
+    expect(refused.err).toMatch(/\nThis DROPS \d databases\.\n/);
     expect(refused.err).not.toContain(".env");
     expect(refused.err).not.toContain("→ compare");
     expect(moving).toContain("look for rows that are nowhere else");
@@ -274,7 +271,7 @@ suite("uninstall against a real Postgres", () => {
 
     expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: [], removed: ["the git hook"] });
     await sql("CREATE DATABASE shop_development_bak_20261201000000");
-    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This DROPS 1 backup for good. shop_development stays.");
+    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This DROPS 1 database.");
     expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: ["shop_development_bak_20261201000000"] });
   });
 
@@ -288,7 +285,7 @@ suite("uninstall against a real Postgres", () => {
 
     const asked = await cli(["uninstall", "--worktree", repo, "--keep-databases"]);
 
-    expect(asked.err).toMatch(/This removes Branchkit from .*\. The databases stay\./);
+    expect(asked.err).toMatch(/This removes Branchkit from .*\./);
     expect(await uninstall("--keep-databases", "--yes")).toMatchObject({ base: null, code: 0, databases: [], envFiles: [] });
     expect(inGit()).toEqual([]);
     expect(await databases()).toEqual(all);

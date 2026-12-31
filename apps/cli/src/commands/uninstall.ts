@@ -16,7 +16,7 @@ import { installedParts } from "../installed";
 import { confirmed, folderOf, type Globals, type Io, print, progress, silent } from "../io";
 import { escaped, plural, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { databaseLines, doomedText, envLinesBefore, fewLines, labelOf, projectLines, section, usedByText } from "../output/uninstall-lines";
+import { databaseLines, doomedRows, envLinesBefore, projectLines, section, usedByText } from "../output/uninstall-lines";
 import { askAbout } from "./target";
 
 export interface UninstallOptions {
@@ -102,32 +102,30 @@ async function moving<T>(io: Io, what: string, work: () => Promise<T>): Promise<
   }
 }
 
-/** What only the databases of branches have, for who still has to say yes: with `--yes` nobody reads it. */
-async function findLost({ globals, result: { databases } }: Run, context: CliContext): Promise<string[]> {
+/** What only the databases of branches have, by name, for who still has to say yes: with `--yes` nobody reads it. */
+async function findLost({ globals, result: { databases } }: Run, context: CliContext): Promise<Map<string, string>> {
   const quiet = { ...context, ctx: { ...context.ctx, onEvent: silent } };
-  const lost: string[] = [];
+  const lost = new Map<string, string>();
 
-  for (const db of globals.yes ? [] : databases.filter(({ kind }) => kind === "branch")) {
-    const text = await notInBase(quiet, db.name, null, labelOf(db));
+  for (const { name } of globals.yes ? [] : databases.filter(({ kind }) => kind === "branch")) {
+    const text = await notInBase(quiet, name, null, true);
 
-    lost.push(...(text === null ? [] : [text]));
+    if (text !== null) {
+      lost.set(name, text);
+    }
   }
 
   return lost;
 }
 
-/** Says who and what is hit. Returns how to ask about it, which refuses when the databases are others by the time of the answer. */
+/** Lists the databases that go. Returns how to ask about it, which refuses when they are others by the time of the answer. */
 async function askShown(run: Run, context: CliContext): Promise<Ask> {
   const { globals, io, result } = run;
   const names = result.databases.map(({ name }) => name);
   const ask = await askAbout(context, globals, io, names);
   const lost = await moving(io, "look for rows that are nowhere else", () => findLost(run, context));
 
-  say(
-    io,
-    fewLines(lost).map((line) => painter(io.color)("yellow", escaped(line)))
-  );
-
+  say(io, doomedRows(result.databases, lost, homedir(), painter(io.color)));
   await sayConnected(context, io, names);
 
   return ask;
@@ -180,11 +178,9 @@ async function uninstallProject(run: Run, place: RepoPlace, context: CliContext 
   }
 
   const ask = await (context === null ? askOnlySetup(run) : askShown(run, context));
-  const doomed = doomedText(databases, homedir());
-  const what = doomed === "" ? `This removes Branchkit from ${project}.` : `This DROPS ${escaped(doomed)} for good.`;
-  const stays = base === null ? "The databases stay." : `${base} stays.`;
+  const what = names.length === 0 ? `This removes Branchkit from ${project}` : `This DROPS ${plural(names.length, "database")}`;
   const flags = opts.everything ? "--everything --yes" : "--yes";
-  const question = `${what} ${stays}${opts.everything ? ` Branchkit itself goes too${usedByText(result.projects, homedir())}.` : ""}`;
+  const question = `${what}${opts.everything ? ` and removes Branchkit itself${escaped(usedByText(result.projects, homedir()))}` : ""}.`;
 
   if (!(await ask(question, flags))) {
     return "no";

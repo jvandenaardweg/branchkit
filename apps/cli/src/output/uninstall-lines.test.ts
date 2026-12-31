@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DoomedDb } from "../actions/uninstall";
-import { databaseLines, doomedText, fewLines, usedByText } from "./uninstall-lines";
+import { databaseLines, doomedRows, usedByText } from "./uninstall-lines";
 
 const db = (name: string, more: Partial<DoomedDb> = {}): DoomedDb => ({
   branch: null,
@@ -26,28 +26,21 @@ describe("the databases that an uninstall drops", () => {
     ]);
   });
 
-  it("are few words in the question, those of another clone first", () => {
-    const branch = (name: string): DoomedDb => db(`shop_dev_${name}`, { branch: name });
+  it("are only names before the question, but for what nobody expects", () => {
+    const rows = doomedRows(
+      [db("shop_dev_a"), db("shop_dev_b", { otherClone: "/home/me/other/.git" }), db("shop_snapshot", { kind: "copy" })],
+      new Map([["shop_dev_b", "only here: 1 new row in products"]]),
+      "/home/me",
+      (style, text) => `<${String(style)}>${text}`
+    );
 
-    const databases = [
-      branch("add-sale"),
-      db("shop_dev_x", { otherClone: "/home/me/other/.git" }),
-      db("ckpt_1", { kind: "checkpoint" }),
-      db("shop_dev_bak_1", { kind: "backup" }),
-      db("shop_dev_bak_2", { kind: "backup" }),
-      db("shop_snapshot", { kind: "copy" }),
-    ];
+    expect(trimmed(rows)).toEqual([
+      "  shop_dev_a",
+      "  shop_dev_b     of another clone: ~/other · <yellow>only here: 1 new row in products",
+      "  shop_snapshot",
+    ]);
 
-    expect(doomedText(databases, "/home/me")).toBe("2 databases (shop_dev_x of ~/other and add-sale), 1 checkpoint and 2 backups");
-
-    expect(doomedText(["a", "b", "c", "d", "e"].map(branch), "/home/me")).toBe("5 databases (a, b, c and 2 more)");
-    expect(doomedText([branch("a")], "/home/me")).toBe("1 database (a)");
-    expect(doomedText([db("shop_snapshot", { kind: "copy" })], "/home/me")).toBe("");
-  });
-
-  it("have a few lines about rows at most", () => {
-    expect(fewLines(["a", "b", "c"])).toEqual(["a", "b", "c"]);
-    expect(fewLines(["a", "b", "c", "d"])).toEqual(["a", "b", "c", "and more in 1 other branch"]);
+    expect(doomedRows([], new Map(), "/home/me", (_, text) => text)).toEqual([]);
   });
 });
 
@@ -58,5 +51,9 @@ describe("Branchkit itself", () => {
     expect(usedByText([], "/home/me")).toBe("");
     expect(usedByText([blog], "/home/me")).toBe(", which ~/blog still uses");
     expect(usedByText([blog, { base: "docs", paths: [] }], "/home/me")).toBe(", which ~/blog and docs still use");
+
+    const many = ["a", "b", "c", "d", "e"].map((base) => ({ base, paths: [] }));
+
+    expect(usedByText(many, "/home/me")).toBe(", which a, b, c and 2 more still use");
   });
 });

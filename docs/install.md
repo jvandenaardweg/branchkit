@@ -87,13 +87,18 @@ branchkit uninstall
 data stay.
 
 ```text
-only in fix-tax: 2 new rows in products
-This DROPS 2 databases (add-sale and fix-tax), 1 checkpoint and 1 backup for good. shop_dev stays. Continue? [y/N] y
+  ckpt_shop_dev_add_sale_before_seed
+  shop_dev_add_sale
+  shop_dev_bak_20261231072013
+  shop_dev_fix_tax                    only here: 2 new rows in products
+  shop_snapshot
+  start_shop_dev_47da29a69e09
+This DROPS 6 databases. Continue? [y/N] y
 Remove Branchkit itself? [y/N] y
 removed Branchkit
 ```
 
-`branchkit uninstall --dry-run` lists every database, file and setting by name, and changes nothing.
+`branchkit uninstall --dry-run` also names every file and setting, and changes nothing.
 
 It asks two questions. The first is about this project:
 

@@ -1,10 +1,9 @@
 /** What `uninstall` says: short before its question and at the end, and all of it for a dry run. */
 import { formatSize } from "@branchkit/core/format-size";
-import type { ProjectDbKind } from "@branchkit/core/worktree-ops";
 
 import type { DoomedDb, OtherProject, StaleEnv } from "../actions/uninstall";
-import { escaped, formatAge, plural, tilde } from "./text";
-import { table } from "./text-width";
+import { escaped, formatAge, tilde } from "./text";
+import { type Paint, table } from "./text-width";
 
 /** `lines` under a heading, with an empty line before that; nothing without any. */
 export const section = (heading: string, lines: string[]): string[] =>
@@ -76,24 +75,20 @@ function listed(names: string[]): string {
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
 }
 
-/** What to call the database of a branch. */
-export const labelOf = ({ branch, name }: DoomedDb): string => branch ?? name;
+/** The databases that go, by name. `lost`: what only a database has. */
+export function doomedRows(databases: DoomedDb[], lost: ReadonlyMap<string, string>, home: string, paint: Paint): string[] {
+  const rows = databases.map(({ name, otherClone }) => {
+    const only = lost.get(name);
 
-/** `2 databases (add-sale and fix-tax) and 1 backup`: what goes that has something of the user's; empty when nothing has. */
-export function doomedText(databases: DoomedDb[], home: string): string {
-  const of = (wanted: ProjectDbKind): DoomedDb[] => databases.filter(({ kind }) => kind === wanted);
-  const [backups, branches, checkpoints] = [of("backup"), of("branch"), of("checkpoint")];
-  const elsewhere = branches.flatMap((db) => (db.otherClone === null ? [] : [`${labelOf(db)} of ${placeName(db.otherClone, home)}`]));
-  // Those of another clone first: nobody expects them.
-  const names = [...elsewhere, ...branches.filter(({ otherClone }) => otherClone === null).map(labelOf)];
+    const facts = [
+      ...(otherClone === null ? [] : [escaped(`of another clone: ${placeName(otherClone, home)}`)]),
+      ...(only === undefined ? [] : [paint("yellow", escaped(only))]),
+    ];
 
-  const parts = [
-    ...(names.length > 0 ? [`${plural(names.length, "database")} (${listed(names)})`] : []),
-    ...(checkpoints.length > 0 ? [plural(checkpoints.length, "checkpoint")] : []),
-    ...(backups.length > 0 ? [plural(backups.length, "backup")] : []),
-  ];
+    return [`  ${escaped(name)}`, facts.join(" · ")];
+  });
 
-  return listed(parts);
+  return rows.length === 0 ? [] : table(rows).split("\n");
 }
 
 /** `, which ~/blog still uses`: who else needs Branchkit; empty when nobody does. */
@@ -102,9 +97,3 @@ export function usedByText(projects: OtherProject[], home: string): string {
 
   return names.length === 0 ? "" : `, which ${listed(names)} still ${names.length === 1 ? "uses" : "use"}`;
 }
-
-/** At most a few of `lines`: what only the databases of branches have. */
-export const fewLines = (lines: string[]): string[] =>
-  lines.length > MAX_NAMES
-    ? [...lines.slice(0, MAX_NAMES), `and more in ${plural(lines.length - MAX_NAMES, "other branch", "other branches")}`]
-    : lines;
