@@ -171,20 +171,24 @@ describe("worktreeLinkFor / hasWorktreeLink", () => {
     expect(linkedRepo(link(SEVERAL_REPOS), link("a"))).toBe(SEVERAL_REPOS);
   });
 
-  it("records which clones have used a database, unless one of them is not known", () => {
+  it("records which clones have used a database, each with its last worktree, unless one of them is not known", () => {
     const link = (repo: string | undefined, token = T1) => ({ worktreePath: "/w/x", worktreeRepo: repo, worktreeToken: token });
     const two = recordedLink(link("b", T2), link("a"));
+    const clones = (meta: DbMeta) => Object.fromEntries(clonesOf(meta) ?? []);
 
-    expect(clonesOf(link("a"))).toEqual(["a"]);
+    expect(clones(link("a"))).toEqual({ a: T1 });
     expect(recordedLink(link("a", T2), link("a")).worktreeClones).toBeUndefined();
-    expect(clonesOf(two)).toEqual(["b", "a"]);
-    expect(clonesOf(recordedLink(two, link("b", T2)))).toEqual(["b", "a"]);
-    expect(clonesOf(recordedLink(two, link("c", T2)))).toEqual(["b", "a", "c"]);
+    expect(clones(two)).toEqual({ a: T1, b: T2 });
+    expect(clones(recordedLink(two, link("b", "wt_c")))).toEqual({ a: T1, b: "wt_c" });
+    expect(clones(recordedLink(two, link("c", T2)))).toEqual({ a: T1, b: T2, c: T2 });
     expect(clonesOf(link(undefined))).toBeNull();
     // An older version, or someone by hand, wrote that there are several.
     expect(clonesOf(recordedLink(link(SEVERAL_REPOS, T2), link("a")))).toBeNull();
-    expect(clonesOf({ ...two, worktreeClones: "{}" })).toBeNull();
+    expect(clonesOf({ ...two, worktreeClones: "null" })).toBeNull();
     expect(clonesOf(recordedLink(two, link(undefined)))).toBeNull();
+    // A clone that was moved has another id, and is recorded again.
+    expect(hasWorktreeLink(two, link("a"))).toBe(true);
+    expect(hasWorktreeLink(two, link("moved"))).toBe(false);
   });
 });
 

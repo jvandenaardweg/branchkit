@@ -59,7 +59,7 @@ export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<v
     // `databases` stays what it says: worktrees without one are listed beside it.
     const listed = databases
       .filter((db) => db.role !== "worktree" && (found === undefined || found.has(db.name)))
-      .map(({ gone: _, hadBranch: __, idle: ___, leftBehind: ____, usesBase: _____, ...db }) =>
+      .map(({ gone: _, hadBranch: __, idle: ___, leftBehind: ____, otherUse: _____, usesBase: ______, ...db }) =>
         found === undefined ? db : { ...db, found: found.get(db.name) }
       );
 

@@ -100,6 +100,8 @@ it("finds the branch of its primary checkout, also while that is on another one"
 it("finds the worktree that it was made in, also while that is on another branch or on none", async () => {
   await shared();
   await settleCheckout(ctx, feat(theirs));
+  // As `rm` does before it asks.
+  await settleCheckout(ctx, feat(ours));
 
   for (const [branch, ...argv] of [
     ["other", "-c", "other"],
@@ -118,4 +120,29 @@ it("is not sure when nothing says which clones used it, or git can't read one of
 
   pg.comments.set(DB, older);
   expect(await otherUse(ours, DB)).toBe("unsure");
+});
+
+it("is not sure of a worktree whose folder is missing, until git has no record of it", async () => {
+  await shared();
+  const move = (from: string, to: string) => renameSync(feat(theirs) + from, feat(theirs) + to);
+
+  // By its branch, when no command ran there yet.
+  move("", "-away");
+  expect(await otherUse(ours, DB)).toBe("unsure");
+  move("-away", "");
+  await settleCheckout(ctx, feat(theirs));
+  git(feat(theirs), "switch", "-q", "-c", "other");
+  move("", "-away");
+  expect(await otherUse(ours, DB)).toBe("unsure");
+  git(theirs, "worktree", "prune");
+  expect(await otherUse(ours, DB)).toBeNull();
+});
+
+it("finds a clone that was moved, once a command ran there", async () => {
+  await shared();
+  await settleCheckout(ctx, feat(theirs));
+  renameSync(theirs, `${theirs}-2`);
+  git(`${theirs}-2`, "worktree", "repair", feat(theirs));
+  await settleCheckout(ctx, feat(theirs));
+  expect(await otherUse(ours, DB)).toEqual({ branch: "feat", path: feat(theirs) });
 });

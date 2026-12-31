@@ -11,7 +11,8 @@ import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { listHolders } from "./checkout";
 import { readCommonDir } from "./git";
-import { gitDirIn } from "./worktree-records";
+import { readLocalBranches } from "./worktree-link";
+import { gitDirIn, listWorktreeRecords } from "./worktree-records";
 
 /** The checkout in another clone that has a database. */
 export interface OtherUse {
@@ -43,28 +44,47 @@ export async function findOtherUse(
   }
 
   const here = await realpath(await readCommonDir(repoDir));
-  const others = [...new Set(clones.map(gitDirIn))].filter((clone) => clone !== here && existsSync(clone));
-  const uses = await Promise.all(others.map((clone) => checkoutIn(clone, db, dbs, naming).catch(() => "unsure" as const)));
+  const others = [...clones].filter(([repo]) => gitDirIn(repo) !== here && existsSync(gitDirIn(repo)));
+
+  const uses = await Promise.all(
+    others.map(([repo, token]) => checkoutIn(gitDirIn(repo), token, db, dbs, naming).catch(() => "unsure" as const))
+  );
 
   return uses.find((use) => use !== null && use !== "unsure") ?? uses.find((use) => use !== null) ?? null;
 }
 
+/** `token`: of the worktree that last used it there. Throws when git can't say what the clone has. */
 async function checkoutIn(
   clone: string,
+  token: string | undefined,
   { meta, name }: DbWithMeta,
   dbs: readonly DbWithMeta[],
   naming: NamingConfig
-): Promise<OtherUse | null> {
-  const { holders, links, worktrees } = await listHolders(clone, naming, Promise.resolve(dbs));
+): Promise<OtherUse | "unsure" | null> {
+  const [{ holders }, { worktrees }, localBranches] = await Promise.all([
+    listHolders(clone, naming, Promise.resolve(dbs)),
+    // Also those whose folder is missing, as on a drive that is not there now: the listing leaves them out.
+    listWorktreeRecords(clone),
+    readLocalBranches(clone),
+  ]);
+
   // One that went on with another branch gets the database back with this one.
-  const holder = holders.get(name) ?? worktrees.find(({ token }) => token !== null && token === meta.worktreeToken);
+  const holder = holders.get(name) ?? worktrees.find((worktree) => worktree.folder === "there" && worktree.token === token);
 
   if (holder !== undefined) {
     return { branch: holder.branch, path: holder.path };
   }
 
   // Its primary checkout can be on another branch now too.
-  const branch = branchOfPrimary(name, meta, links.localBranches);
+  const branch = branchOfPrimary(name, meta, localBranches);
 
-  return branch === undefined ? null : { branch, path: worktrees[0].path };
+  if (branch !== undefined) {
+    return { branch, path: worktrees[0].path };
+  }
+
+  const isMissing = worktrees.some(
+    (worktree) => worktree.folder !== "there" && (worktree.token === token || worktree.branch === meta.worktreeBranch)
+  );
+
+  return isMissing ? "unsure" : null;
 }

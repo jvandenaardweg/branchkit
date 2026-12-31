@@ -57,6 +57,9 @@ suite("a database that two clones use", () => {
 
     // From there it is the same.
     expect((await cli(["rm", "--yes", "--worktree", theirs])).err).toContain("ours (feat)");
+    git(theirs, "switch", "-q", "-c", "other");
+    expect((await cli(["rm", "--yes", "--worktree", ours])).err).toContain("theirs (other)");
+    expect((await cli(["ls", "--json", "--worktree", ours])).out).not.toContain("otherUse");
     expect(await isThere()).toBe(true);
     expect(await cli(["rm", "--yes", "--even-if-used", "--worktree", ours])).toMatchObject({ code: 0 });
     expect(await isThere()).toBe(false);
