@@ -1,8 +1,8 @@
 /** The colors of what a command says itself: what it did, and what is wrong. A table, a tree and a question have their own. */
 import type { Paint } from "./text-width";
 
-/** What a command did, as the first word of what it prints. */
-const DID = /^(?:created|described|dropped|merged|promoted|protected|restored|saved|synced|unprotected)\b/;
+/** What a command did, as the first word of what it prints. With the space, as a branch can be called `saved-searches`. */
+const DID = /^(?:created|described|dropped|merged|promoted|protected|restored|saved|synced|unprotected)(?= )/;
 
 /**
  * The result of a command: the word for what it did is green, and what is right below that, starting more to the right, is quieter. Any

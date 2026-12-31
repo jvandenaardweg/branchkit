@@ -23,7 +23,13 @@ describe("resultText", () => {
     );
   });
 
-  it.each(["nothing to merge: shop_dev has it", "createdb  a table", "shop_dev\n  created just now"])("leaves %j as it is", (text) => {
+  it.each([
+    "nothing to merge: shop_dev has it",
+    "createdb  a table",
+    "saved-searches has its own database",
+    "protected/routes stays on the base",
+    "shop_dev\n  created just now",
+  ])("leaves %j as it is", (text) => {
     expect(resultText(text, tags)).toBe(text);
   });
 });

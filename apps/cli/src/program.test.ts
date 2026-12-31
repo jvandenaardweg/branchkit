@@ -453,6 +453,20 @@ describe("on the terminal that it is started from", () => {
     expect(seen()).toBe("error: no such branch\n");
   });
 
+  it("has no color with --json, also on a terminal", async () => {
+    const seen = async (argv: string[]): Promise<string> => {
+      tty = fakeTty();
+      await runCli(argv);
+      tty.restore();
+
+      return tty.written();
+    };
+
+    vi.stubEnv("NO_COLOR", undefined);
+    expect(await seen(["nope"])).toContain("\u001B[31merror:");
+    expect(await seen(["nope", "--json"])).not.toContain("\u001B[");
+  });
+
   it("takes a terminal without a size for one of 80 columns", () => {
     tty = fakeTty({ columns: 0 });
     expect(defaultIo().columns).toBe(80);
