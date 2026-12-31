@@ -203,7 +203,9 @@ branch called `test`, `new`, `diff` and the other commands that need a database 
 of the two. The branch can still work on your dev database, with `use-base`.
 
 They also refuse a database that another clone or project still uses, until that clone or its worktree is gone. Only `rm` takes
-it by the name of the database, and [asks about the other clone](clean-up.md#drop-the-database-of-one-branch).
+it by the name of the database, and [asks about the other clone](clean-up.md#drop-the-database-of-one-branch). And they refuse
+one that was made in another clone for a branch with another name, such as `fix/tax` for your `fix-tax`, also when that branch is
+gone.
 
 ### Settings of the database
 

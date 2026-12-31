@@ -39,7 +39,7 @@ function wt(branch: string | null, token: string | null = T1, path = "/w/feat"):
 }
 
 function db(name: string, meta: DbMeta = {}): SeenDb {
-  return { branchDeleted: false, meta, name, usedElsewhere: false };
+  return { branchDeleted: false, madeElsewhere: false, meta, name, usedElsewhere: false };
 }
 
 /** All that an old record can say. */
@@ -297,6 +297,22 @@ describe("matchWorktreeDb", () => {
     expect(() => matchWorktreeDb(wt("Feat", null), left, live, NAMING)).toThrow(refusal);
     // Named on the command line it is meant.
     expect(matchWorktreeDb(wt("x", null), left, live, NAMING, "Feat")).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+  });
+
+  it("gives what was made in another clone only to a branch of the same name", () => {
+    const theirs = [
+      {
+        ...db("app_dev_feat", { ...MADE, worktreeBranch: "feat", worktreeBranchId: "br_a", worktreeToken: "wt_cccccccccccc" }),
+        madeElsewhere: true,
+      },
+    ];
+
+    expect(matchWorktreeDb(wt("feat"), theirs, live, NAMING)).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+    expect(matchWorktreeDb(wt("x"), theirs, live, NAMING, "Feat")).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+
+    expect(() => matchWorktreeDb(wt("Feat"), theirs, live, NAMING)).toThrow(
+      'refusing to use "app_dev_feat": it was made for the branch feat of another clone'
+    );
   });
 
   it("never takes one that nothing says it made, whatever its name", () => {
