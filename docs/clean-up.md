@@ -62,7 +62,7 @@ than 1 GB, `rm` doesn't compare them, as that takes too long. Then `branchkit di
 
 When you cloned the project twice, both clones can work with the same database of a branch. Then `rm` says where the other one
 uses it, such as `another clone of this repository still uses shop_dev_fix_tax: ~/shop-2 (fix-tax)`. With `--yes` it also needs
-`--even-if-used`.
+`--even-if-used`. The same goes for `reset`, as that replaces the data of both.
 
 ## Keep a database whatever happens
 

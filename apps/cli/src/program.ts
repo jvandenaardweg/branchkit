@@ -416,8 +416,9 @@ export function buildProgram(io: Io): Command {
     .command("reset [branch]")
     .description("start again with a fresh copy of the base. Drops what the branch's database has now, and asks first")
     .option("--fresh", "copy all of the base again first, not only what changed")
+    .option("--even-if-used", "with --yes, also when another clone of the repo still uses it")
     .action(
-      run<[string | undefined, { fresh?: boolean }]>(async (globals, branch, opts) =>
+      run<[string | undefined, { evenIfUsed?: boolean; fresh?: boolean }]>(async (globals, branch, opts) =>
         (await import("./commands/reset")).runReset(globals, io, branch, opts)
       )
     );

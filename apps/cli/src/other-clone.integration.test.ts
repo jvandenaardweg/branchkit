@@ -1,5 +1,5 @@
 /**
- * Two clones of a repo that work with the same branch database, on a real Postgres: neither drops it without a word on the other.
+ * Two clones of a repo that work with the same branch database, on a real Postgres: neither drops or replaces it without a word on the other.
  * Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 import { copyFileSync } from "node:fs";
@@ -80,6 +80,27 @@ suite("a database that two clones use", () => {
     expect(await isThere()).toBe(false);
   }, 60_000);
 
+  it("reset needs the same, and asks the same on a terminal", async () => {
+    await share();
+    await sql("CREATE TABLE ours (id int)", DB);
+    const confirm = vi.fn(() => Promise.resolve(false));
+
+    expect(await cli(["reset", "--yes", "--worktree", ours])).toMatchObject({
+      code: 2,
+      err: expect.stringMatching(/nothing is replaced: .* still uses shop_dev_feat: .*theirs \(feat\)\. .* pass --yes --even-if-used/),
+    });
+
+    await cli(["reset", "--worktree", ours], { confirm });
+
+    expect(confirm.mock.calls).toEqual([
+      [expect.stringMatching(/^This REPLACES .* still uses .*theirs \(feat\)\.$/), undefined, "--yes --even-if-used"],
+    ]);
+
+    expect(await sql("SELECT to_regclass('ours') IS NULL AS gone", DB)).toEqual([{ gone: false }]);
+    expect(await cli(["reset", "--yes", "--even-if-used", "--worktree", ours])).toMatchObject({ code: 0 });
+    expect(await sql("SELECT to_regclass('ours') IS NULL AS gone", DB)).toEqual([{ gone: true }]);
+  }, 60_000);
+
   it("rm asks no more than usual once the other clone has no worktree on it", async () => {
     await share();
     git(second, "worktree", "remove", "--force", theirs);
@@ -97,9 +118,12 @@ suite("a database that two clones use", () => {
   it("the view says it in its question", async () => {
     await share();
     const context = await buildContext({ worktree: ours }, () => undefined);
-    const { frames } = await press(context, [pick("rm"), ...key("n")]).finally(context.dispose);
+    const { frames } = await press(context, [pick("reset"), ...key("n"), pick("rm"), ...key("n")]).finally(context.dispose);
 
-    expect(frames.join("\n").replaceAll(/\s+/g, " ")).toContain("still uses shop_dev_feat");
+    const shown = frames.join("\n").replaceAll(/\s+/g, " ");
+
+    expect(shown).toMatch(/Replace shop_dev_feat [^?]*\? It may still be in use: another clone of this repository still uses/);
+    expect(shown).toMatch(/Drop shop_dev_feat\? It may still be in use: another clone of this repository still uses/);
     expect(await isThere()).toBe(true);
   }, 60_000);
 });
