@@ -26,7 +26,7 @@ const SAME_FOR_CHECKPOINT = new Map([
 ]);
 
 /** The verb that `typed` is, or means. */
-export const sameVerb = (typed: string): string => SAME.get(typed) ?? typed;
+const sameVerb = (typed: string): string => SAME.get(typed) ?? typed;
 
 /** Where the first word is in `argv`, from `start` and before a `--`: not an option, and not the value of one that every command has. */
 function wordAt(argv: string[], start = 0): number {

@@ -19,7 +19,7 @@ import { movingLine } from "./output/loading";
 import { isYes, yesNoText } from "./output/question";
 import { painter } from "./output/text-width";
 import { systemName, VERSION } from "./version";
-import { insteadOf, insteadOfCheckpoint, nearestVerb, sameVerb, understood } from "./words";
+import { insteadOf, insteadOfCheckpoint, nearestVerb, understood } from "./words";
 
 /** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
@@ -37,6 +37,13 @@ const namesOf = (command: Command): string[] => [command.name(), ...command.alia
 /** The command that `verb` runs. */
 const commandOf = (program: Command, verb: string): Command | undefined =>
   program.commands.find((command) => namesOf(command).includes(verb));
+
+/** The same for `words`, as far as they name commands: `checkpoint save x` is `checkpoint save`. */
+function commandAt(program: Command, words: string[]): Command | undefined {
+  const verb = commandOf(program, words[0]);
+
+  return verb && (commandOf(verb, words[1]) ?? verb);
+}
 
 /** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
 function meantOption(program: Command): string | null {
@@ -207,6 +214,8 @@ export function buildProgram(io: Io): Command {
     .exitOverride()
     .configureOutput({
       getOutHasColors: () => io.color,
+      // Not commander's own, which takes a terminal without a size for one of 0 columns.
+      getOutHelpWidth: () => io.columns ?? 80,
       outputError: (text, write) => write(withAdvice(program, text)),
       writeErr: (text) => io.err(text.trimEnd()),
       writeOut: (text) => io.out(text.trimEnd()),
@@ -579,12 +588,12 @@ export function buildProgram(io: Io): Command {
 
   // Its own command: the root's action leaves commander's implicit one out, and that one answers a mistyped verb with the whole help.
   program
-    .command("help [command]")
+    .command("help [command...]")
     .description("show help, for one command when it is named")
-    .action((name?: string) => {
-      const verb = name === undefined ? program : commandOf(program, sameVerb(name));
+    .action((words: string[]) => {
+      const verb = words.length === 0 ? program : commandAt(program, understood(words).argv);
 
-      return verb ? verb.help() : unknownVerb(name as string);
+      return verb ? verb.help() : unknownVerb(...words);
     });
 
   // Bare `branchkit`: the list to move through and act on — or, off a terminal or with --json, plain `ls`.

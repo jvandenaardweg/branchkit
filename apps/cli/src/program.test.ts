@@ -134,6 +134,24 @@ describe("help", () => {
     expect((await cli("rm", "--help")).out).toMatch(/^branchkit rm \[branch\]\n\nDrop [^]*stays\.\n\nWith every command\n/);
   });
 
+  it("explains a command after another one, under its other name too, and ignores what comes after it", async () => {
+    const { code, out } = await cli("help", "checkpoint", "save");
+
+    expect(code).toBe(0);
+    expect(out).toMatch(/^branchkit checkpoint save <name>\n/);
+    expect((await cli("help", "checkpoint", "create", "before-tax")).out).toBe(out);
+    expect((await cli("help", "checkpoint", "before-tax")).out).toBe((await cli("help", "checkpoint")).out);
+    expect((await cli("help", "diff", "products")).out).toBe((await cli("help", "diff")).out);
+  });
+
+  it("folds at the width of the terminal, but never inside a command", async () => {
+    expect((await cli("help", "env")).out).toContain('\n`eval "$(branchkit env)"`.\n');
+    const out: string[] = [];
+
+    await runCli(["help", "new"], { ...io, columns: 60, out: (line) => out.push(line) });
+    expect(Math.max(...out[0].split("\n").map((line) => line.length))).toBeLessThanOrEqual(60);
+  });
+
   it("has colours on a terminal, around the same text", async () => {
     for (const argv of [["help"], ["help", "merge"]]) {
       const out: string[] = [];

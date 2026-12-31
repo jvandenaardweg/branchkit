@@ -38,7 +38,7 @@ Clean up
 Settings
   config                      show the settings
   config set <name> on|off    change auto-prune or shared-ids
-  config share                put them in branchkit.json for your team
+  config share                share the env file and variable with your team
   hook install                let the env file follow when you switch branches
   hook remove                 take that out again
   skill                       print the guide for AI agents
@@ -81,6 +81,13 @@ export function coloured(text: string, color: boolean): string {
 /** A description as a sentence: in a list of commands the same words start with a small letter. */
 const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 
+/** `text` in lines of `width` columns, with what is between backticks on one of them: it can be copied then. */
+const folded = (text: string, width: number): string[] =>
+  wrap(
+    text.replaceAll(/`[^`]+`/g, (code) => code.replaceAll(" ", "\uE000")),
+    width
+  ).map((line) => line.replaceAll("\uE000", " "));
+
 /** The page of one command, in the style of the list. Commander's own names every option of all commands in full. */
 export function commandPage(command: Command, helper: Help): string {
   const without =
@@ -105,19 +112,19 @@ export function commandPage(command: Command, helper: Help): string {
     .filter(without("version"))
     .map((option) => [option.flags, option.description]);
 
-  // Commander has set it by now: the columns of the terminal, or 80 without one.
+  // Commander has set it by now, to what `program.ts` says.
   const width = Math.min(helper.helpWidth as number, 80);
   const column = Math.max(...[...own, ...shared].map(([name]) => name.length)) + 4;
 
   const rows = (items: string[][]): string[] =>
     items.flatMap(([name, description]) =>
-      wrap(description, Math.max(width - column, 20)).map((line, index) => (index === 0 ? `  ${name}` : "").padEnd(column) + line)
+      folded(description, Math.max(width - column, 20)).map((line, index) => (index === 0 ? `  ${name}` : "").padEnd(column) + line)
     );
 
   return [
     helper.commandUsage(command).replace(" [options]", ""),
     "",
-    ...wrap(sentence(command.description()), width),
+    ...folded(sentence(command.description()), width),
     "",
     ...(own.length === 0 ? [] : [...rows(own), ""]),
     "With every command",
