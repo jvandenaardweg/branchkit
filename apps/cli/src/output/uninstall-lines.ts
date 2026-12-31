@@ -75,11 +75,19 @@ function listed(names: string[]): string {
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
 }
 
-/** The databases that go, with their size as far as it is known. */
-export const doomedRows = (databases: DoomedDb[]): string[] =>
-  databases.length === 0
-    ? []
-    : table(databases.map(({ name, sizeBytes }) => [`  ${escaped(name)}`, sizeBytes === null ? "" : formatSize(sizeBytes)])).split("\n");
+/** The databases that go, under a sentence that says so, with their size as far as it is known. */
+export function doomedRows(databases: DoomedDb[]): string[] {
+  if (databases.length === 0) {
+    return [];
+  }
+
+  const rows = databases.map(({ name, sizeBytes }) => [`  ${escaped(name)}`, sizeBytes === null ? "" : formatSize(sizeBytes)]);
+
+  return [
+    databases.length === 1 ? "This database is about to be dropped:" : `These ${databases.length} databases are about to be dropped:`,
+    ...table(rows).split("\n"),
+  ];
+}
 
 /** `, which ~/blog still uses`: who else needs Branchkit; empty when nobody does. */
 export function usedByText(projects: OtherProject[], home: string): string {

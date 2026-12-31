@@ -87,6 +87,7 @@ branchkit uninstall
 data stay.
 
 ```text
+These 6 databases are about to be dropped:
   ckpt_shop_dev_add_sale_before_seed  7.7 MB
   shop_dev_add_sale                   7.7 MB
   shop_dev_bak_20261231072013         7.7 MB

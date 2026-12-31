@@ -28,9 +28,12 @@ describe("the databases that an uninstall drops", () => {
 
   it("are only a name and a size before the question", () => {
     expect(trimmed(doomedRows([db("shop_dev_a", { sizeBytes: 1024 * 1024 }), db("shop_snapshot", { kind: "copy" })]))).toEqual([
+      "These 2 databases are about to be dropped:",
       "  shop_dev_a     1.0 MB",
       "  shop_snapshot",
     ]);
+
+    expect(trimmed(doomedRows([db("shop_dev_a")]))).toEqual(["This database is about to be dropped:", "  shop_dev_a"]);
 
     expect(doomedRows([])).toEqual([]);
   });
