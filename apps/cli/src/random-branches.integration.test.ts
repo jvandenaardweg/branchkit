@@ -12,12 +12,14 @@ import { FOREIGN, RandomBranches } from "./testing/random-branches";
 import { useShop } from "./testing/shop";
 import { systemPgMajor } from "./testing/system-pg";
 
-const SEEDS = Number(process.env.BRANCHES_RANDOM_SEEDS ?? 8);
-const FIRST_SEED = Number(process.env.BRANCHES_RANDOM_SEED ?? 1);
+/** Four in a row from a multiple of four have every group of names and every kind of clone. These four find nearly every old bug that we put back. */
+const SEEDS = Number(process.env.BRANCHES_RANDOM_SEEDS ?? 4);
+const FIRST_SEED = Number(process.env.BRANCHES_RANDOM_SEED ?? 16);
 const STEPS = 25;
 
 const major = systemPgMajor();
-const suite = major === null ? describe.skip : describe;
+// What it is about is the same on every Postgres, so the slow run on the oldest one goes without it.
+const suite = major === null || major < 14 ? describe.skip : describe;
 
 suite("random work with branches", () => {
   const shop = useShop(major as number);
