@@ -133,7 +133,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
   it.each(["UTF8", "LATIN1"])("knows where the branch began for each column, whatever that is called, in %s", async (encoding) => {
     const { a } = await setUp(
       String.raw`CREATE TABLE t ("número" serial, "n\" serial, "n\0005" serial); INSERT INTO t SELECT g, g, g FROM generate_series(1, 3) g;
-        SELECT setval('"t_número_seq"', 7), setval('"t_n\_seq"', 8), setval('"t_n\0005_seq"', 9)`,
+        SELECT setval('"t_número_seq"', 7), setval(E'"t_n\\_seq"', 8), setval(E'"t_n\\0005_seq"', 9)`,
       `ENCODING '${encoding}' LOCALE 'C' TEMPLATE template0`
     );
 

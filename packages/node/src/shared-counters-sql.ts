@@ -49,9 +49,10 @@ export const COUNTERS_SQL = `WITH f AS (${FILLED_SQL})
 /** A key for an advisory lock on a sequence, that no lock of the project has. */
 const turnOf = (sequence: string): string => `${sequence} + (1112690259::bigint << 32)`;
 
-/** One of our functions. In pg_catalog it is in no dump, and no migration tool sees it. */
+/** One of our functions. In pg_catalog it is in no dump, and no migration tool sees it. It runs in the sessions of apps, which can have any settings. */
 const ours = (signature: string, returns: string, body: string, how = ""): string =>
-  `CREATE FUNCTION pg_catalog.branchkit_${signature} RETURNS ${returns} LANGUAGE plpgsql ${how} SET search_path = pg_catalog, pg_temp AS ${quoteLiteral(body)}`;
+  `CREATE FUNCTION pg_catalog.branchkit_${signature} RETURNS ${returns} LANGUAGE plpgsql ${how} SET search_path = pg_catalog, pg_temp
+    SET standard_conforming_strings = on SET quote_all_identifiers = off SET array_nulls = on AS ${quoteLiteral(body)}`;
 
 /** For a transaction that makes or drops what is ours: no event trigger of the project sees it. */
 export const QUIET_SQL =

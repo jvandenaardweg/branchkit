@@ -1,18 +1,16 @@
 /** The connections of a merge, and the SQL that all of its parts write. */
-import { Client, type QueryResultRow } from "pg";
+import type { Client, QueryResultRow } from "pg";
 
-import { clientConfigFor } from "../pg-client";
+import { clientConfigFor, newClient } from "../pg-client";
 import { SETTINGS_SQL } from "../snapshot-sync";
 import type { KeyColumn, Table } from "./catalog";
 
 /** Runs `fn` with a connection to each of `databases`, on which a value reads the same everywhere. */
 export async function withClients<T>(connectionString: string, databases: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
-  const clients = databases.map((database) => new Client(clientConfigFor(connectionString, database)));
+  const clients = databases.map((database) => newClient(clientConfigFor(connectionString, database)));
 
   try {
     for (const client of clients) {
-      // The query that runs into a lost connection reports it; an idle one must not crash the process.
-      client.on("error", () => {});
       await client.connect();
       await client.query(SETTINGS_SQL);
       // As in core's `pinSession`: ctrl+c then ends what runs here too.

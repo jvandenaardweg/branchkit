@@ -21,10 +21,10 @@ import { finished, pipeline } from "node:stream/promises";
 
 import { messageOf } from "@branchkit/core/errors";
 import type { SnapshotSync } from "@branchkit/core/pg-ports";
-import { Client, escapeLiteral, type QueryResultRow } from "pg";
+import { type Client, escapeLiteral, type QueryResultRow } from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
 
-import { clientConfigFor } from "./pg-client";
+import { clientConfigFor, newClient } from "./pg-client";
 
 /** Where a database stands: which one it is, the oldest transaction still running, and a hash of its schema. */
 interface Point {
@@ -73,8 +73,13 @@ const EXTENSIONS_SQL = `SELECT coalesce(string_agg(extname || ' ' || extversion,
 const START_POINT_SQL =
   "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
 
-/** What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. */
-export const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
+/**
+ * What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. The first ones stay
+ * the server's: a write can call functions of the project, for a computed column or a view, and Postgres reads their text with these.
+ * So no text in the SQL of a merge or a snapshot has a backslash, other than in an E''.
+ */
+export const SETTINGS_SQL = `RESET standard_conforming_strings; RESET array_nulls; RESET transform_null_equals;
+  SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
   ('lc_monetary', 'C'), ('timezone', 'UTC'), ('bytea_output', 'hex'), ('extra_float_digits', '3'), ('xmloption', 'content'), ('row_security', 'off'),
   ('statement_timeout', '0'), ('idle_in_transaction_session_timeout', '0'), ('lock_timeout', '2s')) AS settings(name, value)`;
 
@@ -414,10 +419,7 @@ const isBusy = (error: unknown): boolean => /due to (lock|statement) timeout/.te
 
 export function createSnapshotSync(connectionString: string, dumpSchema: (db: string) => Promise<string>): SnapshotSync {
   async function withDatabase<T>(db: string, fn: (client: Client) => Promise<T>): Promise<T> {
-    const client = new Client(clientConfigFor(connectionString, db));
-
-    // The query that runs into a lost connection reports it; an idle one must not crash the process.
-    client.on("error", () => {});
+    const client = newClient(clientConfigFor(connectionString, db));
 
     try {
       await client.connect();

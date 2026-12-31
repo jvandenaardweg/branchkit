@@ -166,7 +166,7 @@ const VARYING_SQL = `SELECT n.nspname AS schema, c.relname AS name, a.attname AS
   FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   LEFT JOIN pg_attrdef f ON f.adrelid = a.attrelid AND f.adnum = a.attnum
   LEFT JOIN LATERAL (SELECT bool_or(p.provolatile = 'v') AS random, bool_or(p.provolatile <> 'i') AS varies
-    FROM regexp_matches(f.adbin::text, ':funcid (\\d+)', 'g') AS m JOIN pg_proc p ON p.oid = m[1]::oid) d ON true
+    FROM regexp_matches(f.adbin::text, ':funcid ([0-9]+)', 'g') AS m JOIN pg_proc p ON p.oid = m[1]::oid) d ON true
   WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND (a.attidentity <> '' OR d.random
     OR a.atttypid IN ('timestamptz'::regtype, 'timestamp'::regtype, 'date'::regtype, 'time'::regtype, 'timetz'::regtype))`;
 
