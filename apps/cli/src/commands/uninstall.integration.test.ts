@@ -124,9 +124,11 @@ suite("uninstall against a real Postgres", () => {
     const refused = await cli(["uninstall", "--worktree", repo]);
 
     expect(refused.code).toBe(2);
+
     expect(refused.err).toMatch(
       /^These \d databases are about to be dropped:\n {2}ckpt_shop_dev_add_sale_before +[\d.]+ MB\n {2}shop_dev_add_sale +[\d.]+ MB\n/
     );
+
     expect(refused.err).toMatch(/\n {2}shop_dev_fix_tax +[\d.]+ MB\n/);
     expect(refused.err).toMatch(/\nThis DROPS \d databases\.\n/);
     expect(refused.err).not.toContain(".env");
