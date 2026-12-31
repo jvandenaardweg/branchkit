@@ -370,9 +370,9 @@ function SqlBlock({ statements }: { statements: SqlStatement[] }) {
   const toast = useToast();
 
   const copy = async () => {
-    const ok = await copyText(code);
-
-    toast(ok ? { title: "SQL copied" } : { description: "Could not copy the SQL to the clipboard.", title: "Copy failed", type: "error" });
+    if (await copyText(code)) {
+      toast({ title: "SQL copied" });
+    }
   };
 
   return (

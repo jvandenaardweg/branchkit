@@ -21,7 +21,7 @@ From the repo root (`pnpm install` once, Node >= 24):
 ```bash
 pnpm --filter=@branchkit/desktop dev        # electron-vite dev (HMR)
 pnpm --filter=@branchkit/desktop type-check
-pnpm --filter=@branchkit/desktop test       # vitest (main-process unit tests)
+pnpm --filter=@branchkit/desktop test       # vitest (the main process, and every screen in Chrome)
 ```
 
 ## Configure a project

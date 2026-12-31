@@ -50,8 +50,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       // Non-UI code only: main process, standalone CLI, and the shared IPC/domain
-      // contract. The renderer is validated via the launch smoke-test, not vitest —
-      // except its pure logic modules, opted into the gate file-by-file below.
+      // contract. The screens of the renderer have their browser tests, without a limit;
+      // its pure logic modules are opted into the gate file-by-file below.
       include: [
         "src/cli/**/*.ts",
         "src/main/**/*.ts",
