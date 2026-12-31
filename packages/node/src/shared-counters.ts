@@ -16,9 +16,9 @@
  */
 import { quoteIdent } from "@branchkit/core/data-diff";
 import { messageOf } from "@branchkit/core/errors";
-import { Client, type DatabaseError } from "pg";
+import type { Client, DatabaseError } from "pg";
 
-import { APPLICATION_NAME, clientConfigFor } from "./pg-client";
+import { APPLICATION_NAME, clientConfigFor, newClient } from "./pg-client";
 import {
   ASKED_SQL,
   BASE_SQL,
@@ -41,12 +41,7 @@ import { queryRow } from "./snapshot-sync";
 const quoted = (value: string): string => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
 async function withDatabases<T>(connectionString: string, names: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
-  const clients = names.map((name) => new Client(clientConfigFor(connectionString, name)));
-
-  for (const client of clients) {
-    // The query that runs into a lost connection reports it; an idle one must not crash the process.
-    client.on("error", () => {});
-  }
+  const clients = names.map((name) => newClient(clientConfigFor(connectionString, name)));
 
   try {
     await Promise.all(clients.map((client) => client.connect()));

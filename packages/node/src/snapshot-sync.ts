@@ -21,10 +21,10 @@ import { finished, pipeline } from "node:stream/promises";
 
 import { messageOf } from "@branchkit/core/errors";
 import type { SnapshotSync } from "@branchkit/core/pg-ports";
-import { Client, escapeLiteral, type QueryResultRow } from "pg";
+import { type Client, escapeLiteral, type QueryResultRow } from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
 
-import { clientConfigFor } from "./pg-client";
+import { clientConfigFor, newClient } from "./pg-client";
 
 /** Where a database stands: which one it is, the oldest transaction still running, and a hash of its schema. */
 interface Point {
@@ -414,10 +414,7 @@ const isBusy = (error: unknown): boolean => /due to (lock|statement) timeout/.te
 
 export function createSnapshotSync(connectionString: string, dumpSchema: (db: string) => Promise<string>): SnapshotSync {
   async function withDatabase<T>(db: string, fn: (client: Client) => Promise<T>): Promise<T> {
-    const client = new Client(clientConfigFor(connectionString, db));
-
-    // The query that runs into a lost connection reports it; an idle one must not crash the process.
-    client.on("error", () => {});
+    const client = newClient(clientConfigFor(connectionString, db));
 
     try {
       await client.connect();

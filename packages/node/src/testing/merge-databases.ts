@@ -9,6 +9,7 @@ import { type MergePlan, type MergeRequest, withMerge } from "../merge/merge";
 import type { TablePlan } from "../merge/plan";
 import type { MergeSide } from "../merge/state";
 import { type KeptMerge, keptMerges, undoMerge } from "../merge/undo";
+import { newClient } from "../pg-client";
 import { keepCounters, shareCounters } from "../shared-counters";
 import { POINT_SQL } from "../snapshot-sync";
 
@@ -31,10 +32,11 @@ export async function connect(url: string, database: string): Promise<Client> {
   const at = new URL(url);
 
   at.pathname = `/${database}`;
-  const client = new Client({ connectionString: at.toString() });
+  // With the settings that Branchkit's own have, whatever the server has: the SQL of these tests counts on them.
+  const client = newClient({ connectionString: at.toString() });
 
-  client.on("error", () => {});
   await client.connect();
+  await client.query("SET DateStyle = 'ISO'; SET TimeZone = 'UTC'");
 
   return client;
 }

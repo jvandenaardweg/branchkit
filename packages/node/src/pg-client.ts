@@ -5,6 +5,7 @@ import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import { CodedError, messageOf } from "@branchkit/core/errors";
 import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
+import { PLAIN_SESSION_SQL } from "@branchkit/core/plain-session";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { Client, type ClientBase, type ClientConfig, Pool } from "pg";
@@ -12,6 +13,23 @@ import { Client, type ClientBase, type ClientConfig, Pool } from "pg";
 import { pgConnectionParams, serverAddressOf } from "./pg-connection-url";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 import { tlsOptions } from "./pg-tls";
+
+/** A connection that is lost says so in an event too. The query that runs into it fails, and without a listener the event would end the process. */
+export function newClient(config: ClientConfig): Client {
+  const client = new Client(config);
+  const connect = client.connect.bind(client);
+
+  client.on("error", () => {});
+
+  client.connect = (async () => {
+    await connect();
+    await client.query(PLAIN_SESSION_SQL);
+
+    return client;
+  }) as Client["connect"];
+
+  return client;
+}
 
 export interface TestConnectionResult {
   /** Whether the role can CREATE DATABASE. */
@@ -191,11 +209,7 @@ const isOnlyMaintenance = (connectionString: string): boolean => dbNameFromConne
 export function createConnector(connectionString: string, options: ConnectorOptions = {}): PgConnector {
   return {
     async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
-      const client = new Client(clientConfigFor(connectionString, database, options.queryTimeoutMs));
-
-      // A forced drop of this database can end the connection between two queries: the next query
-      // then fails, but without a listener the event itself would end the process.
-      client.on("error", () => {});
+      const client = newClient(clientConfigFor(connectionString, database, options.queryTimeoutMs));
 
       try {
         await connected(client.connect(), connectionString);
@@ -221,10 +235,8 @@ export function createConnector(connectionString: string, options: ConnectorOpti
  */
 export function createDbLock(connectionString: string): DbLock {
   return async (key, fn, onWait) => {
-    const client = new Client({ ...clientConfigFor(connectionString, "postgres"), keepAlive: true });
-
-    // Losing this idle connection must not crash the process; `fn` then finishes unlocked.
-    client.on("error", () => {});
+    // When this one is lost, `fn` finishes unlocked.
+    const client = newClient({ ...clientConfigFor(connectionString, "postgres"), keepAlive: true });
 
     try {
       try {
@@ -289,7 +301,10 @@ export function createPooledConnector(connectionString: string, options: PooledC
     allowExitOnIdle: options.allowExitOnIdle ?? false,
     // The pool waits for it, but its types say that it returns nothing.
     // oxlint-disable-next-line typescript/no-misused-promises
-    onConnect: (client) => prepareMaintenance(client, isOnlyMaintenance(connectionString)),
+    onConnect: async (client) => {
+      await client.query(PLAIN_SESSION_SQL);
+      await prepareMaintenance(client, isOnlyMaintenance(connectionString));
+    },
   });
 
   // Idle-time errors (e.g. the server restarting while the connection is parked) must
