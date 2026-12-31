@@ -159,7 +159,7 @@ describe("help", () => {
     ["branches log", ["ls"]],
     ["commit save snapshot stash", ["checkpoint"]],
     ["checkpoints snapshots", ["checkpoint"]],
-    ["restore revert undo", ["checkpoint", "merge", "promote"]],
+    ["restore revert", ["checkpoint", "undo"]],
     ["fetch rebase", ["sync"]],
     ["push", ["merge"]],
     ["lock", ["protect"]],

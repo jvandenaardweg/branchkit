@@ -178,7 +178,6 @@ describe("mergeLines", () => {
 it("lists a merge that only settled conflicts as one without rows", () => {
   const [head, row] = keptLines(
     [{ from: "shop_dev_a", into: "shop_dev", mergedAt: "2026-01-01T10:00:00.000Z", tables: [] }],
-    "shop_dev",
     Date.parse("2026-01-01T12:00:00Z"),
     painter(false)
   );

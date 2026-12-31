@@ -22,6 +22,7 @@ Bring data over
   sync [branch]       bring what changed in the base into a branch
   merge [branch]      bring what a branch changed into the base
   promote [branch]    replace the whole base with a branch's database
+  undo [branch]       take back the last of these three
 Clean up
   rm [branch]         drop a branch's database
   prune               drop those of branches that are gone

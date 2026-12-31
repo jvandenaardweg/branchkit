@@ -39,6 +39,12 @@ const commandOf = (program: Command, verb: string): Command | undefined =>
 function meantOption(program: Command): string | null {
   const [verb, word] = program.args;
 
+  if (["merge", "promote", "sync"].includes(verb) && ["list", "undo"].includes(word)) {
+    return word === "undo"
+      ? "`branchkit undo` takes the last merge, sync or promote back"
+      : "`branchkit undo --list` shows which merges and syncs can be undone";
+  }
+
   const option = commandOf(program, verb)?.options.find(
     ({ hidden, long, optional, required }) => long === `--${word}` && !(hidden || optional || required)
   );
@@ -330,17 +336,15 @@ export function buildProgram(io: Io): Command {
     .description("say what a branch's database is for: `ls` shows that in place of the title of its pull request or its first commit")
     .action(run<[string[]]>(async (globals, words) => (await import("./commands/describe")).runDescribe(globals, io, words)));
 
-  for (const [verb, description, undone] of [
+  // How versions before `undo` took back what they did: scripts and notes for agents have these.
+  const oldUndo = (): Option => new Option("--undo").hideHelp();
+
+  for (const [verb, description] of [
     [
       "sync",
-      "bring what changed in the base since a branch began into the branch's database, and keep what the branch changed (experimental)",
-      "take the last sync of the branch back",
+      "bring what changed in the base since a branch began into the branch's database, and keep what the branch changed (experimental); `undo` takes it back",
     ],
-    [
-      "merge",
-      "bring what a branch changed into the base, and keep the rest of it (experimental)",
-      "take the last merge into the base back, or that of the branch you name; on a branch, the last merge or sync of it",
-    ],
+    ["merge", "bring what a branch changed into the base, and keep the rest of it (experimental); `undo` takes it back"],
   ] as const) {
     program
       .command(`${verb} [branch]`)
@@ -348,8 +352,8 @@ export function buildProgram(io: Io): Command {
       .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
       .option("--dry-run", "only show what it would do")
       .option("--plan <code>", "do only what was shown with this code, and stop when that changed since")
-      .option("--undo", undone)
-      .option("--list", "only show what can be undone")
+      .addOption(oldUndo())
+      .addOption(new Option("--list").hideHelp())
       .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
       .action(
         run<[string | undefined, MergeOptions]>(async (globals, name, opts) => {
@@ -372,11 +376,25 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("promote [branch]")
-    .description("replace the base with a copy of a branch's database, after a backup of the base (destructive; needs pg_dump/pg_restore)")
-    .option("--undo", "put back what the base was before the last promote, after a backup of what it is now")
+    .description(
+      "replace the base with a copy of a branch's database, after a backup of the base (destructive; needs pg_dump/pg_restore); `undo` takes it back"
+    )
+    .addOption(oldUndo())
     .action(
       run<[string | undefined, { undo?: boolean }]>(async (globals, branch, opts) =>
         (await import("./commands/promote")).runPromote(globals, io, branch, opts)
+      )
+    );
+
+  program
+    .command("undo [branch]")
+    .description(
+      "take back the last merge, sync or promote of a branch, or on the main branch the last merge or promote of any; says which one it is and asks first (destructive)"
+    )
+    .option("--list", "only show what can be undone")
+    .action(
+      run<[string | undefined, { list?: boolean }]>(async (globals, branch, opts) =>
+        (await import("./commands/undo")).runUndo(globals, io, branch, opts)
       )
     );
 

@@ -189,12 +189,12 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
 
     // An option without its dashes reads as such a name.
     for (const [words, option] of [
-      ["merge undo", "merge --undo"],
-      ["sync list", "sync --list"],
-      ["pull dry-run", "sync --dry-run"],
-      ["promote undo", "promote --undo"],
+      ["pull dry-run", "As an option it is `branchkit sync --dry-run`"],
+      ["merge undo", "`branchkit undo` takes the last merge, sync or promote back"],
+      ["sync list", "`branchkit undo --list` shows which merges and syncs can be undone"],
+      ["promote undo", "`branchkit undo` takes the last merge, sync or promote back"],
     ]) {
-      expect((await here(...words.split(" "))).err, words).toContain(`\nAs an option it is \`branchkit ${option}\``);
+      expect((await here(...words.split(" "))).err, words).toContain(`\n${option}`);
     }
 
     for (const words of ["merge take", "rm undo"]) {

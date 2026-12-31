@@ -46,12 +46,24 @@ function parseShape(text: string): Shape {
 
 const page = readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "docs", "json-output.md"), "utf8");
 
-/** The block below the heading of a command, by its name with its arguments: `diff <table>`. One heading can name several commands. */
+/**
+ * The block below the heading of a command, by its name with its arguments: `diff <table>`. One heading can name several commands,
+ * and a command whose result depends on what it did has several headings: `undo` of a promote.
+ */
 export const documented = new Map(
   [...page.matchAll(/^#### (.+)\n\n```text\n(\{[^`]*\})\n```$/gm)].flatMap(([, names, shape]) =>
-    [...names.matchAll(/`([^`]+)`/g)].map(([, name]) => [name, parseShape(shape)] as const)
+    [...names.matchAll(/`([^`]+)`( of a \w+)?/g)].map(([, name, what = ""]) => [`${name}${what}`, parseShape(shape)] as const)
   )
 );
+
+/** What the options of earlier versions print, which only have a sentence there. */
+const OLD_SHAPES = Object.entries({
+  "merge --list": "{merges: [{from, into, mergedAt, tables}]}",
+  "merge --undo": "{undone, from, into, tables}",
+  "promote --undo": "{undone, base, restored, backup}",
+  "sync --list": "{merges: [{from, into, mergedAt, tables}]}",
+  "sync --undo": "{undone, from, into, tables}",
+}).map(([name, shape]) => [name, parseShape(shape)] as const);
 
 /** Where `value` has other keys than `shape`. */
 function mismatches(shape: Shape, value: unknown, path = ""): string[] {
@@ -102,7 +114,7 @@ function check(argv: string[], code: number, printed: string[]): void {
     : // Bare `branchkit` prints the list.
       (words.find((word) => VERBS.has(word)) ?? (words.length === 0 ? "ls" : undefined));
 
-  const shapes = [...documented].filter(([name]) => name === verb || name.startsWith(`${verb} `));
+  const shapes = [...documented, ...OLD_SHAPES].filter(([name]) => name === verb || name.startsWith(`${verb} `));
   const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
 
   if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {

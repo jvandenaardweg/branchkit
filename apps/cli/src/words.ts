@@ -111,10 +111,7 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
   ],
   [["commit", "save", "stash"], KEEP],
   [["checkpoints"], "`branchkit checkpoint ls` lists the saved states of this branch's database"],
-  [
-    ["restore", "revert", "undo"],
-    `${GO_BACK}. \`branchkit merge --undo\` takes the last merge back, and \`branchkit promote --undo\` the last promote`,
-  ],
+  [["restore", "revert"], `${GO_BACK}. \`branchkit undo\` takes the last merge, sync or promote back`],
   [["fetch", "rebase"], "`branchkit sync` brings what changed in the base into this branch's database"],
   [["push"], "`branchkit merge` brings what this branch changed into the base"],
   [["lock"], PROTECT],

@@ -38,7 +38,7 @@ dev database or another branch has data that you want to keep too, [merge the br
    ```text
    promoted shop_dev_add_sale into shop_dev
      the old shop_dev is kept as shop_dev_bak_20261229081843
-     To go back to it: branchkit promote --undo
+     To go back to it: branchkit undo
    ```
 
 The branch keeps its database, and other branches stay as they are. The next `branchkit new` starts from the new dev
@@ -49,10 +49,13 @@ If you ask your coding agent for a promote, it first names the rows that you wou
 ## Take a promote back
 
 ```bash
-branchkit promote --undo
+branchkit undo
 ```
 
-This puts the backup back, and first makes a backup of what your dev database is by then. Like the promote itself, it closes
+Run this on your main branch, or on the branch that you promoted. When you merged or synced something after the promote, `undo` takes that back
+first. It says which one it is, and asks before it does anything.
+
+For a promote, it puts the backup back, and first makes a backup of what your dev database is by then. Like the promote itself, it closes
 the connections to your dev database for a moment.
 
 To put an older one back, or to drop a backup, run `branchkit`, select it and press `enter`.

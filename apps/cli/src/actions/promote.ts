@@ -133,13 +133,21 @@ export async function promoteBranchDb(context: CliContext, source: string, workt
 }
 
 /**
- * The backup that `promote --undo` puts back, and the question to ask first: what the base was before the last promote. It goes
+ * The backup that undoing a promote puts back, and the question to ask first: what the base was before the last promote. It goes
  * by what the base says of itself: the newest backup can be of another moment, and one that is back already is not undone again.
  */
 export async function planPromoteUndo(context: CliContext): Promise<{ backup: string; question: string }> {
   const { ctx, naming } = context;
   const { baseDbName } = naming;
-  const { oldBase, promotedAt = "", promotedFrom, restoredAt = "", restoredFrom } = await readDbMeta(ctx.connector, baseDbName);
+  const {
+    mergedAt = "",
+    mergedFrom,
+    oldBase,
+    promotedAt = "",
+    promotedFrom,
+    restoredAt = "",
+    restoredFrom,
+  } = await readDbMeta(ctx.connector, baseDbName);
   const age = (at: string): string => formatAge(at, Date.now());
 
   if (promotedFrom === undefined) {
@@ -162,7 +170,9 @@ export async function planPromoteUndo(context: CliContext): Promise<{ backup: st
   }
 
   await assertBaseCanBeBackup(ctx, "restore");
-  const question = `This REPLACES ${baseDbName} with ${oldBase}, which it was before ${promote}, and disconnects its clients. ${baseDbName} as it is now is backed up first.`;
+  // A promote starts the record of the base anew, so this one came after it.
+  const since = mergedFrom === undefined ? "" : ` What was merged from ${mergedFrom} ${age(mergedAt)} is then only in that backup.`;
+  const question = `This REPLACES ${baseDbName} with ${oldBase}, which it was before ${promote}, and disconnects its clients. ${baseDbName} as it is now is backed up first.${since}`;
 
   return { backup: oldBase, question };
 }

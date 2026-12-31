@@ -122,7 +122,7 @@ suite("merge when something is off", () => {
         `  just now  ${other}   shop  1 new`,
         `  just now  ${own}  shop  2 new · 1 deleted`,
         "",
-        "To undo one into shop: `branchkit merge --undo <from>`. One into a branch: `branchkit sync --undo <into>`.",
+        "To undo one: `branchkit undo <branch>`, also with the name of its database.",
         ...limit.split("\n"),
       ]);
 
@@ -151,7 +151,7 @@ suite("merge when something is off", () => {
 
       const code = "NOTHING_TO_UNDO";
       const already = `there is no merge of ${own} into shop that can be undone. Only the last merge of a branch can, where a sync of it counts too. A migration that changes the tables ends that, and so does a later merge into shop that can't be undone itself`;
-      const others = "\n`branchkit merge --list` shows what can be undone, and how";
+      const others = "\n`branchkit undo --list` shows what can be undone, and how";
 
       expect(await undo("feature")).toEqual({ code: 2, json: { code, error: already + others, refused: true } });
       // By the name that the list has for it, which is the last one now.
@@ -656,14 +656,14 @@ suite("merge when something is off", () => {
         expect(asked.err).toContain(`shop into ${own}\n\n  TABLE     ROWS\n  products  1 changed\n`);
 
         expect(asked.err).toContain(
-          `This writes these changes to ${own}. \`branchkit sync --undo\` takes them back.\nSync is experimental.\naborted`
+          `This writes these changes to ${own}. \`branchkit undo\` takes them back.\nSync is experimental.\naborted`
         );
 
         expect((await cli(["sync", "feature", "--worktree", project.repo], false)).err).toContain(
-          "`branchkit sync --undo feature` takes them back"
+          "`branchkit undo feature` takes them back"
         );
 
-        expect((await cli(["merge", "--worktree", project.feature], false)).err).toContain("`branchkit merge --undo` takes them back");
+        expect((await cli(["merge", "--worktree", project.feature], false)).err).toContain("`branchkit undo` takes them back");
 
         expect((await ran(["sync"])).out).toBe(`synced shop into ${own}\n\n  TABLE     ROWS\n  products  1 changed`);
         expect(await product(own)).toEqual({ name: "Big lamp", price: 50 });

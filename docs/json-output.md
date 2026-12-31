@@ -67,9 +67,8 @@ Go to a command:
   [`checkpoint rm`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm), [`checkpoint ls`](#checkpoint-ls)
 - Looking: [`status`](#status), [`check`](#check), [`diff`](#diff), [`diff <table>`](#diff-table),
   [`diff <table> <id>`](#diff-table-id), [`ls`](#ls-and-tree), [`tree`](#ls-and-tree)
-- Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`merge --undo`](#merge---undo-and-sync---undo),
-  [`sync --undo`](#merge---undo-and-sync---undo), [`merge --list`](#merge---list-and-sync---list),
-  [`sync --list`](#merge---list-and-sync---list), [`promote`](#promote), [`promote --undo`](#promote---undo)
+- Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`promote`](#promote), [`undo`](#undo-of-a-merge-or-sync),
+  [`undo` of a promote](#undo-of-a-promote), [`undo --list`](#undo---list)
 - Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`changelog`](#changelog)
 
 ### Databases
@@ -254,7 +253,7 @@ In `row`, `base` or `branch` is null for a side without the row. Long values are
 | Field | What it has |
 |---|---|
 | `databases` | A flat list with every database, also the snapshot. |
-| `startCopies` | The older copies of your dev database that a merge or `promote --undo` still needs. `usedBy` says which databases began with one. |
+| `startCopies` | The older copies of your dev database that a merge or an `undo` still needs. `usedBy` says which databases began with one. |
 | `worktrees` | Every linked worktree. One with `database: null` and `usesBase: false` has a user who has not chosen yet. |
 | `about` | [What the branch is about](find-branches.md#what-a-branch-is-about), or null. It is also in each of `databases`. |
 
@@ -305,20 +304,6 @@ Each of `conflicts` has what you need to settle it:
 | `kind`, `because` | What clashes. A `kind` with `replaced-` means that your dev database was replaced since. |
 | `values` | The row as it was (`start`), and as it is in the `base` and in the `branch`. |
 
-#### `merge --undo` and `sync --undo`
-
-```text
-{undone, from, into, tables}
-```
-
-#### `merge --list` and `sync --list`
-
-```text
-{merges: [{from, into, mergedAt, tables}]}
-```
-
-The newest is first. It has the merges in both directions.
-
 #### `promote`
 
 ```text
@@ -328,13 +313,32 @@ The newest is first. It has the merges in both directions.
 `diff.data.totals.baseRowsLost` counts the rows of your dev database that are now only in the backup. `diff` is null when the
 comparison failed.
 
-#### `promote --undo`
+#### `undo` of a merge or sync
+
+```text
+{undone, from, into, tables}
+```
+
+`merge --undo` and `sync --undo`, from earlier versions, print this too.
+
+#### `undo` of a promote
 
 ```text
 {undone, base, restored, backup}
 ```
 
-`restored` is the backup that was put back, and `backup` what your dev database was until then.
+`restored` is the backup that was put back, and `backup` what your dev database was until then. `promote --undo`, from
+earlier versions, prints this too.
+
+#### `undo --list`
+
+```text
+{merges: [{from, into, mergedAt, tables}],
+ promote: {from, promotedAt, backup}}
+```
+
+The newest merge is first. It has the merges in both directions. `promote` is the last promote, or null when that can't be
+undone. `merge --list` and `sync --list`, from earlier versions, print only `merges`.
 
 ### Setup and updates
 

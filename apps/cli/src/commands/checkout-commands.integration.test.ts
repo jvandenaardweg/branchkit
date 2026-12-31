@@ -692,7 +692,7 @@ suite("the commands of a checkout when something is off", () => {
       const promoted = await inFeature(["promote"], true);
 
       expect(promoted.out).toMatch(
-        /^promoted shop_dev_feature into shop\n {2}the old shop is kept as (\S+)\n {2}To go back to it: branchkit promote --undo$/
+        /^promoted shop_dev_feature into shop\n {2}the old shop is kept as (\S+)\n {2}To go back to it: branchkit undo$/
       );
 
       const backup = (await dbNames()).find((name) => name.includes("_bak_"));

@@ -47,6 +47,7 @@ the one your main branch uses.
 | `merge [branch]` | Experimental. [Bring the rows that a branch changed](merge.md) into your dev database, and keep the rest of it. **Can replace or delete rows.** |
 | `sync [branch]` | Experimental. Bring what changed in your dev database [into the branch](merge.md#bring-your-dev-databases-changes-into-a-branch), and keep what the branch changed. **Can replace or delete rows.** |
 | `promote [branch]` | [Replace your dev database](promote.md) with a copy of the branch's database, after a backup. **Drops data.** |
+| `undo [branch]` | Take back the last [merge or sync](merge.md#take-a-merge-back) or [promote](promote.md#take-a-promote-back). It says which one it is, and asks first. **Can replace or delete rows.** |
 
 ## Clean up
 
@@ -108,8 +109,7 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--take <side>` | `merge`, `sync` | [Say who wins a conflict](merge.md#when-both-sides-changed-a-row): `base` or `branch`. |
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
-| `--list` | `merge`, `sync` | Show what can be undone. |
-| `--undo` | `merge`, `sync`, `promote` | Take back [a merge or sync](merge.md#take-a-merge-back), or [a promote](promote.md#take-a-promote-back). |
+| `--list` | `undo` | [Show what can be undone](merge.md#take-back-an-older-one). |
 | `--check` | `update` | Show what changed, without installing it. |
 
 ## Name another branch
@@ -127,7 +127,7 @@ In `diff`, the branch can also come after the table: `branchkit diff products ad
 `merge <branch>` is the exception. It has to run on your main branch, or with `--worktree main`.
 
 For most commands, the branch you name has to be checked out in a folder. These also work without that: `status`, `diff`,
-`describe`, `merge`, `sync`, `protect`, `unprotect`, `rm` and `checkpoint ls`.
+`describe`, `merge`, `sync`, `undo`, `protect`, `unprotect`, `rm` and `checkpoint ls`.
 
 ## Exit codes
 
@@ -149,8 +149,8 @@ A command has git's name where it does to your data what git does to your code, 
 | `git worktree add`, `git checkout -b` | `new` | Git makes the branch, Branchkit its database. Run it in the new worktree, or on the new branch. |
 | `git status` | `status` | |
 | `git diff main` | `diff`, `diff main` | On your main branch: `diff <branch>`. |
-| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It goes into your dev database. Only `merge main` on a branch goes into the branch, as `sync` does. `merge --undo` takes it back. |
-| `git merge main`, `git pull`, `git rebase main` | `sync` | It always goes into the branch. `sync --undo` takes it back. |
+| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It goes into your dev database. Only `merge main` on a branch goes into the branch, as `sync` does. `undo` takes it back. |
+| `git merge main`, `git pull`, `git rebase main` | `sync` | It always goes into the branch. `undo` takes it back. |
 | `git stash`, `git commit` | `checkpoint save <name>` | A database has no history. Only a checkpoint can bring back what was in it. |
 | `git restore`, `git stash apply` | `checkpoint restore <name>` | |
 | `git reset --hard main` | `reset` | You get your dev database as it is now, not as it was when the branch began. |
@@ -171,5 +171,12 @@ If you type another word that can only mean one command, Branchkit runs that one
 | `pull` | `sync` |
 | `upgrade` | `update` |
 | `hooks` | `hook` |
+
+Earlier versions had other words for some commands. Those still work:
+
+| You used to type | Now it is |
+|---|---|
+| `merge --undo`, `sync --undo` or `promote --undo` | `undo` |
+| `merge --list` or `sync --list` | `undo --list` |
 
 For another word of git, such as `checkout`, it says what to use.

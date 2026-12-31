@@ -666,17 +666,15 @@ suite("the interactive view against a real Postgres", () => {
 
       expect(shown).toContainEqual(
         expect.stringMatching(
-          /shop_dev_feature into shop TABLE ROWS person 1 changed .*`branchkit merge --undo feature` takes them back\. Continue\? \[y\/N\]/
+          /shop_dev_feature into shop TABLE ROWS person 1 changed .*`branchkit undo feature` takes them back\. Continue\? \[y\/N\]/
         )
       );
 
       expect(shown).toContainEqual(expect.stringContaining("cancelled"));
 
-      expect(shown).toContainEqual(
-        expect.stringContaining("merged shop_dev_feature into shop — `branchkit merge --undo feature` takes it back")
-      );
+      expect(shown).toContainEqual(expect.stringContaining("merged shop_dev_feature into shop — `branchkit undo feature` takes it back"));
 
-      expect(last).toContain("synced shop into shop_dev_feature — `branchkit sync --undo feature` takes it back");
+      expect(last).toContain("synced shop into shop_dev_feature — `branchkit undo feature` takes it back");
       expect([await names("shop"), await names("shop_dev_feature")]).toEqual(["1A 2b 3c", "1A 2b 3c"]);
 
       const again = await view(project.feature, [at("feature"), pick("merge"), ...key("y")]);

@@ -63,9 +63,9 @@ moment, and an app that can't handle that has to start again:
 | `checkpoint save`, `checkpoint restore`, `reset` | The database of the branch. |
 | `new --from <branch>` | The database that it copies. |
 | `rm` | The database that it drops. |
-| `promote`, `promote --undo`, putting a backup back | Your dev database. |
+| `promote`, `undo` of a promote, putting a backup back | Your dev database. |
 
-`new`, `diff`, `merge`, `sync`, their `--undo` and `checkpoint rm` close none. `prune` leaves a database alone when something
+`new`, `diff`, `merge`, `sync`, the `undo` of those two and `checkpoint rm` close none. `prune` leaves a database alone when something
 is connected to it.
 
 ## The databases on your server

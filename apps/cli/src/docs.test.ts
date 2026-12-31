@@ -20,11 +20,11 @@ it.each(pages)("names only commands and options that exist in %s", (file) => {
 
 it("finds a command and an option that don't exist", () => {
   const text =
-    "`branchkit nowhere` and `branchkit checkpoint keep x`\n\n```bash\ncd shop && branchkit new --quick\n```\n\n  ```bash\n  branchkit undo\n  ```\n";
+    "`branchkit nowhere` and `branchkit checkpoint keep x`\n\n```bash\ncd shop && branchkit new --quick\n```\n\n  ```bash\n  branchkit redo\n  ```\n";
 
   expect(commandsIn(text).flatMap(wrongWith)).toEqual([
     "new --quick: there is no --quick",
-    "undo: there is no undo",
+    "redo: there is no redo",
     "nowhere: there is no nowhere",
     "checkpoint keep x: there is no checkpoint keep",
   ]);
