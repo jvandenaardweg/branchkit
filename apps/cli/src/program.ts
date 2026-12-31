@@ -17,6 +17,7 @@ import { commandPage, helpList } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { isYes, yesNoText } from "./output/question";
+import { messageText } from "./output/result-text";
 import { painter } from "./output/text-width";
 import { systemName, VERSION } from "./version";
 import { insteadOf, insteadOfCheckpoint, nearestVerb, understood } from "./words";
@@ -105,8 +106,12 @@ function withAdvice(program: Command, error: string): string {
 const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
   Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Ask first, then pass ${flags ?? "--yes"}`, { code: "NEEDS_YES" }));
 
-export function defaultIo(): Io {
-  const color = process.stdout.isTTY && !process.env.NO_COLOR;
+/** `plain`: without a color, also on a terminal. */
+export function defaultIo({ plain = false } = {}): Io {
+  const wantsColor = !(plain || process.env.NO_COLOR);
+  const color = process.stdout.isTTY && wantsColor;
+  // On its own: the result can go to a file while what went wrong is still on the terminal, and the other way around.
+  const paintMessage = painter(process.stderr.isTTY && wantsColor);
   const moving = movingLine(process.stderr, color);
   // An empty line sets questions apart from what is above and below them; there is none between two of them.
   let isAfterAnswer = false;
@@ -165,7 +170,7 @@ export function defaultIo(): Io {
         rl.close();
       }
     },
-    err: (line) => printOn(process.stderr, line),
+    err: (line) => printOn(process.stderr, messageText(line, paintMessage)),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     // Both: a pager or a file gets the result, and the line would run through the pager's screen.
     loading: process.stdout.isTTY && process.stderr.isTTY ? moving.show : undefined,
@@ -683,7 +688,7 @@ function wantsJson(argv: string[]): boolean {
  * Run one invocation; never rejects — every outcome is an exit code. With --json, stdout gets one object whatever happens:
  * the result, or `{error, code, refused}` when there is none.
  */
-export async function runCli(typed: string[], given: Io = defaultIo()): Promise<number> {
+export async function runCli(typed: string[], given: Io = defaultIo({ plain: wantsJson(typed) })): Promise<number> {
   const { argv, note } = understood(typed);
   let hasResult = false;
 
