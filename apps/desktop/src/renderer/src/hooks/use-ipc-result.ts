@@ -3,8 +3,8 @@ import { type DependencyList, useEffect } from "react";
 /**
  * Runs `load` (an IPC read) whenever `deps` change and hands its result to `onResult` — or
  * a failure to `onError` — unless the deps changed again or the component unmounted first,
- * so a slow reply can never overwrite newer state. Without `onError` a rejection propagates
- * unhandled, as a bare `.then` would.
+ * so a slow reply can never overwrite newer state. Without `onError` a rejection is
+ * unhandled, and `reportUnhandled` shows it.
  */
 export function useIpcResult<T>(
   load: () => Promise<T>,

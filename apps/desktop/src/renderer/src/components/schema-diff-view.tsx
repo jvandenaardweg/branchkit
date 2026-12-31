@@ -23,7 +23,7 @@ import { useToast } from "./ui/toast";
 const SQL_THEME: PrismTheme = {
   plain: { color: "var(--foreground)" },
   styles: [
-    { types: ["keyword"], style: { color: "var(--purple)" } },
+    { types: ["keyword"], style: { color: "var(--purple-bright)" } },
     { types: ["string", "char", "variable"], style: { color: "var(--green)" } },
     { types: ["number", "boolean"], style: { color: "var(--amber-bright)" } },
     { types: ["comment"], style: { color: "var(--muted-foreground)", fontStyle: "italic" } },

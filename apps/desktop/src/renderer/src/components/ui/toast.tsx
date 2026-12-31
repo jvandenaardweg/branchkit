@@ -1,5 +1,7 @@
 import { toast } from "@branchkit/ui/components/sonner";
 
+import { ERROR_MS } from "../../lib/report-failure";
+
 /** Toast kind — drives the type-matching colored icon rendered by the shared <Toaster>. */
 type ToastType = "success" | "error" | "warning" | "info";
 
@@ -15,7 +17,7 @@ interface ToastSpec {
  * warnings can carry a sentence of failure detail that 5s doesn't cover. success/info keep
  * the Sonner `<Toaster>` default (5s) by leaving `duration` undefined.
  */
-const TOAST_DURATIONS: Partial<Record<ToastType, number>> = { error: 12_000, warning: 8000 };
+const TOAST_DURATIONS: Partial<Record<ToastType, number>> = { error: ERROR_MS, warning: 8000 };
 
 // Module-level so useToast() is referentially stable: the dispatcher is a dep of
 // use-action-runner's `run` useCallback, which feeds the topology context value and

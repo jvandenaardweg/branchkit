@@ -1,23 +1,52 @@
 import { resolve } from "node:path";
 
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
 import { skipGitStarter } from "../../packages/core/src/testing/fast-git";
 
 skipGitStarter();
 
-// Main-process + CLI unit tests only (topology assembly, config store, action
-// runner, CLI commands). The renderer is validated via a launch smoke-test, not vitest.
+// "node": the main process and the CLI. "browser": every screen of the renderer in a real Chrome, with a main process that is made up.
 export default defineConfig({
   resolve: {
     alias: {
+      "@renderer": resolve(import.meta.dirname, "src/renderer/src"),
       "@shared": resolve(import.meta.dirname, "src/shared"),
     },
   },
   test: {
-    globals: true,
-    environment: "node",
-    include: ["src/cli/**/*.test.ts", "src/main/**/*.test.ts", "src/shared/**/*.test.ts", "src/renderer/src/lib/**/*.test.ts"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "node",
+          globals: true,
+          environment: "node",
+          include: ["src/cli/**/*.test.ts", "src/main/**/*.test.ts", "src/shared/**/*.test.ts", "src/renderer/src/lib/**/*.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        plugins: [react(), tailwindcss()],
+        test: {
+          name: "browser",
+          include: ["src/renderer/**/*.browser.test.tsx"],
+          browser: {
+            enabled: true,
+            headless: true,
+            // The Chrome that is on the computer already. GitHub's runners have it too.
+            provider: playwright({ launchOptions: { channel: "chrome" } }),
+            instances: [{ browser: "chromium" }],
+            screenshotFailures: false,
+            // The size that the window opens with.
+            viewport: { width: 1280, height: 800 },
+          },
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       // Non-UI code only: main process, standalone CLI, and the shared IPC/domain
