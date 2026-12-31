@@ -415,7 +415,7 @@ export function matchWorktreeDb(
 
   if (isForeign) {
     throw new RefusalError(
-      `refusing to use "${dbName}": it was made for the branch ${recorded} of another clone — rename this branch, or drop it with \`branchkit rm ${dbName}\``,
+      `refusing to use "${dbName}": it was made for the branch ${recorded} of another clone — rename this branch, or drop that database`,
       { code: "NAME_TAKEN" }
     );
   }

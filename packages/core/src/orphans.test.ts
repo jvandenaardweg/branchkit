@@ -125,6 +125,13 @@ describe("judgeOrphans", () => {
     expect(judge([theirs], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: ["shop_dev_a clone /code/a"] });
   });
 
+  it("mentions one that was made for a branch of another clone, when only the name of a branch here makes the same one", () => {
+    const theirs = { ...db("a", "a", { worktreeBranch: "a", worktreeRepo: "repo_bbbbbbbbbbbb" }), madeElsewhere: true };
+
+    expect(judge([theirs], { worktrees: [main, worktree("A")] }).skipped).toEqual(["shop_dev_a clone /code/a"]);
+    expect(judge([theirs], { worktrees: [main, worktree("a")] }).skipped).toEqual([]);
+  });
+
   it("never takes the base, the snapshot, a backup or a shadow for one", () => {
     // With this base, the names of its backups start with the prefix of its branches.
     const own = defaultNamingForBase("shop_dev");
