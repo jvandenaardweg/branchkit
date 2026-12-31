@@ -68,7 +68,15 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { FormCheckboxField, FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
 import { Page } from "./ui/page";
 import { SectionHeader, SectionTitle } from "./ui/section-header";
-import { type SaveState, SaveStatus, SettingRow, SettingsNav, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
+import {
+  type SaveState,
+  SaveStatus,
+  SettingRow,
+  SettingsNav,
+  type SettingsNavItem,
+  SettingsSection,
+  SettingSwitch,
+} from "./ui/settings-layout";
 import { StepIndicator } from "./ui/step-indicator";
 import { useToast } from "./ui/toast";
 
@@ -666,8 +674,8 @@ function CheckboxSection() {
     <Card>
       <SectionTitle>Checkbox</SectionTitle>
       <div className="flex items-center gap-3">
-        <Checkbox checked={bare} onCheckedChange={setBare} />
-        <Checkbox checked disabled onCheckedChange={() => {}} />
+        <Checkbox aria-label="Bare" checked={bare} onCheckedChange={setBare} />
+        <Checkbox aria-label="Disabled" checked disabled onCheckedChange={() => {}} />
         <span className="text-muted-foreground text-xs">bare + disabled</span>
       </div>
       <CheckboxField
@@ -688,9 +696,9 @@ function SwitchSection() {
     <Card>
       <SectionTitle>Switch</SectionTitle>
       <div className="flex items-center gap-3">
-        <Switch checked={on} onCheckedChange={setOn} />
-        <Switch checked disabled onCheckedChange={() => {}} />
-        <Switch checked={false} disabled onCheckedChange={() => {}} />
+        <Switch aria-label="On" checked={on} onCheckedChange={setOn} />
+        <Switch aria-label="Disabled, on" checked disabled onCheckedChange={() => {}} />
+        <Switch aria-label="Disabled, off" checked={false} disabled onCheckedChange={() => {}} />
         <span className="text-muted-foreground text-xs">
           on · disabled-on · disabled-off — persistent boolean preferences (settings toggles).
         </span>
@@ -1184,7 +1192,7 @@ function SettingsLayoutSection() {
               layout="stacked"
             />
             <SettingRow
-              control={<Switch checked={show} onCheckedChange={setShow} />}
+              control={<SettingSwitch checked={show} onCheckedChange={setShow} />}
               description="Inline layout right-aligns the control."
               label="Also create a shadow database"
             />

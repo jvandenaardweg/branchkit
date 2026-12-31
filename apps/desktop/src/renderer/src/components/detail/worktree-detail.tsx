@@ -64,8 +64,9 @@ export function WorktreeHeaderTitle({ verdict, worktree }: { verdict: WorktreeVe
         </Badge>
       ) : null}
       {worktree.dbExists && pinned ? (
-        <Badge aria-label="Protected" className="shrink-0" tone="green">
+        <Badge className="shrink-0" tone="green">
           <LockIcon aria-hidden className="size-3" />
+          <span className="sr-only">Protected</span>
         </Badge>
       ) : null}
     </>
@@ -421,6 +422,7 @@ const DIFF_TONE_TEXT = { amber: "text-amber", green: "text-green", red: "text-re
 
 /** Shared shape for the two on-demand data-diff consumers below. */
 interface DataDiffFetch {
+  error?: string;
   payload: DataDiffPayload | null;
   state: "error" | "loading" | "ready";
 }
@@ -451,9 +453,9 @@ function useDataDiff(active: boolean, projectId: string, worktreePath: string, r
           setFetch(result ? { payload: result, state: "ready" } : { payload: null, state: "error" });
         }
       },
-      () => {
+      (error: unknown) => {
         if (!cancelled) {
-          setFetch({ payload: null, state: "error" });
+          setFetch({ error: error instanceof Error ? error.message : String(error), payload: null, state: "error" });
         }
       }
     );
@@ -507,14 +509,14 @@ function DataVsBaseSection({
   const now = useNow(30_000);
   const [opened, setOpened] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const { payload, state } = useDataDiff(opened, projectId, worktree.path, refreshKey);
+  const { error, payload, state } = useDataDiff(opened, projectId, worktree.path, refreshKey);
   const line = payload ? dataDiffSummaryLine(payload.summary) : null;
   const topTables = payload ? payload.summary.tables.filter((table) => table.status !== "identical").slice(0, 5) : [];
 
   return (
     <Collapsible label="Data vs base" onOpenChange={(open) => setOpened((prior) => prior || open)}>
       {state === "loading" ? <p className="text-faint text-xs">Comparing with base…</p> : null}
-      {state === "error" ? <p className="text-faint text-xs">Data comparison unavailable.</p> : null}
+      {state === "error" ? <p className="text-faint text-xs">Data comparison unavailable{error ? `: ${error}` : "."}</p> : null}
       {payload && line ? (
         <>
           <p className={cn("text-xs", DIFF_TONE_TEXT[line.tone])}>{line.text}</p>

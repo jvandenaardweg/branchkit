@@ -1,13 +1,13 @@
 import { Button } from "@branchkit/ui/components/button";
 import { SimpleSelect } from "@branchkit/ui/components/select-simple";
-import { Switch } from "@branchkit/ui/components/switch";
 import { type CliInstallStatus, DEFAULT_REFRESH_INTERVAL_MS, type LoginItemState, REFRESH_INTERVAL_OPTIONS_MS } from "@shared/api";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useCachedIpcValue } from "../hooks/use-cached-ipc-value";
+import { reportFailure } from "../lib/report-failure";
 import { CliDemoTerminal } from "./cli-demo-terminal";
 import { SettingsIcon, TerminalIcon } from "./icons";
-import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
+import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection, SettingSwitch } from "./ui/settings-layout";
 import { useToast } from "./ui/toast";
 
 const SECTIONS: { value: string; label: string; icon: SettingsNavItem["icon"]; description: ReactNode }[] = [
@@ -122,12 +122,6 @@ function GeneralSection() {
     "Couldn't update the refresh interval."
   );
 
-  // The pending-approval / error copy live in the row's description; id them so the Switch can
-  // point aria-describedby at whichever is currently shown.
-  const helperId = useId();
-  const approvalId = `${helperId}-approval`;
-  const errorId = `${helperId}-error`;
-
   // The OS is the source of truth: read on mount and re-read on window focus, so a
   // change made in System Settings (e.g. approving the login item) is picked up.
   const [state, setState] = useCachedIpcValue<LoginItemState>(
@@ -149,13 +143,13 @@ function GeneralSection() {
   const [autoUpdate, setAutoUpdate] = useCachedIpcValue<boolean>(
     "auto-update",
     () => window.api.update.getAutoUpdate(),
-    (err) => console.error("update.getAutoUpdate failed:", err)
+    (err) => reportFailure("Could not read whether updates are automatic", err)
   );
 
   const [refreshInterval, setRefreshInterval] = useCachedIpcValue<number>(
     "refresh-interval",
     () => window.api.settings.getRefreshInterval(),
-    (err) => console.error("settings.getRefreshInterval failed:", err)
+    (err) => reportFailure("Could not read the refresh interval", err)
   );
 
   const changeRefreshInterval = (value: string) => setRefreshIntervalMs(Number(value));
@@ -164,10 +158,7 @@ function GeneralSection() {
     <SettingsSection>
       <SettingRow
         control={
-          <Switch
-            aria-describedby={
-              [state?.status === "pending-approval" ? approvalId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined
-            }
+          <SettingSwitch
             checked={state?.status === "on" || state?.status === "pending-approval"}
             disabled={!state || state.status === "unsupported" || busy}
             onCheckedChange={toggle}
@@ -185,23 +176,23 @@ function GeneralSection() {
                     : "Unavailable — the login-item state couldn't be read from the OS."}
               </span>
             ) : state?.status === "pending-approval" ? (
-              <span className="text-amber" id={approvalId}>
+              <span className="text-amber">
                 Waiting for approval — allow Branchkit under System Settings → General → Login Items & Extensions (Login Items before macOS
                 15).
               </span>
             ) : null}
-            {error ? (
-              <span className="text-red" id={errorId}>
-                {error}
-              </span>
-            ) : null}
+            {error ? <span className="text-red">{error}</span> : null}
           </span>
         }
         label="Launch at login"
       />
       <SettingRow
         control={
-          <Switch checked={autoUpdate ?? false} disabled={autoUpdate === null || autoUpdateBusy} onCheckedChange={toggleAutoUpdate} />
+          <SettingSwitch
+            checked={autoUpdate ?? false}
+            disabled={autoUpdate === null || autoUpdateBusy}
+            onCheckedChange={toggleAutoUpdate}
+          />
         }
         description={
           <span className="flex flex-col gap-1">
@@ -244,7 +235,7 @@ function CliToolSection() {
   const [status, setStatus] = useCachedIpcValue<CliInstallStatus>(
     "cli-install-status",
     () => window.api.cli.status(),
-    (err) => console.error("cli.status failed:", err)
+    (err) => reportFailure("Could not check the command-line tool", err)
   );
 
   const run = async (action: "install" | "uninstall") => {
@@ -263,7 +254,7 @@ function CliToolSection() {
         toast({ title: `Command-line tool ${verb}` });
       }
     } catch (err) {
-      console.error(`cli.${action} failed:`, err);
+      reportFailure(`Could not ${action} the command-line tool`, err);
     } finally {
       setPending(null);
     }
