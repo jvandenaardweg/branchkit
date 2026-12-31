@@ -75,7 +75,15 @@ describe("--json", () => {
 });
 
 describe("help", () => {
-  const verbs = (): string[] => buildProgram(io).commands.map((command) => command.name());
+  /** Without those of earlier versions, which still work. */
+  const verbs = (): string[] => {
+    const program = buildProgram(io);
+
+    return program
+      .createHelp()
+      .visibleCommands(program)
+      .map((command) => command.name());
+  };
 
   it("answers `help` like --help: a page that fits on a screen, with every command on it", async () => {
     const help = await cli("help");
@@ -166,7 +174,7 @@ describe("help", () => {
     ["pin", ["protect", "use-base", "new"]],
     ["clean cleanup gc", ["prune"]],
     ["base disable ignore share shared skip use use-shared", ["use-base", "new"]],
-    ["connection connections doctor info verify which whoami", ["status", "check"]],
+    ["connection connections doctor info verify which whoami", ["status"]],
     ["dev exec start", ["run"]],
     ["self-update", ["update"]],
     ["settings", ["config"]],
@@ -425,17 +433,17 @@ describe("the verbs that are about this computer", () => {
     expect(JSON.parse((await cli("skill", "install", "--json")).out)).toEqual({ linked: [shared], path, skipped: [own] });
   });
 
-  it("`check --wait` takes a number of seconds only", async () => {
+  it.each(["check", "status"])("`%s --wait` takes a number of seconds only", async (verb) => {
     dir = folder();
 
     for (const wait of ["soon", "0", "-5"]) {
-      expect(await inRepo("check", `--wait=${wait}`)).toMatchObject({
+      expect(await inRepo(verb, `--wait=${wait}`)).toMatchObject({
         code: 2,
         err: expect.stringContaining("give a number of seconds, e.g. 30"),
       });
     }
 
-    expect((await inRepo("check", "--wait", "0.5")).err).toContain("is not inside a git repository");
+    expect((await inRepo(verb, "--wait", "0.5")).err).toContain("is not inside a git repository");
   });
 
   it("`changelog` takes a whole version only, with or without a v", async () => {

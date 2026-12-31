@@ -44,10 +44,12 @@ suite("undo", () => {
     expect(await ids(own)).toContain(10);
     // The base got nothing yet, whoever asks.
     expect((await undo(project.feature, "main")).err).toBe(`error: there is no merge into shop, and no promote, to undo${nothing}`);
+
     expect(await undo(project.feature, "--yes")).toMatchObject({
       code: 0,
       out: expect.stringContaining(`took the sync with shop out of ${own}`),
     });
+
     expect(await ids(own)).not.toContain(10);
 
     await add(own, 20);
@@ -123,6 +125,7 @@ suite("undo", () => {
 
   it("refuses where there is nothing that it can be about", async () => {
     expect((await undo(project.hotfix, "--yes")).err).toContain("this worktree has no database of its own to undo anything of");
+
     expect(await undo(project.repo, "nope", "--yes")).toMatchObject({
       code: 2,
       err: expect.stringContaining('branch "nope" has no database'),

@@ -53,7 +53,7 @@ suite("a branch that is given by name", () => {
 
     expect((await here("status", "main")).out).toContain("main is in the primary checkout, which works on the base database: shop");
     expect((await cli(["status", "shop", "--worktree", project.feature])).out).toContain("main is in the primary checkout");
-    expect((await here("check", "feature")).out).toContain("`branchkit check feature --wait 30` waits for that");
+    expect((await here("check", "feature")).out).toContain("`branchkit status feature --wait 30` waits for that");
 
     expect(await here("check", "hotfix")).toMatchObject({
       code: 2,
@@ -132,9 +132,11 @@ suite("a branch that is given by name", () => {
     await sql(own, "CREATE TABLE tag (name text PRIMARY KEY)");
     await sql("shop", "CREATE TABLE tag (name text PRIMARY KEY)");
     await sql(own, "INSERT INTO tag VALUES ('feature')");
+
     expect(await table("tag", "feature", ...atFeature)).toMatchObject({
       out: { row: { base: null, branch: {}, pk: { name: "feature" } } },
     });
+
     expect((await cli(["diff", "item", "nothing", ...atFeature])).err).toContain("has a row nothing in item");
   }, 120_000);
 

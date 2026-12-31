@@ -64,8 +64,8 @@ branchkit update
 This installs the newest version and says what changed since yours. If something no longer works as it did, it shows what and
 asks first.
 
-To see the changes without installing them, run `branchkit update --check`. Afterwards, `branchkit changelog` shows again
-what the last update brought, and `branchkit changelog 0.8.0` shows everything since 0.8.0.
+To see the changes without installing them, run `branchkit update --check`. When you have the newest version, that
+shows again what the last update brought. `branchkit changelog 0.8.0` shows everything since 0.8.0.
 
 ### How you hear about a new version
 

@@ -52,7 +52,7 @@ branchkit describe "rename products.price to net_price"
 branchkit run -- npm run db:migrate
 branchkit diff
 branchkit run -- npm run dev
-branchkit check
+branchkit status --wait 30
 ```
 
 It makes the copy and says what the branch is about. Then it runs the migration on the copy, looks at what changed, starts the

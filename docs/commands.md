@@ -21,13 +21,12 @@ the one your main branch uses.
 
 | Command | What it does |
 |---|---|
-| `status [branch]` | [Which database the branch uses](find-branches.md#see-how-one-database-is-doing), what it was copied from, its migrations, your app and its checkpoints. |
+| `status [branch]` | [Which database the branch uses](find-branches.md#see-how-one-database-is-doing), what it was copied from, its migrations, the database [your app really uses](find-branches.md#check-which-database-your-app-really-uses) and its checkpoints. |
 | `ls` | [Every branch and its database](find-branches.md), what it is about, its size and its migrations. `tree` is the same. |
 | `ls <word>…` | Only the branches with [all of these words](find-branches.md#find-a-branch-again) in their name, description or work. |
 | `diff [branch]` | [Which tables differ](compare-databases.md) from your dev database. |
 | `diff [branch] <table>` | What differs in one table. |
 | `diff [branch] <table> <id>` | What differs in one row. |
-| `check [branch]` | Ask Postgres [which database your running app uses](find-branches.md#check-which-database-your-app-really-uses). |
 | `describe [branch] "<text>"` | Say [what a branch is for](find-branches.md#what-a-branch-is-about). |
 
 ## Go back
@@ -70,7 +69,6 @@ the one your main branch uses.
 | `skill` | Print the [skill for coding agents](ai-agents.md). |
 | `skill install` | Install the skill for the agents that you have. |
 | `update` | [Install the newest Branchkit](install.md#update-branchkit) and show what changed. |
-| `changelog [version]` | Show what the last update brought, or what changed after the version you name. |
 | `feedback [message]` | Write a GitHub issue and open it in your browser. |
 
 `feedback` sends nothing itself. You see the whole text first, and submit it on GitHub. It has what you typed, and the
@@ -104,13 +102,13 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--env-path <path>` | `init` | The env file that each worktree gets its URL in. |
 | `--no-snapshot` | `init` | Leave the first copy to the first `new`. |
 | `--table <name>` | `diff` | The table, when a branch has the same name. |
-| `--wait <seconds>` | `check` | Give an app this long to connect. |
+| `--wait <seconds>` | `status` | Give an app this long to connect, and fail when it [uses another database](find-branches.md#check-which-database-your-app-really-uses). |
 | `--dry-run` | `merge`, `sync`, `prune` | Only show what it would do. |
 | `--take <side>` | `merge`, `sync` | [Say who wins a conflict](merge.md#when-both-sides-changed-a-row): `base` or `branch`. |
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
 | `--list` | `undo` | [Show what can be undone](merge.md#take-back-an-older-one). |
-| `--check` | `update` | Show what changed, without installing it. |
+| `--check` | `update` | Show what a newer version changes, without installing it. |
 
 ## Name another branch
 
@@ -178,5 +176,7 @@ Earlier versions had other words for some commands. Those still work:
 |---|---|
 | `merge --undo`, `sync --undo` or `promote --undo` | `undo` |
 | `merge --list` or `sync --list` | `undo --list` |
+| `check` | `status`, or `status --wait 30` to wait for your app |
+| `changelog` | `update --check` |
 
 For another word of git, such as `checkout`, it says what to use.

@@ -139,6 +139,7 @@ export async function promoteBranchDb(context: CliContext, source: string, workt
 export async function planPromoteUndo(context: CliContext): Promise<{ backup: string; question: string }> {
   const { ctx, naming } = context;
   const { baseDbName } = naming;
+
   const {
     mergedAt = "",
     mergedFrom,
@@ -148,6 +149,7 @@ export async function planPromoteUndo(context: CliContext): Promise<{ backup: st
     restoredAt = "",
     restoredFrom,
   } = await readDbMeta(ctx.connector, baseDbName);
+
   const age = (at: string): string => formatAge(at, Date.now());
 
   if (promotedFrom === undefined) {

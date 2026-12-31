@@ -236,23 +236,33 @@ export function buildProgram(io: Io): Command {
     .description('print the database variables of a branch for a shell: eval "$(branchkit env)"')
     .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/run")).runEnv(globals, io, branch)));
 
+  const toSeconds = (value: string): number => {
+    const seconds = Number(value);
+
+    if (!(seconds > 0)) {
+      throw new InvalidArgumentError("give a number of seconds, e.g. 30");
+    }
+
+    return seconds;
+  };
+
   program
     .command("status [branch]")
-    .description("show which database a branch uses, what it was copied from, its migrations, app and checkpoints")
-    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/status")).runStatus(globals, io, branch)));
+    .description(
+      "show which database a branch uses, what it was copied from, its migrations, the database its app really has open and its checkpoints"
+    )
+    .option("--wait <seconds>", "wait this long for an app to connect, and fail unless it uses the database of the branch", toSeconds)
+    .action(
+      run<[string | undefined, { wait?: number }]>(async (globals, branch, opts) =>
+        (await import("./commands/status")).runStatus(globals, io, branch, opts)
+      )
+    );
 
+  // Of versions before `status --wait`: scripts and notes for agents have this.
   program
-    .command("check [branch]")
+    .command("check [branch]", { hidden: true })
     .description("ask Postgres which database the apps running on a branch really use; fails unless it is the one chosen for that branch")
-    .option("--wait <seconds>", "wait this long for an app to connect", (value) => {
-      const seconds = Number(value);
-
-      if (!(seconds > 0)) {
-        throw new InvalidArgumentError("give a number of seconds, e.g. 30");
-      }
-
-      return seconds;
-    })
+    .option("--wait <seconds>", "wait this long for an app to connect", toSeconds)
     .action(
       run<[string | undefined, { wait?: number }]>(async (globals, branch, opts) =>
         (await import("./commands/check")).runCheck(globals, io, branch, opts)
@@ -503,11 +513,15 @@ export function buildProgram(io: Io): Command {
   program
     .command("update")
     .description("install the newest Branchkit, and show what changed; asks first when something no longer works as it did")
-    .option("--check", "only look for a newer version and show what changed, without installing it")
+    .option(
+      "--check",
+      "only look for a newer version and show what changed, without installing it; without a newer one, what the last update brought"
+    )
     .action(run<[{ check?: boolean }]>(async (globals, opts) => (await import("./commands/update")).runUpdate(globals, io, opts)));
 
+  // `update --check` shows this too. With a version it is what the notice about breaking changes names.
   program
-    .command("changelog")
+    .command("changelog", { hidden: true })
     .description("show what the last update of Branchkit brought, or what changed in every version after the one you name")
     .argument("[version]", "a version you had before, e.g. 0.1.1", (value) => {
       const [, version] = /^v?(\d+\.\d+\.\d+)$/.exec(value) ?? [];

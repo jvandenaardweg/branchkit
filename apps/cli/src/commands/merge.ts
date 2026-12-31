@@ -393,7 +393,7 @@ function assertOnlyUndo(opts: MergeOptions): void {
 }
 
 /** One merge or sync that was done, by the names of its databases. */
-export type Done = Pick<KeptMerge, "from" | "into" | "mergedAt">;
+type Done = Pick<KeptMerge, "from" | "into" | "mergedAt">;
 
 /**
  * The last one into one of `targets` that is about `branch`. When that is null, it is the last one that wrote to the target, which is

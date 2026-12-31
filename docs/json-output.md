@@ -48,7 +48,8 @@ Go by the [`code`](#error-codes) and not by the text, which can change. The exit
 
 Some commands also end with 1 or 2 without an `error`. They then print their normal result, which says what is left to do:
 
-- `check` ends with 1 when your app doesn't use the right database, when no app is connected, or when it can't tell.
+- `status --wait` ends with 1 when your app doesn't use the right database, when no app connected in time, when it can't tell,
+  or when nobody chose a database yet.
 - `prune` ends with 1 when it could not drop one of the databases.
 - `merge` and `sync` end with 2 when a conflict is open. Nothing is written then.
 - `update` ends with 2 for a version that breaks something. Nothing is installed until you pass `--yes`.
@@ -193,7 +194,7 @@ The other fields:
 | `migrations` | Those of `database`. Null without a migration tool, and for your dev database also while the folder you cloned is not on the main branch. |
 | `uncheckedMigrations` | Migration folders that `migrations` says nothing about. With one of those, `promote` refuses. |
 | `settings` | As in [`check`](#check). |
-| `apps` | What `check` finds. Null when that can't be seen. |
+| `apps` | `{state, clients, wrong}`, as in [`check`](#check). Null when that can't be seen. |
 | `sharedIds` | False when the database gives out [ids](shared-ids.md) by itself. Null without a database of its own, or when that has no counters. |
 
 #### `check`
@@ -202,6 +203,8 @@ The other fields:
 {state, database, wrong, clients,
  settings: [{key, file, database, branch}]}
 ```
+
+`status` has all of this too. `check` is from earlier versions and still works. It ends with 1 unless `state` is `ok`.
 
 | Field | What it has |
 |---|---|
@@ -365,11 +368,12 @@ The setup in use, where each value has a `source`: `saved`, `project` for `branc
 ```text
 {from, to, updated,
  changes: [{version, date, breaking, sections}],
- notes}
+ lastUpdate, notes}
 ```
 
 You get the same object on the exit 2 of a version that breaks something. `updated` is false until it is installed, and
-`sections` has lists of changes by their heading.
+`sections` has lists of changes by their heading. With `--check`, when there is no newer version, `lastUpdate` has the `from` and
+`changes` of [`changelog`](#changelog). Otherwise it is null.
 
 #### `changelog`
 

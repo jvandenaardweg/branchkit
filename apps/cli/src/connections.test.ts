@@ -263,7 +263,7 @@ describe("listClientSockets", () => {
 
       await expect(listClientSockets(1, true)).rejects.toMatchObject({
         code: "NO_PROGRAM",
-        message: expect.stringContaining("`check` needs `lsof` to see which process holds a connection"),
+        message: expect.stringContaining("this needs `lsof` to see which process holds a connection"),
       });
 
       restore();

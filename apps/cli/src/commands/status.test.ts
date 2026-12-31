@@ -52,9 +52,11 @@ const lines = (
   inPrimary = false,
   onBase: Status["settings"] = [],
   refusal: string | null = null,
-  sharesIds = true
+  sharesIds = true,
+  more: { appsIssue?: string; waited?: number } = {}
 ): string[] =>
   statusLines(status, {
+    appsIssue: null,
     branchDbs,
     color: false,
     inPrimary,
@@ -66,11 +68,12 @@ const lines = (
     pinned: false,
     refusal,
     sharesIds,
+    ...more,
   });
 
 /** What it says of the apps. */
-const app = (apps: Status["apps"]): string | undefined =>
-  lines({ ...own, apps })
+const app = (apps: Status["apps"], more: { appsIssue?: string; waited?: number } = {}, status = own): string | undefined =>
+  lines({ ...status, apps }, 1, false, [], null, true, more)
     .join("\n")
     .match(/^ {2}App +(.*)$/m)?.[1];
 
@@ -230,14 +233,26 @@ describe("statusLines", () => {
     const base = ["shop_development"];
 
     expect(app({ clients: [client(1, base), client(2, [DB])], state: "wrong", wrong: base })).toBe(
-      `✗ node (pid 1) uses shop_development, not ${DB}: branchkit check`
+      `✗ node (pid 1) uses shop_development, not ${DB}: run \`branchkit new\` and restart it, or start it with \`branchkit run <command>\``
     );
+
+    const wrong = { clients: [client(1, [DB])], state: "wrong" as const, wrong: [DB] };
+    const shared: Status = { ...none, database: "shop_development", state: "base" };
+
+    expect(app(wrong, {}, shared)).toContain("not shop_development: run `branchkit use-base` and restart it");
+    // The last line says what to choose from.
+    expect(app(wrong, {}, none)).toBe(`✗ node (pid 1) uses ${DB}, not shop_development`);
 
     expect(app({ clients: [1, 2, 3, 4, 5].map((pid) => client(pid, [DB])), state: "ok", wrong: [] })).toBe(
       `✓ node (pid 1), node (pid 2), node (pid 3) and 2 more use ${DB}`
     );
 
     expect(app({ clients: [client(1, null)], state: "unknown", wrong: [] })).toContain("the server hides to which database");
-    expect(app(null)).toContain("not known");
+    expect(app(null)).toBe("not known");
+    expect(app(null, { appsIssue: "no l\u001B[2Asof" })).toBe(String.raw`not known: no l\x1b[2Asof`);
+
+    expect(app({ clients: [], state: "none", wrong: [] }, { waited: 30 })).toBe(
+      "✗ none connected in 30s: start your app, or open a page of it that reads the database"
+    );
   });
 });

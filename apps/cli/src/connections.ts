@@ -59,7 +59,7 @@ function lsof(args: string[]): Promise<string> {
     execFile("lsof", ["-nP", "-w", ...args], { timeout: 10_000 }, (error, stdout) => {
       if (error && (error as NodeJS.ErrnoException).code === "ENOENT") {
         reject(
-          new CodedError("`check` needs `lsof` to see which process holds a connection — install it and try again", { code: "NO_PROGRAM" })
+          new CodedError("this needs `lsof` to see which process holds a connection — install it and try again", { code: "NO_PROGRAM" })
         );
       } else {
         resolve(stdout);

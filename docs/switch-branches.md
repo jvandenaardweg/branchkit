@@ -68,7 +68,7 @@ with `branchkit run` does that by itself.
 If that doesn't help, ask which database it uses:
 
 ```bash
-branchkit check
+branchkit status
 ```
 
 If the env file still leads to the other database, the git hook is not there, or it didn't run. Run `branchkit new` on a
@@ -129,7 +129,7 @@ branchkit use-base
 
 Then nothing asks again. If you want a database of its own later, run `branchkit new` there.
 
-Where nobody can answer, `run`, `env` and `check` stop with exit code 2, and say which question to ask. That is what [a
+Where nobody can answer, `run` and `env` stop with exit code 2, and say which question to ask. That is what [a
 coding agent](ai-agents.md) sees.
 
 ## Details
@@ -140,7 +140,7 @@ Your main branch always uses your dev database, so `new` and `reset` refuse ther
 
 ### When you switch branches inside a worktree
 
-The env file of the worktree then still leads to the database of the branch before. `status`, `check` and `run` say so:
+The env file of the worktree then still leads to the database of the branch before. `status` and `run` say so:
 
 ```text
 you're on fix-tax, but DATABASE_URL in .env leads to shop_dev_add_sale, the database of add-sale
@@ -161,8 +161,8 @@ The hook runs after `git checkout` and `git switch`, and only changes the name o
 It works while Postgres is down, and it never makes a switch fail. On a detached HEAD it leaves the env file as it is, and
 `run` uses your dev database.
 
-`branchkit hook remove` takes it out again. Without the hook, `run` still starts your app on the right database, and `check`
-and `status` name the settings that lead to another one. To set those right, run `branchkit new`, or `branchkit use-base` on
+`branchkit hook remove` takes it out again. Without the hook, `run` still starts your app on the right database, and `status`
+names the settings that lead to another one. To set those right, run `branchkit new`, or `branchkit use-base` on
 your main branch.
 
 ### Where the git hook goes

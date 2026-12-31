@@ -25,7 +25,7 @@ const placeOf = (action: "merge" | "sync", db: TreeDb): Place => ({
   from: action === "merge" ? "branch" : "base",
 });
 
-const command = (action: string, db: TreeDb): string => `branchkit ${action} ${quoted(db.branch ?? db.name)}`;
+export const command = (action: string, db: TreeDb): string => `branchkit ${action} ${quoted(db.branch ?? db.name)}`;
 
 /** What `action` would do with `db`, and what {@link writePlanned} needs to do only that. */
 export async function planFor(

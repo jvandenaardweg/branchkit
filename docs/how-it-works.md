@@ -132,7 +132,7 @@ checks which database your running app really uses.
 | Capability | A hosted database | Other local tools | Branchkit |
 |---|---|---|---|
 | Shows whether a branch's migrations match main | Often compares the tables instead | Rarely | Yes, for Prisma and Drizzle |
-| Checks which database a running app uses | Rarely | Some check the env file, not the app | Yes, within [its limits](find-branches.md#what-check-cant-see) |
+| Checks which database a running app uses | Rarely | Some check the env file, not the app | Yes, within [its limits](find-branches.md#what-status-cant-see) |
 | A branch starts with your real data | Many copy it, others start empty or from a seed | Many copy it, others start from a seed | Yes, as it is now |
 | A database per branch, all at once | Yes | Many do, others swap one in at a time | Yes, one per worktree |
 | Your own migrations run unchanged | Yes | Yes, with most | Yes |
