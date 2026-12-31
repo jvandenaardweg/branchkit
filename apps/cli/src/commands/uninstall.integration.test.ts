@@ -402,6 +402,10 @@ suite("uninstall against a real Postgres", () => {
     // The same base, named another way.
     await uninstall("--yes", "--url", uriFor("shop_development"));
     expect(inGit()).toEqual([]);
+    // Without anything that names a base, there is no other one that the setup can be for.
+    writeFileSync(join(repo, ".env"), "");
+    await ok("hook", "install", "--worktree", repo);
+    expect((await uninstall("--yes", "--url", uriFor("shop_development"))).removed).toEqual(["the git hook"]);
   });
 
   it("has nothing to do in a repo without Branchkit, and needs a repo", async () => {
