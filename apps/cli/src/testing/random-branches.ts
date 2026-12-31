@@ -81,6 +81,7 @@ const REFUSALS = new Set([
   "NOT_A_BRANCH_DATABASE",
   "PRIMARY_CHECKOUT",
   "PROTECTED",
+  "USED_ELSEWHERE",
 ]);
 
 /** How a clone can look to git. `made` clones `from` into `to`, and gives the folder that people work in. */

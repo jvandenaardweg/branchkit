@@ -25,7 +25,11 @@ not your code, so it helps to commit your code first.
 A coding agent saves one by itself before a change that is hard to undo. You can also ask it to "save a checkpoint first", or to
 "go back to the checkpoint".
 
-To see which ones you have, run `branchkit checkpoint ls`:
+To see which ones you have:
+
+```bash
+branchkit checkpoint ls
+```
 
 ```text
 NAME           SAVED

@@ -137,6 +137,17 @@ it("selects the commands when copying does not work, and says so", async () => {
   expect(String(getSelection())).toBe("branchkit init");
 });
 
+it("copies one command of a window with several, without the prompt or the answer", async () => {
+  const [first, second, ...others] = $$(".copy", block("git worktree add -b add-sale"));
+
+  expect(others).toHaveLength(2);
+  await expect.element(page.getByRole("button", { name: "Copy: cd ../shop-add-sale" })).toBeInTheDocument();
+  await userEvent.click(second);
+  await expect.poll(() => second.classList.contains("copied")).toBe(true);
+  expect(first.classList.contains("copied")).toBe(false);
+  expect(await navigator.clipboard.readText()).toBe("cp .env ../shop-add-sale/.env");
+});
+
 it("has nothing to copy on what a terminal prints", () => {
   expect($$(".code.out").length).toBeGreaterThan(0);
   expect($$(".code.out .copy")).toEqual([]);

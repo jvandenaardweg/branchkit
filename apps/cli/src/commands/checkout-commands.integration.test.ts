@@ -630,7 +630,12 @@ suite("the commands of a checkout when something is off", () => {
 
       expect(await cli(["new", "--from", "report", "--worktree", ours])).toMatchObject({ code: 2 });
 
-      for (const verb of ["reset", "rm", "sync", "undo"]) {
+      expect(await cli(["rm", "shop_dev_report", "--yes", "--worktree", project.repo])).toMatchObject({
+        code: 2,
+        err: expect.stringContaining(`still uses shop_dev_report: ${theirs} (report)`),
+      });
+
+      for (const verb of ["reset", "sync", "undo"]) {
         expect(await cli([verb, "shop_dev_report", "--yes", "--worktree", project.repo]), verb).toMatchObject({
           code: 2,
           err: "error: shop_dev_report belongs to another clone of this repository",

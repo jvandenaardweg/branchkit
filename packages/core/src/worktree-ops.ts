@@ -1757,12 +1757,14 @@ function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void
 }
 
 /** The worktree link fields of `meta`, or undefined when it carries none. */
-function existingLink({ worktreeBranch, worktreeBranchId, worktreePath, worktreeRepo, worktreeToken }: DbMeta): WorktreeLink | undefined {
+function existingLink({ worktreePath, worktreeToken, ...meta }: DbMeta): WorktreeLink | undefined {
   if (worktreeToken === undefined || worktreePath === undefined) {
     return undefined;
   }
 
-  return { worktreeBranch, worktreeBranchId, worktreePath, worktreeRepo, worktreeToken };
+  const { worktreeBranch, worktreeBranchId, worktreeClones, worktreeRepo } = meta;
+
+  return { worktreeBranch, worktreeBranchId, worktreeClones, worktreePath, worktreeRepo, worktreeToken };
 }
 
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). Callers hold the snapshot lock. */

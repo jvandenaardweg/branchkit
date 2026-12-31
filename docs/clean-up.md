@@ -39,16 +39,13 @@ To look without the question, use `branchkit prune --dry-run`. To drop only some
 
 ## Drop the database of one branch
 
-If you are done with the data but the branch is still there, use `rm`:
+If you are done with the data but the branch is still there, use `rm`. This drops the database of the branch you're on, with
+its checkpoints. The branch itself stays. It asks first: it says which rows you would lose, and warns you when a merge left
+rows of the branch behind.
 
 ```bash
 branchkit rm
 ```
-
-This drops the database of the branch you're on, with its checkpoints. The branch itself stays. For another branch, name it:
-`branchkit rm add-sale`.
-
-It asks first. It says which rows you would lose, and warns you when a merge left rows of the branch behind:
 
 ```text
 warning: 1 row is only in shop_dev_fix_tax: the last merge into shop_dev left it behind
@@ -57,8 +54,14 @@ only in shop_dev_fix_tax, compared with shop_dev: 1 new row in products
 ? This DROPS database "shop_dev_fix_tax" and its checkpoints. Continue? [y/N]
 ```
 
+For another branch, name it: `branchkit rm add-sale`.
+
 A changed row can also be one that changed in your dev database since the branch began. When one of the two databases is larger
 than 1 GB, `rm` doesn't compare them, as that takes too long. Then `branchkit diff` shows the rows.
+
+When you cloned the project twice, both clones can work with the same database of a branch. Then `rm` says where the other one
+uses it, such as `another clone of this repository still uses shop_dev_fix_tax: ~/shop-2 (fix-tax)`. With `--yes` it also needs
+`--even-if-used`.
 
 ## Keep a database whatever happens
 

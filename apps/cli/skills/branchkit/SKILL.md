@@ -62,6 +62,8 @@ without `--yes`: they say what they would do. So run them without it first.
 
 - **Dropping or replacing data**: show the user what would be lost and wait for a yes, also after "clean up" or "make it the
   same". Add `--yes` without asking only when they named that one database or checkpoint, or to undo your own work.
+- **`USED_ELSEWHERE`**: another clone of the repo works with that database too. Name its folder when you ask, and pass
+  `--yes --even-if-used` only after a yes to that.
 - **A `prune`**: always ask about the whole list, also when they asked for the clean-up: `branchkit diff <branch>` shows what only
   that database has. Then pass the names they agreed to, as without names it also drops what came since.
 - **Before you remove a worktree or a branch**: ask whether its database can go too.

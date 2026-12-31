@@ -109,6 +109,7 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
 | `--list` | `undo` | [Show what can be undone](merge.md#take-back-an-older-one). |
+| `--even-if-used` | `rm` | With `--yes`, also drop a database that [another clone of the project](clean-up.md#drop-the-database-of-one-branch) still uses. |
 | `--check` | `update` | Show what a newer version changes, without installing it, or what your last update changed. |
 | `--everything` | `uninstall` | Remove Branchkit itself too. On a terminal it asks about that. |
 | `--keep-databases` | `uninstall` | [Only remove the setup](install.md#when-your-postgres-is-gone), without connecting to Postgres. |

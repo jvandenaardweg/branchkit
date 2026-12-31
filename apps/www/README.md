@@ -55,8 +55,10 @@ the text itself, and uses these:
 
 - `<H2 id>` and `<H3 id>`: a heading with a link to itself. The first one is “Key takeaways”, with a few bullets.
   Every heading is also in `contents`, where `inside` makes it a part of the one before it.
-- ` ```sh `: commands, with a copy button. ` ```ansi ` shows what a terminal prints, where `\e[31m` starts red
-  text and `\e[0m` ends it. [Shiki](https://shiki.style) colors both while the site is built, with the colors in
+- ` ```sh `: commands, with a copy button. ` ```text ` is what Branchkit prints, without any codes: `terminal.ts` finds what
+  gets a color by how it is written. ` ```ansi ` is for what another program prints, where `\e[31m` starts red text and
+  `\e[0m` ends it. When an output comes right after its commands, with no text in between, both are one window in which every
+  command has its own copy button. [Shiki](https://shiki.style) colors all of it while the site is built, with the colors in
   `highlight.ts`.
 - `<Figure of title>`: a drawing from `figures.tsx`, with a sentence or two that say the same without the picture.
   Each drawing has the tables and names of the shop, and is there in two sizes, for a phone and for a desktop.
@@ -120,7 +122,8 @@ time and its time zone.
 
 - The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
 - A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
-- ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints. A line in it with two spaces or
+- ` ```bash ` is a block of commands with a copy button, and ` ```text ` is what a terminal prints. They get their colors, and
+  become one window, as [in an article](#the-blog). A line of an output with two spaces or
   more between words, or of a tree, keeps its columns and scrolls sideways where it doesn't fit. Any other line goes on below
   itself. ` ```markdown ` is a prompt to paste into a coding agent, with a copy button.
 - A picture is `![what it shows, in words](images/merge.svg "The caption")` on a line of its own. The page draws the file from

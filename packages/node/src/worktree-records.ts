@@ -95,7 +95,7 @@ export async function worktreeStillAt(path: string, token: string): Promise<"clo
 const UNMARKED = { branchDeleted: false, madeElsewhere: false, usedElsewhere: false };
 
 /** The git dir in an id of a clone or a branch, `<id>@<shared git dir>`. */
-const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
+export const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
 
 /** The git folder of the clone that a database is recorded to be of; null when that is none or several. */
 export const cloneOf = ({ meta: { worktreeRepo } }: DbWithMeta): string | null =>

@@ -5,14 +5,12 @@ when it finds the wrong thing, when your app reads another variable, or when you
 
 ## Set up your project
 
-Run this once, in the folder you cloned:
+Run this once, in the folder you cloned. It looks for your dev database, your migrations, your env file and the tools that copy
+a database, and shows what it found. The base database is your dev database, the one that every copy starts from:
 
 ```bash
 branchkit init
 ```
-
-It looks for your dev database, your migrations, your env file and the tools that copy a database. Then it shows what it
-found. The base database is your dev database, the one that every copy starts from:
 
 ```text
 shop  first-time setup

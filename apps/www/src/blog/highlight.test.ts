@@ -1,8 +1,9 @@
 /** How the build colors the code in the articles. */
 import rehypeShiki from "@shikijs/rehype";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { highlight } from "./highlight";
+import { plain, sessions } from "./terminal";
 
 interface Piece {
   type: string;
@@ -71,4 +72,133 @@ it("shows the colors that a terminal prints", async () => {
     "error: (#ef6a5a whole)",
     'column "price" does not exist',
   ]);
+});
+
+const [GOOD, CHANGED, BAD, QUIET] = ["#2fbf7d", "#dba63f", "#ef6a5a", "#9c9b94"];
+
+/** The parts of an output that have a color, one after the other. */
+const colored = async (code: string) =>
+  (await pieces("text", code)).flatMap((piece) => {
+    const [, text, color] = piece.match(/^(.*) \((#\w+)/) ?? [];
+
+    return text ? [[text, color]] : [];
+  });
+
+it.each([
+  [
+    "created shop_dev_add_sale\n  a copy of shop_dev as of just now",
+    [
+      ["created", GOOD],
+      ["a copy of shop_dev as of just now", QUIET],
+    ],
+  ],
+  // Only the lines right below it are details.
+  [
+    "merged shop_dev_add_sale into shop_dev\n\n  TABLE     ROWS\n  products  1 new · 2 changed",
+    [
+      ["merged", GOOD],
+      ["TABLE     ROWS", QUIET],
+      ["1 new", GOOD],
+      ["2 changed", CHANGED],
+    ],
+  ],
+  [
+    "? This DROPS 1 database. Continue? [y/N] y",
+    [
+      ["?", GOOD],
+      ["[y/N]", QUIET],
+    ],
+  ],
+  [
+    "? Which one?\n\n  Its own database  a copy\n❯ Not now           shared",
+    [
+      ["?", GOOD],
+      ["❯", GOOD],
+    ],
+  ],
+  [
+    "  Migrations  ✓ same migrations\n  App         ✗ node (pid 10600) uses shop_dev",
+    [
+      ["Migrations", QUIET],
+      ["✓ same migrations", GOOD],
+      ["App", QUIET],
+      ["✗", BAD],
+    ],
+  ],
+  [
+    "├─ ● shop_dev_fix_tax  7.8 MB  fix-tax  ▲ 1 not on main",
+    [
+      ["├─", QUIET],
+      ["7.8 MB  fix-tax", QUIET],
+      ["▲ 1 not on main", BAD],
+    ],
+  ],
+  [
+    "error: nothing to undo\nwarning: 1 row stays\n1 conflict. Merge again",
+    [
+      ["error:", BAD],
+      ["warning:", CHANGED],
+      ["1 conflict.", CHANGED],
+    ],
+  ],
+  ["  shop_dev  7.7 MB\n1 new row stays in shop_dev", [["7.7 MB", QUIET]]],
+  ["{database, created,\n changed}", []],
+])("finds the parts of %j by how they are written", async (code, parts) => {
+  expect(await colored(code)).toEqual(parts);
+});
+
+describe("a block of commands", () => {
+  const block = (lang: string, code: string) => ({
+    type: "element",
+    tagName: "pre",
+    properties: { "data-lang": lang },
+    children: [
+      {
+        type: "element",
+        tagName: "code",
+        children: code
+          .split("\n")
+          .flatMap((line, i) => [
+            ...(i > 0 ? [{ type: "text", value: "\n" }] : []),
+            { type: "element", tagName: "span", children: [{ type: "text", value: line }] },
+          ]),
+      },
+    ],
+  });
+
+  const gap = { type: "text", value: "\n" };
+
+  /** The commands in the window, or nothing when the two blocks stay apart. */
+  function commands(...nodes: object[]) {
+    const [first, ...rest] = nodes as Parameters<typeof plain>[0][];
+
+    sessions()({ type: "root", children: [{ type: "element", tagName: "li", children: [first, gap, ...rest] }] });
+
+    return first.properties?.["data-part"] && first.children?.[0].children?.map(plain);
+  }
+
+  it("is in one window with the answer right below it, with every command apart", () => {
+    const answer = block("text", "created shop_dev_add_sale");
+
+    expect(commands(block("bash", "git checkout -b add-sale\nbranchkit new"), answer)).toEqual([
+      "git checkout -b add-sale\n",
+      "branchkit new",
+    ]);
+
+    expect(answer.properties).toMatchObject({ "data-part": "answer" });
+  });
+
+  it.each(["for m in *; do\n  echo $m\ndone", "branchkit new \\\n--from add-sale"])(
+    "keeps one command on several lines together: %j",
+    (code) => {
+      expect(commands(block("sh", code), block("ansi", "done"))).toEqual([code]);
+    }
+  );
+
+  it("stays as it is without an answer right below it", () => {
+    const text = { type: "element", tagName: "p", children: [{ type: "text", value: "It says:" }] };
+
+    expect(commands(block("sh", "branchkit new"), text, block("text", "created"))).toBeUndefined();
+    expect(commands(block("json", "{}"), block("text", "created"))).toBeUndefined();
+  });
 });
