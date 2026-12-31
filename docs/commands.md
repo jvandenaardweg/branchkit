@@ -82,8 +82,8 @@ most of this with the arrow keys.
 
 | Option | What it does |
 |---|---|
-| `--worktree <path>` | Work on [another branch](#name-another-branch) than the one you're on. Give its folder, or its name. |
-| `--url <connection-string>` | Use this dev database, instead of [the one it finds](settings.md#how-it-finds-your-dev-database). |
+| `--worktree <branch>` | Work on [another branch](#name-another-branch) than the one you're on. Give its folder, or its name. |
+| `--url <url>` | Use this dev database, instead of [the one it finds](settings.md#how-it-finds-your-dev-database). |
 | `--allow-remote` | Accept [a server on another computer](settings.md#a-server-on-another-computer). |
 | `--json` | Print the result as [one JSON object](json-output.md). |
 | `--yes`, `-y` | Don't ask before something is dropped or replaced. |

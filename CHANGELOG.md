@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.13.0](https://github.com/jvandenaardweg/branchkit/compare/v0.12.0...v0.13.0) (2026-12-31)
+
+
+### Features
+
+* **cli:** add an uninstall command ([#291](https://github.com/jvandenaardweg/branchkit/issues/291)) ([33b45bf](https://github.com/jvandenaardweg/branchkit/commit/33b45bf1231b62254e2a8d8e4ca790f97be4dece))
+* **cli:** list every command in the help, with shorter pages ([#294](https://github.com/jvandenaardweg/branchkit/issues/294)) ([36855fa](https://github.com/jvandenaardweg/branchkit/commit/36855fadf2eb266348c573588bc84d3edbfc7e06))
+* **cli:** make every question look the same ([33b45bf](https://github.com/jvandenaardweg/branchkit/commit/33b45bf1231b62254e2a8d8e4ca790f97be4dece))
+* **cli:** undo with one command, and name branches the same way ([#292](https://github.com/jvandenaardweg/branchkit/issues/292)) ([b12992f](https://github.com/jvandenaardweg/branchkit/commit/b12992fed99997e62d9119730d4e2af08a70a8bb))
+
 ## [0.12.0](https://github.com/jvandenaardweg/branchkit/compare/v0.11.4...v0.12.0) (2026-12-30)
 
 
