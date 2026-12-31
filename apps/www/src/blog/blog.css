@@ -77,11 +77,11 @@
 .big h2 { font-size: clamp(26px, 2.5vw, 34px); line-height: 1.15; letter-spacing: -.026em; }
 .big p:not(.meta) { margin-top: 14px; font-size: 18px; } .big .meta { font-size: 16px; }
 
-/* ---------- The author: a photo on the line below an empty strip, with green squares that come off it ---------- */
-.about { position: relative; } .about canvas { --pile: photo; width: 100%; height: 100%; }
-.view { height: 236px; } .view::after { display: none; }
+/* ---------- The author: a photo on the line below an empty strip, with green squares that come off it and become the line ---------- */
+.about { position: relative; } .about > canvas { --pile: photo; z-index: 2; width: 100%; height: 100%; }
+.view { height: 164px; } .view::after { display: none; }
 .person { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: -1px; } .person > * { padding: 0 var(--in) 56px; }
-.person .author { display: block; width: 148px; height: 148px; margin: -69px 0 26px -6px; border: 6px solid var(--ground); position: relative; z-index: 4; }
+.person .author { display: block; width: 148px; height: 148px; margin: -75px 0 32px -6px; border: 6px solid var(--ground); position: relative; z-index: 4; }
 .person h1 { font-size: clamp(34px, 3.4vw, 46px); } .person h1 + p { margin: 10px 0 28px; font-size: 19px; color: var(--quiet); }
 .links { display: flex; gap: 10px; } .links .btn { gap: 10px; min-height: 46px; padding: 0 18px 0 15px; } .links svg { width: 21px; height: 21px; fill: currentColor; }
 .person .tale { padding-top: 98px; font-size: 21px; line-height: 1.6; letter-spacing: -.01em; text-wrap: pretty; }
@@ -307,8 +307,8 @@
   .strip .meta { font-size: 15px; } .strip .name b { font-size: 16px; } .strip .author { width: 40px; height: 40px; } .strip .whole + .whole { display: block; } .strip .whole + .whole i { display: none; }
   .blog .panel { padding: 14px calc(var(--in) - 2.8%); } .blog .txt { padding: 22px var(--in) 24px; } .go .btn { width: 100%; }
   .a-card canvas { --pile: card-row; width: 100%; height: 74px; } .blog .a-card canvas + .txt { padding-bottom: 84px; }
-  .view { height: 120px; } .about canvas { --pile: photo-small; }
-  .person .author { width: 112px; height: 112px; margin: -52px 0 18px -5px; border-width: 5px; } .person h1 + p { margin: 8px 0 24px; font-size: 18px; } .links .btn { flex: 1; } .person .tale { padding-bottom: 40px; font-size: 18px; }
+  .view { height: 104px; } .about > canvas { --pile: photo-small; }
+  .person .author { width: 112px; height: 112px; margin: -57px 0 28px -5px; border-width: 5px; } .person h1 + p { margin: 8px 0 24px; font-size: 18px; } .links .btn { flex: 1; } .person .tale { padding-bottom: 40px; font-size: 18px; }
   .written-by { padding: 18px 16px 20px; } .written-by .by { gap: 12px; } .written-by .profiles { margin-right: -6px; } .written-by .profiles a { width: 34px; }
   .where { border-inline: 0; } .where .list { left: 0; right: 0; padding-inline: 8px; border-inline: 0; } .where ul { columns: auto; }
   

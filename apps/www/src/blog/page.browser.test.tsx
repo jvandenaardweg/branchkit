@@ -597,12 +597,34 @@ describe("the green squares", () => {
     const { x, y, width: size } = $(".about .author").getBoundingClientRect();
 
     expect(drawn(canvas, new DOMRect(x + size * 0.15, y + size * 0.15, size * 0.7, size * 0.7))).toBe(0);
-    // They are close to it and end before the edge of the screen. None is on the line below the strip.
-    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.1);
+    // They are close to it and end before the edge of the screen.
+    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.05);
     const { right, top } = $(".person").getBoundingClientRect();
 
     expect(drawn(canvas, new DOMRect(right - 9, 0, 9, innerHeight))).toBe(0);
-    expect(drawn(canvas, new DOMRect(0, top, right, 1))).toBe(0);
+    // Next to the photo they hide the line, and at the end they are only on the line.
+    expect(drawn(canvas, new DOMRect(x + size, top, 100, 1))).toBe(1);
+    expect(drawn(canvas, new DOMRect(0, top, x, 1))).toBe(0);
+    const row = Array.from({ length: Math.floor(right - x - size) }, (_, i) => x + size + i);
+    const last = row.findLast((at) => drawn(canvas, new DOMRect(at, top - 1, 1, 1)) > 0) as number;
+
+    expect(last).toBeGreaterThan(x + size + 100);
+    expect(drawn(canvas, new DOMRect(last - 30, 0, 40, top - 4))).toBe(0);
+    expect(drawn(canvas, new DOMRect(last - 30, top + 5, 40, 80))).toBe(0);
+  });
+
+  it.each([320, 390, 1280])("curve around the photo of the author on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    await show(<AuthorPage />);
+    const canvas = $(".about canvas") as HTMLCanvasElement;
+
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
+    const { x, top, bottom, width: size } = $(".about .author").getBoundingClientRect();
+
+    // There are squares right above and below the right half of the photo.
+    expect(drawn(canvas, new DOMRect(x + size / 2, top - 30, size / 2, 30))).toBeGreaterThan(0);
+    expect(drawn(canvas, new DOMRect(x + size / 2, bottom, size / 2, 30))).toBeGreaterThan(0);
   });
 
   it("stay the same around the photo when the screen gets wider", async () => {
