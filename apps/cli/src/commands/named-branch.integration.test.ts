@@ -48,17 +48,17 @@ suite("a branch that is given by name", () => {
     );
 
     expect((await here("status", "hotfix")).out).toMatch(
-      /^hotfix has no database of its own yet\n[^]*Create one: branchkit new hotfix\. Or keep the shared shop: branchkit use-base --worktree hotfix$/
+      /^hotfix has no database of its own yet\n[^]*Create one: branchkit new hotfix\. Or keep the shared shop: branchkit use-base hotfix$/
     );
 
     expect((await here("status", "main")).out).toContain("main is in the primary checkout, which works on the base database: shop");
     expect((await cli(["status", "shop", "--worktree", project.feature])).out).toContain("main is in the primary checkout");
-    expect((await here("check", "feature")).out).toContain("`branchkit check feature --wait 30` waits for that");
+    expect((await here("check", "feature")).out).toContain("`branchkit status feature --wait 30` waits for that");
 
     expect(await here("check", "hotfix")).toMatchObject({
       code: 2,
       err: expect.stringContaining(
-        "hotfix has no database of its own. Ask the user which one to use: `branchkit new hotfix` creates a branched database, `branchkit use-base --worktree hotfix` keeps the shared shop"
+        "hotfix has no database of its own. Ask the user which one to use: `branchkit new hotfix` creates a branched database, `branchkit use-base hotfix` keeps the shared shop"
       ),
     });
 
@@ -103,11 +103,66 @@ suite("a branch that is given by name", () => {
     }
   }, 120_000);
 
+  it("takes the name for `env`, `use-base` and `checkpoint ls` too", async () => {
+    expect(JSON.parse((await here("env", "feature", "--json")).out)).toMatchObject({ database: own });
+    expect(JSON.parse((await here("env", "main", "--json")).out)).toMatchObject({ database: null });
+
+    expect((await here("checkpoint", "ls", "feature")).out).toBe(`no checkpoints of ${own}`);
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
+    expect((await here("checkpoint", "ls", "feature")).out).toMatch(/^NAME +SAVED\nbefore +just now$/);
+    expect((await here("checkpoint", "ls", "main")).out).toContain("which has no checkpoints");
+
+    expect((await here("use-base", "hotfix")).out).toBe("hotfix uses the shared shop — `branchkit new hotfix` gives it its own database");
+    expect((await here("status", "hotfix")).out).toMatch(/^hotfix uses the shared database: shop\n/);
+
+    expect((await cli(["use-base", "main", "--worktree", project.hotfix])).out).toContain(
+      "main uses the base database shop. Nothing is remembered"
+    );
+
+    expect(await cli(["use-base", "feature", "--worktree", project.hotfix])).toMatchObject({
+      code: 2,
+      err: `error: feature has its own database, ${own} — \`branchkit rm ${own}\` drops it first`,
+    });
+
+    expect(await here("use-base", "hotfixes")).toMatchObject({ code: 2, err: expect.stringContaining('there is no branch "hotfixes"') });
+  }, 120_000);
+
+  it("diff takes the branch after the table as well, unless a row is called like it", async () => {
+    const table = async (...argv: string[]): Promise<unknown> => result(await cli(["diff", ...argv, "--json"]));
+    const [atFeature, atHotfix, atMain] = [project.feature, project.hotfix, project.repo].map((path) => ["--worktree", path]);
+    const wanted = await table("item", ...atFeature);
+
+    expect(wanted).toMatchObject({ code: 0, out: { database: own } });
+    expect(await table("item", "feature", ...atFeature)).toEqual(wanted);
+    expect(await table("item", "feature", ...atMain)).toEqual(wanted);
+    expect(await table("item", "feature", ...atHotfix)).toEqual(wanted);
+    await ok("new", ...atHotfix);
+    expect(await table("item", "feature", ...atHotfix)).toEqual(wanted);
+
+    await sql(own, "CREATE TABLE tag (name text PRIMARY KEY)");
+    await sql("shop", "CREATE TABLE tag (name text PRIMARY KEY)");
+    await sql(own, "INSERT INTO tag VALUES ('feature')");
+
+    expect(await table("tag", "feature", ...atFeature)).toMatchObject({
+      out: { row: { base: null, branch: {}, pk: { name: "feature" } } },
+    });
+
+    expect((await cli(["diff", "item", "nothing", ...atFeature])).err).toContain("has a row nothing in item");
+    // A table that only the other branch has.
+    await sql(own, "CREATE TABLE fresh (id int PRIMARY KEY)");
+    expect(await table("fresh", "feature", ...atHotfix)).toEqual(await table("feature", "fresh", ...atHotfix));
+    expect((await cli(["diff", "--table", "nowhere", "feature", ...atHotfix])).err).toContain("has a table nowhere");
+    expect((await cli(["diff", "nowhere", "feature", ...atHotfix])).err).toContain(`neither shop nor ${own} has a table nowhere`);
+  }, 120_000);
+
   it("has a database without a folder once its worktree is gone, and only what needs a folder refuses that", async () => {
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
     git("worktree", "remove", "--force", project.feature);
     const { out } = await here("status", "feature");
 
     expect(out).toMatch(/^feature has its own database: shop_dev_feature\n\n {2}Checked out +in no folder\n {2}Copied from +shop, /);
+    expect((await here("checkpoint", "ls", "feature")).out).toContain("before");
+
     expect(out).not.toMatch(/App|Branch /);
 
     expect(JSON.parse((await here("status", "feature", "--json")).out)).toMatchObject({
@@ -120,7 +175,7 @@ suite("a branch that is given by name", () => {
 
     expect(JSON.parse((await here("status", own, "--json")).out)).toMatchObject({ branch: null, database: own });
 
-    for (const verb of ["check", "new", "promote", "reset"]) {
+    for (const verb of ["check", "env", "new", "promote", "reset", "use-base"]) {
       expect(await here(verb, "feature"), verb).toMatchObject({
         code: 2,
         err: expect.stringContaining(
@@ -151,12 +206,12 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
 
     // An option without its dashes reads as such a name.
     for (const [words, option] of [
-      ["merge undo", "merge --undo"],
-      ["sync list", "sync --list"],
-      ["pull dry-run", "sync --dry-run"],
-      ["promote undo", "promote --undo"],
+      ["pull dry-run", "As an option it is `branchkit sync --dry-run`"],
+      ["merge undo", "`branchkit undo` takes the last merge, sync or promote back"],
+      ["sync list", "`branchkit undo --list` shows which merges and syncs can be undone"],
+      ["promote undo", "`branchkit undo` takes the last merge, sync or promote back"],
     ]) {
-      expect((await here(...words.split(" "))).err, words).toContain(`\nAs an option it is \`branchkit ${option}\``);
+      expect((await here(...words.split(" "))).err, words).toContain(`\n${option}`);
     }
 
     for (const words of ["merge take", "rm undo"]) {
@@ -251,10 +306,6 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
 
       expect((await ok("use-base", "--worktree", "hotfix")).out).toBe(
         "hotfix uses the shared shop — `branchkit new hotfix` gives it its own database"
-      );
-
-      expect((await cli(["env", "feature"])).err).toContain(
-        "It acts on the worktree it runs in. For another branch: `branchkit env --worktree <branch>`"
       );
 
       // A folder comes first, and a path is never a branch.

@@ -6,10 +6,11 @@ import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktr
 import { dropCheckpoint, existingCheckpoint, listCheckpoints, restoreCheckpoint, saveCheckpoint } from "@branchkit/core/worktree-ops";
 
 import { notInCheckpoint } from "../actions/lost-rows";
+import type { CliContext } from "../context";
 import { type Globals, type Io, print } from "../io";
 import { formatAge } from "../output/text";
 import { table } from "../output/text-width";
-import { askAbout, closingClients, ownDb, sayLost, type Target, withTarget } from "./target";
+import { askAbout, closingClients, holderOf, onBranch, ownDb, sayLost, type Target, withTarget } from "./target";
 
 const noCheckpoints = ({ baseDbName }: NamingConfig): string =>
   `the primary checkout works on the base database ${baseDbName}, which has no checkpoints — they belong to a branch's own database`;
@@ -60,26 +61,34 @@ export function runCheckpointRestore(globals: Globals, io: Io, name: string): Pr
   });
 }
 
-/** `checkpoint ls` — this worktree database's checkpoints. */
-export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
-  return withTarget(globals, io, async (target) => {
-    const { checkout, ctx, naming } = target;
-    const { dbName } = checkout;
+/** `checkpoint ls` — the checkpoints of this worktree's database, or of that of the branch `name`. */
+export function runCheckpointLs(globals: Globals, io: Io, name?: string): Promise<void> {
+  /** `isThere`: `dbName` is a database, and not only the name that one would get. */
+  const show = async ({ ctx, naming }: CliContext, dbName: string | null, isThere: boolean, none: string): Promise<void> => {
     const checkpoints = dbName === null ? [] : await listCheckpoints(ctx.connector, naming, dbName);
-
-    const none =
-      checkout.state === "primary"
-        ? noCheckpoints(naming)
-        : `no checkpoints of ${dbName ?? "this worktree, which has no database of its own"}`;
-
     const rows = checkpoints.map((c) => [c.name, c.savedAt ? formatAge(c.savedAt, Date.now()) : "-"]);
     const human = rows.length > 0 ? table([["NAME", "SAVED"], ...rows]) : none;
-
-    // A name that a database of its own would get is not that of a database.
-    const database = checkout.state === "own" || checkpoints.length > 0 ? dbName : null;
+    const database = isThere || checkpoints.length > 0 ? dbName : null;
 
     print(globals, io, { checkpoints: checkpoints.map((c) => ({ name: c.name, savedAt: c.savedAt })), database }, human);
-  });
+  };
+
+  return onBranch(
+    globals,
+    io,
+    name,
+    (target) => {
+      const { dbName, state } = target.checkout;
+
+      const none =
+        state === "primary"
+          ? noCheckpoints(target.naming)
+          : `no checkpoints of ${dbName ?? `${holderOf(target)}, which has no database of its own`}`;
+
+      return show(target, dbName, state === "own", none);
+    },
+    { onDb: (context, dbName) => show(context, dbName, true, `no checkpoints of ${dbName}`) }
+  );
 }
 
 /** `checkpoint rm <name>` — destructive: drop one checkpoint. */

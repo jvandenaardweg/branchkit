@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import type { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -63,7 +64,7 @@ describe("--json", () => {
       result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", code: "USAGE", refused: true },
     });
 
-    const { result } = await failure("env", "add-sale", "--json");
+    const { result } = await failure("checkpoint", "rm", "before", "add-sale", "--json");
 
     expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*--worktree <branch>/), code: "USAGE", refused: true });
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
@@ -75,7 +76,15 @@ describe("--json", () => {
 });
 
 describe("help", () => {
-  const verbs = (): string[] => buildProgram(io).commands.map((command) => command.name());
+  /** Without those of earlier versions, which still work. */
+  const verbs = (): string[] => {
+    const program = buildProgram(io);
+
+    return program
+      .createHelp()
+      .visibleCommands(program)
+      .map((command) => command.name());
+  };
 
   it("answers `help` like --help: a page that fits on a screen, with every command on it", async () => {
     const help = await cli("help");
@@ -143,16 +152,15 @@ describe("help", () => {
     });
   });
 
-  it("refuses a branch after a verb that takes none, and says how to name it there", async () => {
-    for (const verb of ["use-base", "env"]) {
-      expect(await cli(verb, "feature/x")).toMatchObject({
+  it("says how to name a branch after the name of a checkpoint", async () => {
+    for (const verb of ["save", "restore", "rm"]) {
+      expect(await cli("checkpoint", verb, "before", "add-sale")).toMatchObject({
         code: 2,
-        err: expect.stringContaining(`\nIt acts on the worktree it runs in. For another branch: \`branchkit ${verb} --worktree <branch>\``),
+        err: `error: too many arguments for '${verb}'. Expected 1 argument but got 2: before, add-sale.\nFor the database of another branch: \`branchkit checkpoint ${verb} <name> --worktree <branch>\``,
       });
     }
 
-    // Another `rm`, of which commander says the same.
-    expect((await cli("checkpoint", "rm", "a", "b")).err).toBe("error: too many arguments for 'rm'. Expected 1 argument but got 2: a, b.");
+    expect((await cli("checkpoint", "ls", "a", "b")).err).toBe("error: too many arguments for 'ls'. Expected 1 argument but got 2: a, b.");
   });
 
   it.each([
@@ -160,14 +168,14 @@ describe("help", () => {
     ["branches log", ["ls"]],
     ["commit save snapshot stash", ["checkpoint"]],
     ["checkpoints snapshots", ["checkpoint"]],
-    ["restore revert undo", ["checkpoint", "merge", "promote"]],
+    ["restore revert", ["checkpoint", "undo"]],
     ["fetch rebase", ["sync"]],
     ["push", ["merge"]],
     ["lock", ["protect"]],
     ["pin", ["protect", "use-base", "new"]],
     ["clean cleanup gc", ["prune"]],
     ["base disable ignore share shared skip use use-shared", ["use-base", "new"]],
-    ["connection connections doctor info verify which whoami", ["status", "check"]],
+    ["connection connections doctor info verify which whoami", ["status"]],
     ["dev exec start", ["run"]],
     ["self-update", ["update"]],
     ["settings", ["config"]],
@@ -261,7 +269,7 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("This DROPS it. Continue? [y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("\n? This DROPS it. Continue? [y/N] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
   });
@@ -270,10 +278,10 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("[y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("[y/N] "));
     tty.type(typed);
     await expect(answer).rejects.toThrow("exited with code 130");
-    expect(tty.written()).toMatch(/\[y\/N\] .*\n$/);
+    expect(stripVTControlCharacters(tty.written())).toMatch(/\[y\/N\] .*\n$/);
   });
 
   it.each([
@@ -285,7 +293,7 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("It stays.", "Add it?", undefined, true);
 
-    await vi.waitFor(() => expect(tty.written()).toContain("It stays. Add it? [Y/n] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("? It stays. Add it? [Y/n] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
   });
@@ -300,11 +308,36 @@ describe("on the terminal that it is started from", () => {
     await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow("write EIO");
   });
 
+  it("sets questions apart from the rest with an empty line, but not from each other", async () => {
+    tty = fakeTty();
+    const screen = defaultIo();
+
+    const say = async (prompt: string): Promise<void> => {
+      const answer = screen.confirm(prompt, "");
+
+      await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain(`${prompt} [y/N] `));
+      tty.type("y\r");
+      await answer;
+    };
+
+    screen.err("before");
+    await say("One?");
+    await say("Two?");
+    screen.out("after");
+    screen.out("last");
+    screen.err("");
+    await say("Three?");
+
+    expect(stripVTControlCharacters(tty.written()).replaceAll("\r", "")).toBe(
+      "before\n\n? One? [y/N] y\n? Two? [y/N] y\n\nafter\nlast\n\n? Three? [y/N] y\n"
+    );
+  });
+
   it("asks another question when it is given one, and nothing at all where nobody can answer", async () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("Public.", "Open it?");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("Public. Open it? [y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("? Public. Open it? [y/N] "));
     tty.type("y\r");
     expect(await answer).toBe(true);
     tty.restore();
@@ -356,7 +389,7 @@ describe("on the terminal that it is started from", () => {
 
     const picked = defaultIo().choose?.("Which one?", ["A note."], choices);
 
-    await vi.waitFor(() => expect(tty.written()).toContain("Which one?"));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("Which one?"));
     tty.type("\u001B[B\r");
     expect(await picked).toBe(2);
     expect(tty.isRaw()).toBe(false);
@@ -426,17 +459,17 @@ describe("the verbs that are about this computer", () => {
     expect(JSON.parse((await cli("skill", "install", "--json")).out)).toEqual({ linked: [shared], path, skipped: [own] });
   });
 
-  it("`check --wait` takes a number of seconds only", async () => {
+  it.each(["check", "status"])("`%s --wait` takes a number of seconds only", async (verb) => {
     dir = folder();
 
     for (const wait of ["soon", "0", "-5"]) {
-      expect(await inRepo("check", `--wait=${wait}`)).toMatchObject({
+      expect(await inRepo(verb, `--wait=${wait}`)).toMatchObject({
         code: 2,
         err: expect.stringContaining("give a number of seconds, e.g. 30"),
       });
     }
 
-    expect((await inRepo("check", "--wait", "0.5")).err).toContain("is not inside a git repository");
+    expect((await inRepo(verb, "--wait", "0.5")).err).toContain("is not inside a git repository");
   });
 
   it("`changelog` takes a whole version only, with or without a v", async () => {

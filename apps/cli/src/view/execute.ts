@@ -27,7 +27,7 @@ import { describedText, escaped, tilde } from "../output/text";
 import { isCheckpoint, type LoadedTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import type { Terminal } from "../terminal";
 import type { ActionId } from "./actions";
-import { writePlanned } from "./plans";
+import { command, writePlanned } from "./plans";
 
 /** Whether the checkout this view was opened in is still on the branch that `tree` was read for. */
 const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean =>
@@ -106,7 +106,7 @@ export async function execute(
     case "promote": {
       const backup = await promoteBranchDb(context, db.name, worktreeOf(db));
 
-      return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}, and \`branchkit promote --undo\` puts it back`}`;
+      return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}, and \`${command("undo", db)}\` puts it back`}`;
     }
     case "merge":
     case "sync":

@@ -97,7 +97,7 @@ const KEEP = "`branchkit checkpoint save <name>` keeps the database as it is now
 const GO_BACK = "`branchkit checkpoint restore <name>` goes back to a checkpoint";
 const STAY_SHARED = "`branchkit use-base` keeps this worktree on the shared dev database, `branchkit new` gives it one of its own";
 const PROTECT = "`branchkit protect` keeps a branch's database from being dropped or replaced";
-const LOOK = "`branchkit status` shows which database is used here, `branchkit check` which one your running app really has open";
+const LOOK = "`branchkit status` shows which database is used here, and which one your running app really has open";
 
 /** Words that are no verb here, with what does that to a database. */
 const OTHER_WORDS: Array<[words: string[], instead: string]> = [
@@ -111,10 +111,7 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
   ],
   [["commit", "save", "stash"], KEEP],
   [["checkpoints"], "`branchkit checkpoint ls` lists the saved states of this branch's database"],
-  [
-    ["restore", "revert", "undo"],
-    `${GO_BACK}. \`branchkit merge --undo\` takes the last merge back, and \`branchkit promote --undo\` the last promote`,
-  ],
+  [["restore", "revert"], `${GO_BACK}. \`branchkit undo\` takes the last merge, sync or promote back`],
   [["fetch", "rebase"], "`branchkit sync` brings what changed in the base into this branch's database"],
   [["push"], "`branchkit merge` brings what this branch changed into the base"],
   [["lock"], PROTECT],

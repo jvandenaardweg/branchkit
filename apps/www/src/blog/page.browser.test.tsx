@@ -161,11 +161,7 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
 
   expect(code("add-sale")?.firstElementChild?.className).toBe("whole");
 
-  expect($$("span", code("branchkit merge --undo") as HTMLElement).map(({ textContent }) => textContent)).toEqual([
-    "branchkit",
-    "merge",
-    "--undo",
-  ]);
+  expect($$("span", code("branchkit undo") as HTMLElement).map(({ textContent }) => textContent)).toEqual(["branchkit", "undo"]);
 });
 
 describe("a heading", () => {

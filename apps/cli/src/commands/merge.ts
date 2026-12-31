@@ -9,9 +9,10 @@ import { assertNotProtectedDb, privateStart, readDbMeta, readDbMetas, withBranch
 import type { Take } from "@branchkit/node/merge/classify";
 import { bringsUpMore, type MergePlan } from "@branchkit/node/merge/merge";
 import type { MergeSide } from "@branchkit/node/merge/state";
-import { hasMerge, type KeptMerge, keptMerges, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
+import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 
 import { codeOf, looseText, openMerge, type Place, resultOf, takeName, verbOf, writeMerge } from "../actions/merge";
+import { type Done, findKept, lastMerge } from "../actions/undo";
 import { type CliContext, locateRepo, withContext } from "../context";
 import { confirmed, folderOf, type Globals, type Io, print, silent } from "../io";
 import {
@@ -168,7 +169,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
     if (opts.undo) {
       assertOnlyUndo(opts);
 
-      return undo(globals, io, context, await mergeToUndo(context, name));
+      return undoMergeOrSync(globals, io, context, await mergeToUndo(context, name));
     }
 
     return bring(globals, io, context, await resolvePlace(context, name), choices, opts);
@@ -189,7 +190,7 @@ export async function runSync(globals: Globals, io: Io, name: string | undefined
 
   const into = async (context: CliContext, branchDb: string, branchPath: string | null, named?: string): Promise<number> =>
     opts.undo
-      ? undo(globals, io, context, await syncToUndo(context, branchDb))
+      ? undoMergeOrSync(globals, io, context, await syncToUndo(context, branchDb))
       : bring(globals, io, context, { branchDb, branchPath, from: "base", named }, choices, opts);
 
   // As with git's own words for it, `sync main` says where the changes come from.
@@ -308,7 +309,7 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
         io.err(line);
       }
 
-      const prompt = `This writes these changes to ${into}. \`${sameBranch(`${verb} --undo`, place)}\` takes them back.\n${from === "branch" ? "Merge" : "Sync"} is experimental.`;
+      const prompt = `This writes these changes to ${into}. \`${sameBranch("undo", place)}\` takes them back.\n${from === "branch" ? "Merge" : "Sync"} is experimental.`;
 
       if (!(await confirmed(globals, io, prompt, `--yes --plan ${codeOf(plan)}`))) {
         return 0;
@@ -366,9 +367,6 @@ function givenFlags({ dryRun, plan, skip, take }: MergeOptions): string[] {
   return Object.entries(flags).flatMap(([flag, value]) => (value === undefined ? [] : [flag]));
 }
 
-const findKept = async ({ connectionStringForDb, ctx, naming }: CliContext): Promise<KeptMerge[]> =>
-  keptMerges(connectionStringForDb(naming.baseDbName), await listStartCopies(ctx.connector, naming));
-
 /** `--list`: the merges that `--undo` can take back, of the whole project, in both directions. */
 async function list(globals: Globals, io: Io, context: CliContext, name: string | undefined, opts: MergeOptions): Promise<number> {
   const given = [...(name === undefined ? [] : [quoted(name)]), ...(opts.undo ? ["--undo"] : []), ...givenFlags(opts)];
@@ -379,7 +377,7 @@ async function list(globals: Globals, io: Io, context: CliContext, name: string 
 
   const merges = await findKept(context);
 
-  print(globals, io, { merges }, keptLines(merges, context.naming.baseDbName, Date.now(), painter(io.color)).join("\n"));
+  print(globals, io, { merges }, keptLines(merges, Date.now(), painter(io.color)).join("\n"));
 
   return 0;
 }
@@ -392,39 +390,8 @@ function assertOnlyUndo(opts: MergeOptions): void {
   }
 }
 
-/** One merge or sync that was done, by the names of its databases. */
-type Done = Pick<KeptMerge, "from" | "into" | "mergedAt">;
-
-/**
- * The last one into one of `targets` that is about `branch`. When that is null, it is the last one that wrote to the target, which is
- * there once: a second `--undo` does not go on with the one before. Refuses with `none` when there is none. One that is not in the
- * list any more is still the last one, and the undo says why it can't be undone.
- */
-async function lastOne(context: CliContext, targets: string[], branch: string | null, none: string): Promise<Done> {
-  const metas = await readDbMetas(context.ctx.connector, targets);
-
-  const last = targets.flatMap((into): Done[] => {
-    const { mergedAt, mergedFrom: from } = metas.get(into) ?? {};
-
-    return mergedAt === undefined || from === undefined ? [] : [{ from, into, mergedAt }];
-  });
-
-  const kept = await findKept(context);
-
-  const [found] = [...(branch === null ? [] : kept), ...last]
-    .filter(({ from, into }) => targets.includes(into) && (branch === null || from === branch || into === branch))
-    .toSorted((a, b) => b.mergedAt.localeCompare(a.mergedAt));
-
-  if (found === undefined) {
-    const others = kept.length > 0 ? "\n`branchkit merge --list` shows what can be undone, and how" : "";
-
-    throw new RefusalError(`${none}${others}`, { code: "NOTHING_TO_UNDO" });
-  }
-
-  return found;
-}
-
-const syncToUndo = (context: CliContext, own: string): Promise<Done> => lastOne(context, [own], own, `there is no sync of ${own} to undo`);
+const syncToUndo = (context: CliContext, own: string): Promise<Done> =>
+  lastMerge(context, [own], own, `there is no sync of ${own} to undo`);
 
 /**
  * What `merge --undo` takes back. For a branch that is named, its last merge into the base, and where the base is used that of any
@@ -441,11 +408,11 @@ async function mergeToUndo(context: Target, name: string | undefined): Promise<D
   if (checkout.state !== "primary" && (name === undefined || name === checkout.identity.branch)) {
     const own = await ownDb(context, "undo a merge of");
 
-    return lastOne(context, [baseDbName, own], own, `there is no merge of ${own} into ${baseDbName} to undo, and no sync either`);
+    return lastMerge(context, [baseDbName, own], own, `there is no merge of ${own} into ${baseDbName} to undo, and no sync either`);
   }
 
   if (name === undefined) {
-    return lastOne(context, [baseDbName], null, `there is no merge into ${baseDbName} to undo`);
+    return lastMerge(context, [baseDbName], null, `there is no merge into ${baseDbName} to undo`);
   }
 
   const { dbName } = await namedBranchDb(context, name, {
@@ -455,11 +422,11 @@ async function mergeToUndo(context: Target, name: string | undefined): Promise<D
 
   const only = `Only the last merge of a branch can, where a sync of it counts too. A migration that changes the tables ends that, and so does a later merge into ${baseDbName} that can't be undone itself`;
 
-  return lastOne(context, [baseDbName], dbName, `there is no merge of ${dbName} into ${baseDbName} that can be undone. ${only}`);
+  return lastMerge(context, [baseDbName], dbName, `there is no merge of ${dbName} into ${baseDbName} that can be undone. ${only}`);
 }
 
-/** Takes `done` out of the database it went into. */
-async function undo(globals: Globals, io: Io, context: CliContext, { from, into, mergedAt }: Done): Promise<number> {
+/** Takes one that was done out of the database it went into. */
+export async function undoMergeOrSync(globals: Globals, io: Io, context: CliContext, { from, into, mergedAt }: Done): Promise<number> {
   const { ctx, naming } = context;
   const isInBase = into === naming.baseDbName;
   const branch = isInBase ? from : into;

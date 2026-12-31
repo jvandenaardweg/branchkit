@@ -302,12 +302,12 @@ suite("the setup against a real Postgres", () => {
         ...key("e", "return", "down", "down", "return"),
         clear,
         ...type(uriFor("other")),
-        ...key("return", "down", "return", "escape", "escape", "q"),
+        ...key("return", "n", "return", "escape", "escape", "q"),
       ],
       { worktree: feature }
     );
 
-    expect(frames.join("")).toContain("This leaves the databases of shop behind");
+    expect(frames.join("")).toContain("Leave the databases of shop behind?");
     expect(frames.filter((frame) => frame.includes("Which database do your branches start from?")).length).toBeGreaterThan(3);
     expect(saved).toBe(false);
     expect(settings()).toMatchObject({ url: uriFor("shop") });
@@ -355,7 +355,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
 
       const drawn = frames.join("");
 
-      expect(drawn).toContain(`Snapshots need pg_dump and pg_restore ${major} or newer`);
+      expect(drawn).toContain(`How do you want to get pg_dump and pg_restore ${major} or newer?`);
       expect(drawn).toContain(`None found. The server is ${major}.`);
       expect(drawn).toContain(`brew install postgresql@${major} exited with code 1`);
       expect(saved).toBe(true);
@@ -600,7 +600,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       onlyToolsIn(join(tmp, "none"));
       const keys = key("e", "down", "down", "down", "return", "down", "return");
 
-      const all = await guided([...keys, ...type(realTools()), ...key("return", "up", "return", "down", "return", "escape", "q")], {
+      const all = await guided([...keys, ...type(realTools()), ...key("return", "up", "return", "y", "return", "escape", "q")], {
         worktree: feature,
       });
 
@@ -865,7 +865,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     const setUp = { url: uriFor("other"), worktree: feature };
     const { frames, out } = await guided(key("return", "return"), setUp, { snapshot: false });
     const lines = (frames.at(-2) ?? "").split("\r\n");
-    const title = "Do you use an AI coding agent?";
+    const title = "? Do you use an AI coding agent?";
 
     expect(lines.slice(lines.indexOf(title), -2)).toEqual([
       title,
@@ -939,7 +939,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     const { frames } = await guided(key("return", "escape"), at, { snapshot: false });
 
     expect(frames.join("")).not.toContain("AI coding agent");
-    expect(lastWith({ frames }, "Add a note to")).toMatch(/Yes, add it +creates AGENTS\.md and CLAUDE\.md/);
+    expect(lastWith({ frames }, "Add a note to")).toContain("This creates AGENTS.md and CLAUDE.md.");
     expect(existsSync(join(feature, "AGENTS.md"))).toBe(false);
     const { out } = await guided(key("return", "return"), at, { snapshot: false });
 
@@ -948,7 +948,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     writeFileSync(join(feature, "AGENTS.md"), "# Agents\n");
     const existing = await guided(key("return", "escape"), at, { snapshot: false });
 
-    expect(lastWith(existing, "Add a note to AGENTS.md?")).toMatch(/Yes, add it +eight lines at the end/);
+    expect(lastWith(existing, "Add a note to AGENTS.md?")).toContain("This adds eight lines at the end.");
   }, 60_000);
 
   it("leaves the menu about other machines as it was on esc", async () => {

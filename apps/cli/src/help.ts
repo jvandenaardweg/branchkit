@@ -22,11 +22,12 @@ Bring data over
   sync [branch]       bring what changed in the base into a branch
   merge [branch]      bring what a branch changed into the base
   promote [branch]    replace the whole base with a branch's database
+  undo [branch]       take back the last of these three
 Clean up
   rm [branch]         drop a branch's database
   prune               drop those of branches that are gone
 
-More: use-base env check describe protect unprotect config hook skill
-      update changelog feedback
+More: use-base env describe protect unprotect config hook skill update
+      feedback uninstall
 Every command takes --json and --worktree <path>; --yes skips the question.
 branchkit help <command> explains one. branchkit alone lets you browse them all.`;

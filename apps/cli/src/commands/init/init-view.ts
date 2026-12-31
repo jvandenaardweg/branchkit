@@ -7,7 +7,8 @@ import { stripVTControlCharacters } from "node:util";
 import { formatSize } from "@branchkit/core/format-size";
 
 import type { ConnectionCandidate } from "../../context";
-import { fieldText } from "../../field";
+import { type Field, fieldText } from "../../field";
+import { questionText, yesNoLines } from "../../output/question";
 import { escaped, keyLine, plural, wrap } from "../../output/text";
 import { padEnd, painter, textWidth } from "../../output/text-width";
 import type { ToolsIssue } from "../../pg-tools";
@@ -133,9 +134,9 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
   const keys = (...pairs: Array<[string, string]>): string => keyLine(color, ...pairs);
   const usable = base !== null && base.problem === null;
 
-  const questionText = (): string => {
+  const askedText = (): string => {
     if (base === null) {
-      return `${paint("yellow", "!")} Which database do branches start from?  ${keys(["Enter", "choose"], ["q", summary.leave])}`;
+      return `${questionText("Which database do branches start from?", paint)}  ${keys(["Enter", "choose"], ["q", summary.leave])}`;
     }
 
     if (!usable) {
@@ -146,10 +147,10 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
       return `${paint("yellow", "!")} The env file needs another choice.  ${keys(["Enter", "choose"], ["e", "change something"], ["q", summary.leave])}`;
     }
 
-    return `${paint("green", "?")} ${summary.currentIn === undefined ? "Use" : "Keep"} this setup?  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`;
+    return `${questionText(`${summary.currentIn === undefined ? "Use" : "Keep"} this setup?`, paint)}  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`;
   };
 
-  const question = questionText();
+  const question = askedText();
 
   const intro = [
     "Branchkit gives any git branch or worktree its own copy of your dev database.",
@@ -202,6 +203,8 @@ export interface Choice<T> {
 
 /** At most this many choices are drawn at once; the rest scroll. */
 const CHOICES_SHOWN = 10;
+/** The columns for the answer to a yes or no. */
+const TYPED_ROOM = 5;
 
 export function choiceLines<T>(title: string, notes: string[], given: Array<Choice<T>>, selected: number, color: boolean): string[] {
   const paint = painter(color);
@@ -211,7 +214,7 @@ export function choiceLines<T>(title: string, notes: string[], given: Array<Choi
 
   return [
     "",
-    paint("bold", escaped(title)),
+    questionText(escaped(title), paint),
     ...notes.map((note) => paint("dim", escaped(note))),
     "",
     ...choices.slice(top, top + CHOICES_SHOWN).map((choice, index) => {
@@ -223,6 +226,20 @@ export function choiceLines<T>(title: string, notes: string[], given: Array<Choi
     ...(choices.length > CHOICES_SHOWN ? [paint("dim", `  (${selected + 1}/${choices.length})`)] : []),
     "",
     keyLine(color, ["↑↓", "choose"], ["Enter", "use it"], ["Esc", "back"]),
+  ];
+}
+
+/** A yes or no, answered as after a command: with `y` or `n`, and Enter. */
+export function confirmLines(title: string, notes: string[], typed: Field, enterIsYes: boolean, color: boolean, width: number): string[] {
+  const paint = painter(color);
+  const lines = yesNoLines(escaped(title), width - TYPED_ROOM - 1, paint, enterIsYes);
+
+  return [
+    "",
+    ...notes.map((note) => paint("dim", escaped(note))),
+    "",
+    ...lines.slice(0, -1),
+    `${lines[lines.length - 1]} ${fieldText(typed.value, typed.cursor, TYPED_ROOM, paint)}`,
   ];
 }
 
@@ -238,7 +255,7 @@ export function inputLines(
 
   return [
     "",
-    `${paint("green", "?")} ${paint("bold", title)}`,
+    questionText(title, paint),
     `  ${fieldText(value, cursor, Math.max(1, width - 4) + 1, paint)}`,
     ...(problem === null ? [] : wrap(`✗ ${escaped(problem)}`, width - 2).map((line) => `  ${paint("red", line)}`)),
     "",

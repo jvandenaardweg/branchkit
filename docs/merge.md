@@ -46,8 +46,8 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
      TABLE     ROWS
      products  1 new · 2 changed
 
-   This writes these changes to shop_dev. `branchkit merge --undo add-sale` takes them back.
-   Merge is experimental. Continue? [y/N]
+   ? This writes these changes to shop_dev. `branchkit undo add-sale` takes them back.
+     Merge is experimental. Continue? [y/N]
    ```
 
 4. It says what came over:
@@ -146,11 +146,12 @@ Tables with UUIDs don't have this problem.
 ## Take a merge back
 
 ```bash
-branchkit merge --undo
+branchkit undo
 ```
 
-On your main branch, this takes back the last merge into your dev database. On another branch, it takes back what you did
-last with that branch: a merge, or a `sync`. It says which one it is before it does anything.
+On your main branch, this takes back the last merge into your dev database, or the last [promote](promote.md#take-a-promote-back) when that came
+later. On another branch, it takes back what you did last with that branch: a merge, a `sync` or a promote. It says which one it
+is, and asks before it does anything.
 
 It puts back every value that the merge wrote, takes out the rows it added and brings back the rows it deleted. What was
 written since stays, also in another column of the same row. So if the merge changed a price and you changed the name after
@@ -167,7 +168,7 @@ error: what the merge wrote changed again after it, so undoing it would lose tha
 To take back the merge of a branch when other branches were merged after it, first see what you can undo:
 
 ```bash
-branchkit merge --list
+branchkit undo --list
 ```
 
 ```text
@@ -179,7 +180,7 @@ branchkit merge --list
 Then name the branch:
 
 ```bash
-branchkit merge --undo add-sale
+branchkit undo add-sale
 ```
 
 The other merges stay. If a later one changed a value that this one wrote, or both made the same change, it stops and says
@@ -195,7 +196,7 @@ branchkit sync
 
 The branch gets what your dev database got since, and keeps its own changes. It is a merge in the other direction, so
 everything on this page goes for it too. Both databases need the same migrations. It shows what it will do and asks first, it
-has the same options, and `branchkit sync --undo` takes it back.
+has the same options, and `branchkit undo` takes it back.
 
 From another folder, name the branch: `branchkit sync add-sale`.
 

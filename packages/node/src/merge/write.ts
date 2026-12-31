@@ -205,7 +205,7 @@ async function changeNotes(target: Client, database: string, change: (meta: DbMe
 }
 
 /** When the merges into a database were that nobody undid, the last one at the end. */
-function mergesIn({ mergedAt, merges }: DbMeta): string[] {
+export function mergesIn({ mergedAt, merges }: DbMeta): string[] {
   const times = merges?.split(" ") ?? [];
 
   // An earlier Branchkit notes only the last one, and drops the others.

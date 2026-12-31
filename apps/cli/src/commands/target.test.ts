@@ -12,7 +12,7 @@ describe("orUseBase", () => {
     );
 
     await expect(orUseBase(Promise.reject(refusal), false, { named: "add-sale" })).rejects.toThrow(
-      "or work on the base with `branchkit use-base --worktree add-sale`"
+      "or work on the base with `branchkit use-base add-sale`"
     );
 
     // The primary checkout has no such choice.

@@ -4,33 +4,31 @@
 import { RefusalError } from "@branchkit/core/errors";
 
 import { planPromote, planPromoteUndo, promoteBranchDb, restoreBackup } from "../actions/promote";
-import { withContext } from "../context";
+import { type CliContext, withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { quoted } from "../output/text";
-import { askAbout, closingClients, onBranch, ownDb } from "./target";
+import { askAbout, closingClients, onBranch, ownDb, sameBranch } from "./target";
 
-/** `promote --undo` — destructive: put the base back that the last promote replaced. That is backed up first as well. */
-async function runUndo(globals: Globals, io: Io): Promise<void> {
-  return withContext(globals, progress(io), async (context) => {
-    const { baseDbName } = context.naming;
-    const { backup, question } = await planPromoteUndo(context);
-    const ask = await askAbout(context, globals, io, [baseDbName, backup]);
+/** Takes the last promote back — destructive: puts the base back that it replaced. What the base is now is backed up first as well. */
+export async function undoPromote(globals: Globals, io: Io, context: CliContext): Promise<void> {
+  const { baseDbName } = context.naming;
+  const { backup, question } = await planPromoteUndo(context);
+  const ask = await askAbout(context, globals, io, [baseDbName, backup]);
 
-    if (!(await ask(question))) {
-      return;
-    }
+  if (!(await ask(question))) {
+    return;
+  }
 
-    const kept = await closingClients(context, baseDbName, io, () => restoreBackup(context, backup));
+  const kept = await closingClients(context, baseDbName, io, () => restoreBackup(context, backup));
 
-    const human = [
-      `put ${backup} back as ${baseDbName}`,
-      `  what ${baseDbName} was until now is kept as ${kept}`,
-      "  In `branchkit` you can put that one back too, or drop it",
-    ];
+  const human = [
+    `put ${backup} back as ${baseDbName}`,
+    `  what ${baseDbName} was until now is kept as ${kept}`,
+    "  In `branchkit` you can put that one back too, or drop it",
+  ];
 
-    print(globals, io, { backup: kept, base: baseDbName, restored: backup, undone: true }, human.join("\n"));
-  });
+  print(globals, io, { backup: kept, base: baseDbName, restored: backup, undone: true }, human.join("\n"));
 }
 
 /**
@@ -44,7 +42,7 @@ export async function runPromote(globals: Globals, io: Io, name?: string, opts: 
       throw new RefusalError(`--undo is about the last promote, of whichever branch: leave ${quoted(name)} out`, { code: "USAGE" });
     }
 
-    return runUndo(globals, io);
+    return withContext(globals, progress(io), (context) => undoPromote(globals, io, context));
   }
 
   return onBranch(globals, io, name, async (target) => {
@@ -73,7 +71,9 @@ export async function runPromote(globals: Globals, io: Io, name?: string, opts: 
 
     const human = [
       `promoted ${dbName} into ${naming.baseDbName}`,
-      ...(backup === null ? [] : [`  the old ${naming.baseDbName} is kept as ${backup}`, "  To go back to it: branchkit promote --undo"]),
+      ...(backup === null
+        ? []
+        : [`  the old ${naming.baseDbName} is kept as ${backup}`, `  To go back to it: ${sameBranch("undo", target)}`]),
     ];
 
     print(globals, io, { backup, base: naming.baseDbName, database: dbName, diff }, human.join("\n"));

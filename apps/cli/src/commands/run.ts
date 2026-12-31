@@ -14,7 +14,7 @@ import { envFor, familyOf, isLibpqTool, lookForEnvFiles, type LookedAt } from ".
 import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { escaped } from "../output/text";
 import { runCommand, runInPrimary } from "../run-command";
-import { decidedDb, envWarnings, pointBack, reportMade, reportRedirect, sameBranch, withTarget } from "./target";
+import { atBranch, decidedDb, envWarnings, pointBack, reportMade, reportRedirect, sameBranch, withTarget } from "./target";
 
 /** The variables that lead a command started here to `dbName`. `known`: its program, and what the caller has read already. */
 async function branchEnv(
@@ -252,8 +252,8 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
   });
 }
 
-/** `env` — print the variables `run` would set, for a shell to evaluate. Never creates anything: direnv runs it on every `cd`. */
-export async function runEnv(globals: Globals, io: Io): Promise<void> {
+/** `env` — print the variables `run` would set here, or on the branch `name`, for a shell to evaluate. Never creates anything: direnv runs it on every `cd`. */
+export async function runEnv(globals: Globals, io: Io, name?: string): Promise<void> {
   // A dotted name (Spring's) is none a shell can set, and one such line would stop the whole eval.
   const show = (database: string | null, env: Record<string, string>): void => {
     const settable = Object.entries(env).filter(([key]) => !key.includes("."));
@@ -262,15 +262,15 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
     print(globals, io, { database, env }, lines.join("\n"));
   };
 
-  const place = await locateRepo(folderOf(globals));
+  const at = await atBranch(globals, name);
 
-  if (place.identity.worksOnBase) {
-    show(null, (await leftBehind({ ...globals, place }, io))?.env ?? {});
+  if (at.place.identity.worksOnBase) {
+    show(null, (await leftBehind(at, io))?.env ?? {});
 
     return;
   }
 
-  await withTarget({ ...globals, place }, io, async (target) => {
+  await withTarget(at, io, async (target) => {
     const dbName = await decidedDb(target, io);
 
     show(dbName, await branchEnv(target, dbName, io));

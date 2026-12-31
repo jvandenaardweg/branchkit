@@ -209,3 +209,45 @@ export async function keepCounters(connectionString: string, from: string, to: s
     return null;
   });
 }
+
+/** Whether branches could ask `base` for their ids. */
+export const isAskedBase = (connectionString: string, base: string): Promise<boolean> =>
+  withDatabases(connectionString, [base], async (client) => (await readAsked(client)).isAsked);
+
+/** A database on the server, other than `base`, that branches ask for ids; also one that does not let us look. Null without any. */
+async function otherAskedBase(connectionString: string, client: Client, base: string): Promise<string | null> {
+  const { rows } = await client.query<{ name: string }>(
+    "SELECT datname AS name FROM pg_database WHERE datallowconn AND datname <> $1 ORDER BY datname",
+    [base]
+  );
+
+  for (const { name } of rows) {
+    if (await isAskedBase(connectionString, name).catch(() => true)) {
+      return name;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Take out of `base` what {@link shareCounters} added there, once no branch asks it any more, and the role that they did that with
+ * unless another project on the server needs that: together or not at all, so that a second try finds what is left. `left`: what
+ * stays and why.
+ */
+export function removeCounters(connectionString: string, base: string): Promise<{ isRemoved: boolean; left: string | null }> {
+  return withDatabases(connectionString, [base], async (client) => {
+    if (!(await isSuperuser(client))) {
+      return {
+        isRemoved: false,
+        left: `the function pg_catalog.branchkit_count in ${base} and the role ${ROLE}: only a superuser can remove those`,
+      };
+    }
+
+    const other = await otherAskedBase(connectionString, client, base);
+
+    await runQuietly(client, [REMOVE_SQL, ...(other === null ? [`DROP ROLE IF EXISTS ${ROLE}`] : [])]);
+
+    return { isRemoved: true, left: other === null ? null : `the role ${ROLE} on the server: ${other} can still need it` };
+  });
+}

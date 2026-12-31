@@ -14,20 +14,19 @@ the one your main branch uses.
 | `new [branch]` | Make the database of the branch when it isn't there yet, and [point the env files to it](env-files.md#what-new-changes-in-your-env-files). Drops data only with [`auto-prune`](clean-up.md#let-new-clean-up-by-itself). |
 | `new --from <branch>` | The same, but [start with a copy](checkpoints.md#start-from-another-branch) of another branch's database. |
 | `run <command>` | [Start a command](env-files.md) on the database of this branch, with or without a `--` before it. In the folder you cloned it [starts again](switch-branches.md#switch-to-another-branch) when you switch branches. |
-| `use-base` | Keep this worktree on [your dev database](switch-branches.md#when-a-worktree-has-no-database-yet), and remember that. In the folder you cloned, it does that [for the branch](switch-branches.md#branches-that-dont-need-a-database). |
-| `env` | Print the variables of the database for a shell: `eval "$(branchkit env)"`. |
+| `use-base [branch]` | Keep this worktree on [your dev database](switch-branches.md#when-a-worktree-has-no-database-yet), and remember that. In the folder you cloned, it does that [for the branch](switch-branches.md#branches-that-dont-need-a-database). |
+| `env [branch]` | Print the variables of the database for a shell: `eval "$(branchkit env)"`. |
 
 ## Look
 
 | Command | What it does |
 |---|---|
-| `status [branch]` | [Which database the branch uses](find-branches.md#see-how-one-database-is-doing), what it was copied from, its migrations, your app and its checkpoints. |
+| `status [branch]` | [Which database the branch uses](find-branches.md#see-how-one-database-is-doing), what it was copied from, its migrations, the database [your app really uses](find-branches.md#check-which-database-your-app-really-uses) and its checkpoints. |
 | `ls` | [Every branch and its database](find-branches.md), what it is about, its size and its migrations. `tree` is the same. |
 | `ls <word>…` | Only the branches with [all of these words](find-branches.md#find-a-branch-again) in their name, description or work. |
 | `diff [branch]` | [Which tables differ](compare-databases.md) from your dev database. |
 | `diff [branch] <table>` | What differs in one table. |
 | `diff [branch] <table> <id>` | What differs in one row. |
-| `check [branch]` | Ask Postgres [which database your running app uses](find-branches.md#check-which-database-your-app-really-uses). |
 | `describe [branch] "<text>"` | Say [what a branch is for](find-branches.md#what-a-branch-is-about). |
 
 ## Go back
@@ -36,7 +35,7 @@ the one your main branch uses.
 |---|---|
 | `checkpoint save <name>` | [Save the database](checkpoints.md) as it is now. |
 | `checkpoint restore <name>` | Go back to that moment. **Drops data.** |
-| `checkpoint ls` | List the checkpoints. |
+| `checkpoint ls [branch]` | List the checkpoints. |
 | `checkpoint rm <name>` | Drop a checkpoint. **Drops data.** |
 | `reset [branch]` | [Start again](checkpoints.md#start-again-with-a-fresh-copy) with a fresh copy of your dev database. **Drops data.** |
 
@@ -47,6 +46,7 @@ the one your main branch uses.
 | `merge [branch]` | Experimental. [Bring the rows that a branch changed](merge.md) into your dev database, and keep the rest of it. **Can replace or delete rows.** |
 | `sync [branch]` | Experimental. Bring what changed in your dev database [into the branch](merge.md#bring-your-dev-databases-changes-into-a-branch), and keep what the branch changed. **Can replace or delete rows.** |
 | `promote [branch]` | [Replace your dev database](promote.md) with a copy of the branch's database, after a backup. **Drops data.** |
+| `undo [branch]` | Take back the last [merge or sync](merge.md#take-a-merge-back) or [promote](promote.md#take-a-promote-back). It says which one it is, and asks first. **Can replace or delete rows, or all of your dev database.** |
 
 ## Clean up
 
@@ -69,7 +69,7 @@ the one your main branch uses.
 | `skill` | Print the [skill for coding agents](ai-agents.md). |
 | `skill install` | Install the skill for the agents that you have. |
 | `update` | [Install the newest Branchkit](install.md#update-branchkit) and show what changed. |
-| `changelog [version]` | Show what the last update brought, or what changed after the version you name. |
+| `uninstall` | [Take Branchkit out of this project](install.md#uninstall-branchkit), with every database that it made, and then remove Branchkit itself. **Drops data.** |
 | `feedback [message]` | Write a GitHub issue and open it in your browser. |
 
 `feedback` sends nothing itself. You see the whole text first, and submit it on GitHub. It has what you typed, and the
@@ -103,28 +103,32 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--env-path <path>` | `init` | The env file that each worktree gets its URL in. |
 | `--no-snapshot` | `init` | Leave the first copy to the first `new`. |
 | `--table <name>` | `diff` | The table, when a branch has the same name. |
-| `--wait <seconds>` | `check` | Give an app this long to connect. |
-| `--dry-run` | `merge`, `sync`, `prune` | Only show what it would do. |
+| `--wait <seconds>` | `status` | Give an app this long to connect. It fails when none does, or when one [uses another database](find-branches.md#check-which-database-your-app-really-uses). |
+| `--dry-run` | `merge`, `sync`, `prune`, `uninstall` | Only show what it would do. |
 | `--take <side>` | `merge`, `sync` | [Say who wins a conflict](merge.md#when-both-sides-changed-a-row): `base` or `branch`. |
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
-| `--list` | `merge`, `sync` | Show what can be undone. |
-| `--undo` | `merge`, `sync`, `promote` | Take back [a merge or sync](merge.md#take-a-merge-back), or [a promote](promote.md#take-a-promote-back). |
-| `--check` | `update` | Show what changed, without installing it. |
+| `--list` | `undo` | [Show what can be undone](merge.md#take-back-an-older-one). |
+| `--check` | `update` | Show what a newer version changes, without installing it, or what your last update changed. |
+| `--everything` | `uninstall` | Remove Branchkit itself too. On a terminal it asks about that. |
+| `--keep-databases` | `uninstall` | [Only remove the setup](install.md#when-your-postgres-is-gone), without connecting to Postgres. |
 
 ## Name another branch
 
 A command works on the branch you're on. Where it says `[branch]`, you can name another one and stay where you are:
-`branchkit status add-sale`. For `run`, `env`, `use-base` and `checkpoint`, write that as an option:
+`branchkit status add-sale`. After `run`, `checkpoint save`, `checkpoint restore` and `checkpoint rm` comes another word, so write the
+branch as an option there:
 
 ```bash
-branchkit checkpoint ls --worktree add-sale
+branchkit checkpoint save before-rename --worktree add-sale
 ```
+
+In `diff`, the branch can also come after the table: `branchkit diff products add-sale`.
 
 `merge <branch>` is the exception. It has to run on your main branch, or with `--worktree main`.
 
 For most commands, the branch you name has to be checked out in a folder. These also work without that: `status`, `diff`,
-`describe`, `merge`, `sync`, `protect`, `unprotect` and `rm`.
+`describe`, `merge`, `sync`, `undo`, `protect`, `unprotect`, `rm` and `checkpoint ls`.
 
 ## Exit codes
 
@@ -146,8 +150,8 @@ A command has git's name where it does to your data what git does to your code, 
 | `git worktree add`, `git checkout -b` | `new` | Git makes the branch, Branchkit its database. Run it in the new worktree, or on the new branch. |
 | `git status` | `status` | |
 | `git diff main` | `diff`, `diff main` | On your main branch: `diff <branch>`. |
-| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It goes into your dev database. Only `merge main` on a branch goes into the branch, as `sync` does. `merge --undo` takes it back. |
-| `git merge main`, `git pull`, `git rebase main` | `sync` | It always goes into the branch. `sync --undo` takes it back. |
+| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It goes into your dev database. Only `merge main` on a branch goes into the branch, as `sync` does. `undo` takes it back. |
+| `git merge main`, `git pull`, `git rebase main` | `sync` | It always goes into the branch. `undo` takes it back. |
 | `git stash`, `git commit` | `checkpoint save <name>` | A database has no history. Only a checkpoint can bring back what was in it. |
 | `git restore`, `git stash apply` | `checkpoint restore <name>` | |
 | `git reset --hard main` | `reset` | You get your dev database as it is now, not as it was when the branch began. |

@@ -21,7 +21,7 @@ branchkit prune
 Left alone:
   shop_dev_fix_tax  1 open connection (psql)
 
-This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y/N]
+? This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y/N]
 ```
 
 It asks once, for all of them. If one has data that you want to keep, say no. On your main branch, you can still [merge
@@ -53,7 +53,8 @@ It asks first. It says which rows you would lose, and warns you when a merge lef
 ```text
 warning: 1 row is only in shop_dev_fix_tax: the last merge into shop_dev left it behind
 only in shop_dev_fix_tax, compared with shop_dev: 1 new row in products
-This DROPS database "shop_dev_fix_tax" and its checkpoints. Continue? [y/N]
+
+? This DROPS database "shop_dev_fix_tax" and its checkpoints. Continue? [y/N]
 ```
 
 A changed row can also be one that changed in your dev database since the branch began. When one of the two databases is larger
