@@ -47,11 +47,11 @@ describe("lostText", () => {
     expect(said(entry("products"), clicks)).toMatch(/: 1 new row in products; not known whether .* in: clicks$/);
   });
 
-  it("is shorter next to the name of the database", () => {
+  it("is shorter with a label", () => {
     const clicks = entry("clicks", { counts: null, mode: "counts-only" });
 
-    expect(lostText({ tables: [entry("products"), clicks] }, "shop_dev_add_sale", "shop_dev", true)).toBe(
-      "only here: 1 new row in products; maybe rows of its own in: clicks"
+    expect(lostText({ tables: [entry("products"), clicks] }, "shop_dev_add_sale", "shop_dev", "add-sale")).toBe(
+      "only in add-sale: 1 new row in products; not known whether add-sale has rows of its own in: clicks"
     );
   });
 
@@ -82,11 +82,11 @@ describe("before a database is dropped or replaced", () => {
     expect(await look()).toBe('note: shop_dev_add_sale was not compared with checkpoint "before", as that takes too long at 4.0 GB');
   });
 
-  it("says both in short next to the name of the database", async () => {
+  it("says both in short with a label", async () => {
     vi.mocked(pgClient.databaseSizeBytes).mockResolvedValue(4 * 1024 ** 3);
-    expect(await notInBase(context, "shop_dev_add_sale", null, true)).toBe("too large to compare with shop_dev");
+    expect(await notInBase(context, "shop_dev_add_sale", null, "add-sale")).toBe("add-sale is too large to compare with shop_dev");
     vi.mocked(pgClient.databaseSizeBytes).mockResolvedValue(null);
-    expect(await notInBase(context, "shop_dev_add_sale", null, true)).toBe("could not compare it with shop_dev");
+    expect(await notInBase(context, "shop_dev_add_sale", null, "add-sale")).toBe("could not compare add-sale with shop_dev");
   });
 
   it("says that it is not known what is lost when the comparison fails", async () => {

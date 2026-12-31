@@ -83,20 +83,17 @@ Run this in your project:
 branchkit uninstall
 ```
 
-It first shows what it removes. **After your yes there is no way back: the databases are dropped, with rows that you didn't
-merge.** Your dev database and its data stay.
+**After your yes there is no way back: the databases are dropped, with rows that you didn't merge.** Your dev database and its
+data stay.
 
 ```text
-Takes Branchkit out of ~/code/shop:
-  add-sale   7.7 MB · 1 checkpoint
-  fix-tax    7.7 MB · only here: 2 new rows in products
-  1 backup   7.7 MB · 2026-12-30
-  the setup  15.3 MB · 2 copies, notes in shop_dev, the git hook, settings in .git
-
-This DROPS 5 databases and 1 backup. That can't be undone. shop_dev stays. Continue? [y/N]
+only in fix-tax: 2 new rows in products
+This DROPS 2 databases (add-sale and fix-tax), 1 checkpoint and 1 backup for good. shop_dev stays. Continue? [y/N] y
+Remove Branchkit itself? [y/N] y
+removed Branchkit
 ```
 
-`branchkit uninstall --dry-run` lists every database and file by name, and changes nothing.
+`branchkit uninstall --dry-run` lists every database, file and setting by name, and changes nothing.
 
 It asks two questions. The first is about this project:
 

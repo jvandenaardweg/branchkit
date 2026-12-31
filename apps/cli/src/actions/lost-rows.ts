@@ -32,14 +32,14 @@ const isUncounted = ({ counts, rowCount, status }: TableDataDiff): boolean =>
 const listed = (names: string[]): string =>
   [...names.slice(0, MAX_TABLES), ...(names.length > MAX_TABLES ? [`and ${names.length - MAX_TABLES} more`] : [])].join(", ");
 
-/** The line about the rows that are only in `name`; null when `other` has them all. `isShort`: it is shown next to that name. */
-export function lostText({ tables }: Pick<DataDiff, "tables">, name: string, other: string, isShort = false): string | null {
+/** The line about the rows that are only in `name`; null when `other` has them all. `label`: what to call it in a line that is short. */
+export function lostText({ tables }: Pick<DataDiff, "tables">, name: string, other: string, label?: string): string | null {
   const lost = tables.map(lostOf).filter((text) => text !== null);
   const uncounted = tables.filter(isUncounted).map(({ ref }) => dataDiffTableName(ref));
 
   const parts = [
-    ...(lost.length > 0 ? [`${isShort ? "only here" : `only in ${name}, compared with ${other}`}: ${listed(lost)}`] : []),
-    ...(uncounted.length > 0 ? [`${isShort ? "maybe" : `not known whether ${name} has`} rows of its own in: ${listed(uncounted)}`] : []),
+    ...(lost.length > 0 ? [`only in ${label ?? `${name}, compared with ${other}`}: ${listed(lost)}`] : []),
+    ...(uncounted.length > 0 ? [`not known whether ${label ?? name} has rows of its own in: ${listed(uncounted)}`] : []),
   ];
 
   return parts.length === 0 ? null : parts.join("; ");
@@ -63,38 +63,38 @@ interface Other {
   called: string;
   compare: (context: CliContext) => Promise<Pick<DataDiff, "tables">>;
   dbName: string;
-  isShort?: boolean;
+  label?: string;
 }
 
 /** What to say, before `name` is dropped or replaced, of the rows that are only there. */
-async function describe(context: CliContext, name: string, { called, compare, dbName, isShort }: Other): Promise<string | null> {
+async function describe(context: CliContext, name: string, { called, compare, dbName, label }: Other): Promise<string | null> {
   try {
     // An unknown size is 0.
     const sizes = await Promise.all([name, dbName].map((db) => databaseSizeBytes(context.ctx.connector, db)));
     const largest = Math.max(...sizes.map(Number));
 
     if (largest > MAX_BYTES) {
-      return isShort
-        ? `too large to compare with ${called}`
-        : `note: ${name} was not compared with ${called}, as that takes too long at ${formatSize(largest)}`;
+      return label === undefined
+        ? `note: ${name} was not compared with ${called}, as that takes too long at ${formatSize(largest)}`
+        : `${label} is too large to compare with ${called}`;
     }
 
-    return lostText(await compare(impatient(context)), name, called, isShort);
+    return lostText(await compare(impatient(context)), name, called, label);
   } catch (error) {
     // No reason not to go on: it only helps with the answer.
-    return isShort
-      ? `could not compare it with ${called}`
-      : `warning: could not compare ${name} with ${called}, so what is lost is not known: ${messageOf(error)}`;
+    return label === undefined
+      ? `warning: could not compare ${name} with ${called}, so what is lost is not known: ${messageOf(error)}`
+      : `could not compare ${label} with ${called}`;
   }
 }
 
-/** Of the rows that the base lacks. `worktreePath`: the folder of the branch, null when it has none. `isShort`: see {@link lostText}. */
-export const notInBase = (context: CliContext, name: string, worktreePath: string | null, isShort = false): Promise<string | null> =>
+/** Of the rows that the base lacks. `worktreePath`: the folder of the branch, null when it has none. `label`: see {@link lostText}. */
+export const notInBase = (context: CliContext, name: string, worktreePath: string | null, label?: string): Promise<string | null> =>
   describe(context, name, {
     called: context.naming.baseDbName,
     compare: async (quick) => (await compareWithBase(quick, name, worktreePath)).diff.data,
     dbName: context.naming.baseDbName,
-    isShort,
+    label,
   });
 
 /** Of the rows that the checkpoint `checkpointDb` lacks, which its user calls `checkpoint`. */

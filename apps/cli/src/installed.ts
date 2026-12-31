@@ -16,7 +16,7 @@ import { INSTALLED_FILES, isManaged, managedFile, runningFile } from "./update";
 type Env = Record<string, string | undefined>;
 
 const remove = (path: string): void => rmSync(path, { force: true, recursive: true });
-const filePart = (path: string, short: string, home: string): Part => wholePart(tilde(path, home), short, () => remove(path));
+const filePart = (path: string, home: string): Part => wholePart(tilde(path, home), () => remove(path));
 
 /** The folders where `branchkit` is a link to a file in `folder`. The one that install.sh was told of is only known by PATH. */
 function linkedIn(folder: string, home: string, env: Env): string[] {
@@ -60,9 +60,7 @@ function pathParts(dirs: string[], home: string, env: Env): { kept: string[]; pa
 
   return {
     kept: found.filter(isShared).map((at) => `${nameOf(at)}: other commands are in that folder`),
-    parts: found
-      .filter((at) => !isShared(at))
-      .map((at) => wholePart(nameOf(at), `the PATH line in ${tilde(at.file, home)}`, () => removeLines(at))),
+    parts: found.filter((at) => !isShared(at)).map((at) => wholePart(nameOf(at), () => removeLines(at))),
   };
 }
 
@@ -83,10 +81,9 @@ function programParts(home: string, env: Env): { kept: string[]; parts: Part[] }
     kept: path.kept,
     parts: [
       ...path.parts,
-      ...dirs.map((dir) => filePart(join(dir, "branchkit"), "the command", home)),
+      ...dirs.map((dir) => filePart(join(dir, "branchkit"), home)),
       {
         name: tilde(folder, home),
-        short: "the command",
         async remove() {
           for (const name of readdirSync(folder).filter((entry) => INSTALLED_FILES.test(entry))) {
             remove(join(folder, name));
@@ -111,7 +108,7 @@ function ruleParts(home: string): { kept: string[]; parts: Part[] } {
     const { count, path } = allowedCommands(home);
     const name = `${plural(count, "rule")} for branchkit in ${tilde(path, home)}`;
 
-    return { kept: [], parts: count === 0 ? [] : [wholePart(name, "the rules for Claude Code", () => disallowCommands(home))] };
+    return { kept: [], parts: count === 0 ? [] : [wholePart(name, () => disallowCommands(home))] };
   } catch (error) {
     return { kept: [`rules for branchkit in Claude Code's settings, if there are any: ${messageOf(error)}`], parts: [] };
   }
@@ -127,8 +124,8 @@ export function installedParts(home: string, env: Env): { kept: string[]; parts:
     kept: [...rules.kept, ...program.kept],
     parts: [
       ...rules.parts,
-      ...skillPlaces(home, env).map((path) => filePart(path, "the agent skill", home)),
-      ...(existsSync(cache) ? [filePart(cache, "the cache", home)] : []),
+      ...skillPlaces(home, env).map((path) => filePart(path, home)),
+      ...(existsSync(cache) ? [filePart(cache, home)] : []),
       ...program.parts,
     ],
   };

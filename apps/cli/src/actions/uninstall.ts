@@ -10,7 +10,7 @@ import { kindOf } from "@branchkit/core/db-meta";
 import { CodedError, RefusalError } from "@branchkit/core/errors";
 import { type DbWithMeta, SEVERAL_REPOS } from "@branchkit/core/worktree-link";
 import { parseBackupTimestamp } from "@branchkit/core/worktree-naming";
-import { dropProjectDbs, forgetBase, listProjectDbs, type ProjectDb, type ProjectDbKind, step } from "@branchkit/core/worktree-ops";
+import { dropProjectDbs, forgetBase, listProjectDbs, type ProjectDb, type ProjectDbKind } from "@branchkit/core/worktree-ops";
 import { listWorktrees } from "@branchkit/node/git";
 import { databaseSizeBytes } from "@branchkit/node/pg-client";
 import { isAskedBase, removeCounters } from "@branchkit/node/shared-counters";
@@ -155,9 +155,7 @@ export async function dropAll(
     return { dropped: [], failed: [] };
   }
 
-  const { dropped, failed } = await step(ctx, "uninstall", `drop ${plural(names.length, "database")}`, () =>
-    dropProjectDbs(ctx, repo, names)
-  );
+  const { dropped, failed } = await dropProjectDbs(ctx, repo, names);
 
   return { dropped, failed: failed.map(({ error, name }) => notRemoved(name, error)) };
 }
@@ -167,14 +165,13 @@ export async function partsInBase({ connectionStringForDb, ctx, naming }: CliCon
   const { baseDbName } = naming;
   const url = connectionStringForDb(baseDbName);
   const { all } = await listProjectDbs(ctx.connector, naming, null);
-  const short = `notes in ${baseDbName}`;
   const hasRecord = all.some(({ meta, name }) => name === baseDbName && kindOf(meta) === "base");
 
   return [
     ...((await isAskedBase(url, baseDbName))
-      ? [{ name: `the function in ${baseDbName} that gave branches their ids`, short, remove: () => removeCounters(url, baseDbName) }]
+      ? [{ name: `the function in ${baseDbName} that gave branches their ids`, remove: () => removeCounters(url, baseDbName) }]
       : []),
-    ...(hasRecord ? [wholePart(`the note on ${baseDbName} about its last promote or merge`, short, () => forgetBase(ctx))] : []),
+    ...(hasRecord ? [wholePart(`the note on ${baseDbName} about its last promote or merge`, () => forgetBase(ctx))] : []),
   ];
 }
 
@@ -188,15 +185,14 @@ async function removeFoundHook(repoDir: string): Promise<void> {
 export async function partsInGit({ identity, mainWorktreeRoot, settingsFile }: RepoPlace): Promise<Part[]> {
   const [records, hook] = await Promise.all([readCloneRecords(mainWorktreeRoot), findHook(mainWorktreeRoot)]);
   const shown = tilde(identity.commonDir, homedir());
-  const short = "settings in .git";
 
   return [
-    ...(hook.isOwn ? [wholePart("the git hook", "the git hook", () => removeFoundHook(mainWorktreeRoot))] : []),
+    ...(hook.isOwn ? [wholePart("the git hook", () => removeFoundHook(mainWorktreeRoot))] : []),
     ...(records.files.length + records.variables.length > 0
-      ? [wholePart(`the ids of branches and worktrees in ${shown}`, short, () => forgetClone(mainWorktreeRoot, records))]
+      ? [wholePart(`the ids of branches and worktrees in ${shown}`, () => forgetClone(mainWorktreeRoot, records))]
       : []),
     ...(existsSync(settingsFile)
-      ? [{ ...wholePart(tilde(settingsFile, homedir()), short, () => rmSync(settingsFile, { force: true })), needsRest: true as const }]
+      ? [{ ...wholePart(tilde(settingsFile, homedir()), () => rmSync(settingsFile, { force: true })), needsRest: true as const }]
       : []),
   ];
 }

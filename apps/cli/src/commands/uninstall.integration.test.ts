@@ -130,15 +130,15 @@ suite("uninstall against a real Postgres", () => {
     });
 
     expect(refused.code).toBe(2);
-    expect(refused.err).toContain("This DROPS ");
-    expect(refused.err).toMatch(/Takes Branchkit out of .*:\n {2}add-sale +[\d.]+ MB · 1 checkpoint/);
-    expect(refused.err).toMatch(/\n {2}fix-tax +[\d.]+ MB · only here: .*products/);
-    expect(refused.err).toMatch(/\n {2}1 backup +[\d.]+ MB · \d{4}-\d\d-\d\d/);
-    expect(refused.err).toMatch(/\n {2}the setup .* notes in shop_development, the git hook, settings in \.git/);
-    expect(refused.err).toContain("That can't be undone. shop_development stays.");
+    expect(refused.err).toMatch(/^only in fix-tax: .*products/);
+
+    expect(refused.err).toContain(
+      "\nThis DROPS 2 databases (add-sale and fix-tax), 1 checkpoint and 1 backup for good. shop_development stays.\n"
+    );
+
     expect(refused.err).not.toContain(".env");
     expect(refused.err).not.toContain("→ compare");
-    expect(moving).toContain("compare 2 databases with shop_development");
+    expect(moving).toContain("look for rows that are nowhere else");
     expect(refused.err).not.toContain("Removes Branchkit itself");
     expect(await databases()).toEqual(all);
 
@@ -201,7 +201,7 @@ suite("uninstall against a real Postgres", () => {
     ];
 
     expect(printed.map(({ code }) => code)).toEqual([2, 0, 1, 0]);
-    expect(printed[3].out).toBe("removed 2 databases, the setup");
+    expect(printed[3].out).toMatch(/^removed Branchkit from [^\n]+$/);
     expect(printed[2].err).toContain("`branchkit uninstall --keep-databases`");
     expect(JSON.stringify(printed)).not.toContain("hunter2secret");
     await sql("DROP ROLE shopper");
@@ -270,11 +270,11 @@ suite("uninstall against a real Postgres", () => {
   it("asks about what there is: only a setup, or only a backup", async () => {
     await ok("hook", "install", "--worktree", repo);
 
-    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This only removes the setup. shop_development stays.");
+    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This removes Branchkit from ");
 
     expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: [], removed: ["the git hook"] });
     await sql("CREATE DATABASE shop_development_bak_20261201000000");
-    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This DROPS 1 backup. That can't be undone.");
+    expect((await cli(["uninstall", "--worktree", repo])).err).toContain("This DROPS 1 backup for good. shop_development stays.");
     expect(await uninstall("--yes")).toMatchObject({ code: 0, dropped: ["shop_development_bak_20261201000000"] });
   });
 
@@ -288,7 +288,7 @@ suite("uninstall against a real Postgres", () => {
 
     const asked = await cli(["uninstall", "--worktree", repo, "--keep-databases"]);
 
-    expect(asked.err).toContain("This only removes the setup. The databases stay.");
+    expect(asked.err).toMatch(/This removes Branchkit from .*\. The databases stay\./);
     expect(await uninstall("--keep-databases", "--yes")).toMatchObject({ base: null, code: 0, databases: [], envFiles: [] });
     expect(inGit()).toEqual([]);
     expect(await databases()).toEqual(all);
@@ -306,13 +306,13 @@ suite("uninstall against a real Postgres", () => {
     expect(failed.failed.map(({ code }) => code)).toEqual(["GIT_CONFIG", "GIT_CONFIG"]);
   });
 
-  it("says what of the setup is gone when that is not all of it", async () => {
+  it("says that only a part of it is gone", async () => {
     await ok("promote", "--worktree", await worktree("add-sale"));
     writeFileSync(join(repo, ".git", "config.lock"), "");
     const { code, out } = await cli(["uninstall", "--worktree", repo, "--yes"]);
 
     expect(code).toBe(1);
-    expect(out).toMatch(/^removed 3 databases and 1 backup, notes in shop_development\n\nNot removed:\n {2}the ids /);
+    expect(out).toMatch(/^removed only a part\n\nNot removed:\n {2}the ids /);
   });
 
   it("names a line of the hook that somebody added, and leaves it", async () => {

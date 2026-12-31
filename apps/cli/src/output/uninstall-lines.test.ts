@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { wholePart } from "../actions/parts";
 import type { DoomedDb } from "../actions/uninstall";
-import { databaseLines, shortRows, usedByLines } from "./uninstall-lines";
+import { databaseLines, doomedText, fewLines, usedByText } from "./uninstall-lines";
 
 const db = (name: string, more: Partial<DoomedDb> = {}): DoomedDb => ({
   branch: null,
@@ -27,57 +26,37 @@ describe("the databases that an uninstall drops", () => {
     ]);
   });
 
-  it("are told in short by branch, and the rest by kind", () => {
-    const mb = 1024 * 1024;
+  it("are few words in the question, those of another clone first", () => {
+    const branch = (name: string): DoomedDb => db(`shop_dev_${name}`, { branch: name });
 
-    const backup = (day: string): DoomedDb =>
-      db(`shop_dev_bak_${day}`, { createdAt: `2026-12-${day}T00:00:00.000Z`, kind: "backup", sizeBytes: mb });
+    const databases = [
+      branch("add-sale"),
+      db("shop_dev_x", { otherClone: "/home/me/other/.git" }),
+      db("ckpt_1", { kind: "checkpoint" }),
+      db("shop_dev_bak_1", { kind: "backup" }),
+      db("shop_dev_bak_2", { kind: "backup" }),
+      db("shop_snapshot", { kind: "copy" }),
+    ];
 
-    const rows = shortRows(
-      [
-        db("shop_dev_add_sale", { branch: "add-sale", sizeBytes: mb }),
-        db("shop_dev_x", { otherClone: "/home/me/other/.git" }),
-        db("ckpt_1", { checkpoint: "a", checkpointOf: "shop_dev_add_sale", kind: "checkpoint" }),
-        db("ckpt_2", { checkpoint: "a", checkpointOf: "shop_dev_gone", kind: "checkpoint" }),
-        backup("09"),
-        backup("02"),
-        backup("30"),
-        db("shop_snapshot", { kind: "copy" }),
-      ],
-      [wholePart("a", "settings in .git", () => null), wholePart("b", "settings in .git", () => null)],
-      new Map([["shop_dev_x", "only here: 1 new row in products"]]),
-      "/home/me",
-      (style, text) => `<${String(style)}>${text}`
-    );
+    expect(doomedText(databases, "/home/me")).toBe("2 databases (shop_dev_x of ~/other and add-sale), 1 checkpoint and 2 backups");
 
-    expect(trimmed(rows)).toEqual([
-      "  add-sale      1.0 MB · 1 checkpoint",
-      "  shop_dev_x    of another clone: ~/other/.git · <yellow>only here: 1 new row in products",
-      "  1 checkpoint  of a database that is gone",
-      "  3 backups     3.0 MB · 2026-12-02 to 2026-12-30",
-      "  the setup     1 copy, settings in .git",
-    ]);
+    expect(doomedText(["a", "b", "c", "d", "e"].map(branch), "/home/me")).toBe("5 databases (a, b, c and 2 more)");
+    expect(doomedText([branch("a")], "/home/me")).toBe("1 database (a)");
+    expect(doomedText([db("shop_snapshot", { kind: "copy" })], "/home/me")).toBe("");
   });
 
-  it("have no day for a backup without one", () => {
-    expect(trimmed(shortRows([db("shop_dev_bak_1", { kind: "backup" })], [], new Map(), "/home/me", (_, text) => text))).toEqual([
-      "  1 backup",
-    ]);
+  it("have a few lines about rows at most", () => {
+    expect(fewLines(["a", "b", "c"])).toEqual(["a", "b", "c"]);
+    expect(fewLines(["a", "b", "c", "d"])).toEqual(["a", "b", "c", "and more in 1 other branch"]);
   });
 });
 
 describe("Branchkit itself", () => {
-  it("names who still uses Branchkit", () => {
-    expect(usedByLines([], "/home/me")).toEqual([]);
+  it("names who still uses it", () => {
+    const blog = { base: "blog_dev", paths: ["/home/me/blog/.git"] };
 
-    expect(
-      usedByLines(
-        [
-          { base: "blog_dev", paths: ["/home/me/blog/.git"] },
-          { base: "docs", paths: [] },
-        ],
-        "/home/me"
-      )
-    ).toEqual(["Branchkit is still used by blog_dev · ~/blog, docs"]);
+    expect(usedByText([], "/home/me")).toBe("");
+    expect(usedByText([blog], "/home/me")).toBe(", which ~/blog still uses");
+    expect(usedByText([blog, { base: "docs", paths: [] }], "/home/me")).toBe(", which ~/blog and docs still use");
   });
 });

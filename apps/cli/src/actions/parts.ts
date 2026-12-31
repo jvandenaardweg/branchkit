@@ -5,16 +5,13 @@ export interface Part {
   name: string;
   /** Removed only when all before it are: without it, those could not be tried again. */
   needsRest?: true;
-  /** What to call it in a list that is short: several parts can have the same one. */
-  short: string;
   /** Resolves to what is left of it and why, if anything is. */
   remove(): Promise<string | null>;
 }
 
 /** One of which nothing is left. */
-export const wholePart = (name: string, short: string, remove: () => unknown): Part => ({
+export const wholePart = (name: string, remove: () => unknown): Part => ({
   name,
-  short,
   async remove() {
     await remove();
 

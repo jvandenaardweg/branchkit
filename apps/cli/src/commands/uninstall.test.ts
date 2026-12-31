@@ -1,6 +1,6 @@
 /** `branchkit uninstall` of Branchkit itself, from a home folder of its own and without a Postgres. */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,14 +50,14 @@ describe("uninstalling Branchkit itself", () => {
 
     expect(no.code).toBe(0);
 
-    expect(no.questions).toEqual(["This only removes the setup. The databases stay.", "Remove Branchkit itself, with the cache?"]);
+    expect(no.questions).toEqual(["This removes Branchkit from ~/shop. The databases stay.", "Remove Branchkit itself?"]);
 
-    expect(no.out).toBe("removed the setup");
+    expect(no.out).toBe("removed Branchkit from ~/shop");
     expect(isInstalled()).toBe(true);
 
     expect(await asked([true], "--worktree", repo)).toMatchObject({
       code: 0,
-      questions: ["Remove Branchkit itself, with the cache?"],
+      questions: ["Remove Branchkit itself?"],
     });
 
     expect(isInstalled()).toBe(false);
@@ -71,12 +71,11 @@ describe("uninstalling Branchkit itself", () => {
 
   it("is in the one question with --everything", async () => {
     setUp();
-    const { err, out, questions } = await asked([true], "--everything", "--keep-databases", "--worktree", repo);
+    const { out, questions } = await asked([true], "--everything", "--keep-databases", "--worktree", repo);
 
-    expect(questions).toEqual(["This only removes the setup. The databases stay."]);
+    expect(questions).toEqual(["This removes Branchkit from ~/shop. The databases stay. Branchkit itself goes too."]);
 
-    expect(err).toContain("Also removes Branchkit itself, with the cache, for all your projects");
-    expect(out).toBe("removed the setup, Branchkit itself");
+    expect(out).toBe("removed Branchkit");
     expect(isInstalled()).toBe(false);
   });
 
@@ -114,28 +113,9 @@ describe("uninstalling Branchkit itself", () => {
     writeFileSync(process.argv[1], "");
     const { err, out } = await invoke(["uninstall", "--everything", "--yes", "--worktree", repo]);
 
-    expect(err).toContain("Branchkit has nothing to remove in ~/shop\n");
+    expect(err).toContain("Branchkit has nothing to remove in ~/shop");
 
-    expect(out).toContain("removed the cache\n\nLeft for you:\n  ~/elsewhere: install.sh did not install this Branchkit");
-  });
-
-  it("says nothing of itself in the question when there is nothing of it to remove", async () => {
-    setUp();
-    // The look for an update would write to the cache.
-    vi.stubEnv("BRANCHKIT_NO_UPDATE_CHECK", "1");
-    rmSync(join(releases.home, ".cache"), { force: true, recursive: true });
-    process.argv[1] = join(releases.home, "elsewhere");
-    writeFileSync(process.argv[1], "");
-    const { err, out } = await invoke(["uninstall", "--everything", "--yes", "--keep-databases", "--worktree", repo]);
-
-    expect(err).not.toContain("Branchkit itself");
-    expect(out).toContain("removed the setup\n\nLeft for you:\n  ~/elsewhere: ");
-  });
-
-  it("asks only about the command when there is nothing with it", async () => {
-    vi.stubEnv("BRANCHKIT_NO_UPDATE_CHECK", "1");
-    rmSync(join(releases.home, ".cache"), { force: true, recursive: true });
-    expect((await asked([false], "--worktree", repo)).questions).toEqual(["Remove Branchkit itself?"]);
+    expect(out).toContain("removed what it could\n\nLeft for you:\n  ~/elsewhere: install.sh did not install this Branchkit");
   });
 
   it("says that there was nothing at all", async () => {
