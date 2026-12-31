@@ -46,6 +46,12 @@ jobs:
       - name: Lint
         run: pnpm exec oxlint -c oxlint.config.mjs
 
+      # Both programs come with the runner or its Docker. The names in SUITE and ARGS are more words on purpose.
+      - name: Check the shell scripts and the workflows
+        run: |
+          git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color -ignore SC2086
+
       - name: Format check
         run: pnpm exec oxfmt -c oxfmt.config.mjs --check .
 
