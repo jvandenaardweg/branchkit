@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.14.0](https://github.com/jvandenaardweg/branchkit/compare/v0.13.0...v0.14.0) (2026-12-31)
+
+
+### Features
+
+* **cli:** ask before reset replaces a database that another clone uses ([#308](https://github.com/jvandenaardweg/branchkit/issues/308)) ([85a2d13](https://github.com/jvandenaardweg/branchkit/commit/85a2d13782ba811c9cd702e81d5babac905002d4))
+* **cli:** ask before rm drops a database that another clone uses ([#306](https://github.com/jvandenaardweg/branchkit/issues/306)) ([f68b5ee](https://github.com/jvandenaardweg/branchkit/commit/f68b5ee3f49915c06b75ffb8004872409cafb35e))
+* **cli:** give results and errors a color ([#312](https://github.com/jvandenaardweg/branchkit/issues/312)) ([3fd3418](https://github.com/jvandenaardweg/branchkit/commit/3fd34183b56677c7d0b20925767e3816bc2f8699))
+* **cli:** point the note for agents to `branchkit skill` ([#305](https://github.com/jvandenaardweg/branchkit/issues/305)) ([4527658](https://github.com/jvandenaardweg/branchkit/commit/45276588bbacc8b366f2302bdfeb1c306109fdd1))
+
+
+### Bug Fixes
+
+* **cli:** give more errors in --json a code of their own ([#302](https://github.com/jvandenaardweg/branchkit/issues/302)) ([17204f3](https://github.com/jvandenaardweg/branchkit/commit/17204f3bdad8afa360a50c858c5c59b41f1edf95))
+* **cli:** keep a renamed branch on its own database ([#304](https://github.com/jvandenaardweg/branchkit/issues/304)) ([7cc9940](https://github.com/jvandenaardweg/branchkit/commit/7cc9940cf30c1eb6ff33dea1e04061debe592e00))
+* **cli:** never give a branch the database of another clone's branch ([#307](https://github.com/jvandenaardweg/branchkit/issues/307)) ([1f10a35](https://github.com/jvandenaardweg/branchkit/commit/1f10a354fb47c38f4c7e383869eaa75ae0ca063e))
+* **core:** read a database the same whatever settings its server has ([#295](https://github.com/jvandenaardweg/branchkit/issues/295)) ([edf2788](https://github.com/jvandenaardweg/branchkit/commit/edf2788ab2883947d04f64ec5231183e6cfe9b9d))
+
 ## [0.13.0](https://github.com/jvandenaardweg/branchkit/compare/v0.12.0...v0.13.0) (2026-12-31)
 
 
