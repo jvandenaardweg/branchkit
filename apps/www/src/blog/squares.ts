@@ -156,12 +156,11 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
 
 /**
  * How they come off a photo and become the line that it lies on: high next to the photo, and one small square on the line at the end.
- * The stylesheet picks one with `--pile`.
+ * They start above and below its middle, so they curve around it. The stylesheet picks one with `--pile`.
  */
 const AROUND = {
-  /** Its squares start above and below the photo, so they curve around it. */
   photo: { step: 14, from: 0.05, reach: 520, high: 1.46, narrows: 2, seed: 105 },
-  "photo-small": { step: 12, from: 0.95, reach: 212, high: 1, narrows: 1.4, seed: 49 },
+  "photo-small": { step: 10, from: 0.05, reach: 262, high: 1.42, narrows: 2, seed: 119 },
 };
 
 export type AroundPile = keyof typeof AROUND;

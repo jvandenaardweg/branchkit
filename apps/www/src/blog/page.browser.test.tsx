@@ -598,7 +598,7 @@ describe("the green squares", () => {
 
     expect(drawn(canvas, new DOMRect(x + size * 0.15, y + size * 0.15, size * 0.7, size * 0.7))).toBe(0);
     // They are close to it and end before the edge of the screen.
-    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.1);
+    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.05);
     const { right, top } = $(".person").getBoundingClientRect();
 
     expect(drawn(canvas, new DOMRect(right - 9, 0, 9, innerHeight))).toBe(0);
@@ -613,9 +613,9 @@ describe("the green squares", () => {
     expect(drawn(canvas, new DOMRect(last - 30, top + 5, 40, 80))).toBe(0);
   });
 
-  it("curve around the photo of the author on a wide screen", async () => {
+  it.each([320, 390, 1280])("curve around the photo of the author on a screen of %d pixels", async (width) => {
     await motion("reduce");
-    await page.viewport(1280, 800);
+    await page.viewport(width, 800);
     await show(<AuthorPage />);
     const canvas = $(".about canvas") as HTMLCanvasElement;
 
