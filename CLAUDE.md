@@ -89,6 +89,12 @@ squashed into one, with its title as the subject. The commit hook doesn't check 
 - **Ask the user before you make a breaking change.** It gets a `!` after the type, and a `BREAKING CHANGE:` footer in the commit
   message that says what broke and what to do about it.
 
+**A change that users can see has a screenshot in its pull request**, so that it can be reviewed by looking at it. That goes for what
+the CLI prints or asks, the website and the desktop app. Show how it looks now, and also how it looked before when it changes
+something that was there. Take the picture of the real thing, such as the CLI in a real terminal, and never redraw or edit it. The
+repo is public, so use the shop of `apps/www/CLAUDE.md` as the example, and look at each picture for private data before you add it:
+names, home folders, connection strings and other projects.
+
 Claude reviews each new pull request once, in GitHub Actions. Answer each of its comments with a short reply, and then resolve
 the conversation. The reply says what the fix is, or why you don't make the change. Never resolve one without a reply.
 
