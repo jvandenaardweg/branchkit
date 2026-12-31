@@ -111,9 +111,14 @@ export interface NamedBranch {
 /**
  * The branch `name`, found from any folder: where it is checked out, else its database. The name of that database will do as
  * well. Refuses when there is neither. `makes`: the command gives a branch its database. Then one that is not there yet is no
- * typo, and what there is to say of it goes before a setup that is missing: it is what people try first.
+ * typo, and what there is to say of it goes before a setup that is missing: it is what people try first. `elsewhere`: the command
+ * asks before it does something to a database that another clone uses, so that one is not refused.
  */
-export async function findNamed(globals: Globals, name: string, makes = false): Promise<NamedBranch> {
+export async function findNamed(
+  globals: Globals,
+  name: string,
+  { elsewhere = false, makes = false }: { elsewhere?: boolean; makes?: boolean } = {}
+): Promise<NamedBranch> {
   const here = globals.place ?? (await locateRepo(folderOf(globals)));
 
   const at = async (folder: string): Promise<NamedBranch> => {
@@ -132,7 +137,7 @@ export async function findNamed(globals: Globals, name: string, makes = false): 
   const found = withContext({ ...globals, place: here }, silent, async (context) => {
     const { branch, branches, dbName, exists, isElsewhere, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name);
 
-    if (exists && isElsewhere) {
+    if (exists && isElsewhere && !elsewhere) {
       throw elsewhereError(dbName);
     }
 
@@ -178,7 +183,7 @@ export async function atBranch(globals: Globals, name: string | undefined, makes
     return { ...globals, place: globals.place ?? (await locateRepo(folderOf(globals))) };
   }
 
-  const { alone, named, place } = await findNamed(globals, name, makes);
+  const { alone, named, place } = await findNamed(globals, name, { makes });
 
   if (alone !== null) {
     throw notCheckedOut(named, `has the database ${alone}, but `);
@@ -196,13 +201,13 @@ export async function onBranch<T>(
   io: Io,
   name: string | undefined,
   fn: (target: Target) => Promise<T>,
-  { makes, onDb }: { makes?: boolean; onDb?: (context: CliContext, dbName: string) => Promise<T> } = {}
+  { elsewhere, makes, onDb }: { elsewhere?: boolean; makes?: boolean; onDb?: (context: CliContext, dbName: string) => Promise<T> } = {}
 ): Promise<T> {
   if (name === undefined || onDb === undefined) {
     return withTarget(await atBranch(globals, name, makes), io, fn);
   }
 
-  const { alone, named, place } = await findNamed(globals, name, makes);
+  const { alone, named, place } = await findNamed(globals, name, { elsewhere, makes });
 
   return alone === null
     ? withTarget({ ...globals, place }, io, fn, named)

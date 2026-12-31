@@ -427,6 +427,7 @@ The text of an error can change, but its `code` keeps the same name and meaning.
 | `BAD_NAME` | No database can have that name. |
 | `PROTECTED` | The database is protected: see `unprotect`. |
 | `NO_CHECKPOINT` | There is no such checkpoint. |
+| `USED_ELSEWHERE` | Another clone of the project still uses that database. Pass `--yes --even-if-used` once the user has agreed. |
 | `IN_USE` | Something else still uses it. Try again when the error's reason is gone. |
 | `CHANGED_MEANWHILE` | Something changed while it ran or while the question was open. Look again, and try again. |
 | `HAS_SUBSCRIPTION` | The database has a logical replication subscription. |

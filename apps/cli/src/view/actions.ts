@@ -167,7 +167,8 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
 
       const checkpoints = checkpointsOf(dbs, db.name).length;
       const also = checkpoints === 0 ? "" : ` and its ${checkpoints === 1 ? "checkpoint" : `${checkpoints} checkpoints`}`;
-      const doubt = db.doubt ? ` It may still be in use: ${db.doubt.message}.` : "";
+      const use = db.doubt?.message ?? db.otherUse;
+      const doubt = use ? ` It may still be in use: ${use}.` : "";
 
       return `Drop ${db.name}${also}?${doubt} Its data is lost.`;
     }
