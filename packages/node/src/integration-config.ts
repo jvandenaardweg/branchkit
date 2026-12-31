@@ -19,6 +19,8 @@
  * but wrong shim path / partial) · not-configured · manual (unparseable or a
  * shape we refuse to rewrite — the UI shows a copyable snippet instead).
  */
+import { CodedError } from "@branchkit/core/errors";
+
 import {
   CLAUDE_CREATE_COMMAND,
   CLAUDE_REMOVE_COMMAND,
@@ -50,7 +52,7 @@ function parseForEdit(content: string | null, file: string): Json {
   const parsed = content === null || content.trim() === "" ? {} : parseObject(content);
 
   if (!parsed) {
-    throw new Error(`${file} is not valid JSON — fix it by hand, then retry`);
+    throw new CodedError(`${file} is not valid JSON — fix it by hand, then retry`, { code: "BAD_SETUP" });
   }
 
   return parsed;
@@ -97,14 +99,14 @@ function hookEntriesFor(config: Json, file: string, event: string): MatcherEntry
   const hooks = config.hooks as Json;
 
   if (typeof hooks !== "object" || Array.isArray(hooks)) {
-    throw new Error(`${file} has a non-object "hooks" key — fix it by hand, then retry`);
+    throw new CodedError(`${file} has a non-object "hooks" key — fix it by hand, then retry`, { code: "BAD_SETUP" });
   }
 
   hooks[event] ??= [];
   const entries = hooks[event] as unknown;
 
   if (!Array.isArray(entries)) {
-    throw new Error(`${file} has a non-array hooks.${event} — fix it by hand, then retry`);
+    throw new CodedError(`${file} has a non-array hooks.${event} — fix it by hand, then retry`, { code: "BAD_SETUP" });
   }
 
   return entries as MatcherEntry[];
@@ -213,8 +215,9 @@ export function mergeClaude(content: string | null): string {
 
     if (!replaceOurCommands(entries, command)) {
       if (event === "WorktreeCreate" && hookCommandsIn(settings, event).length > 0) {
-        throw new Error(
-          ".claude/settings.json already has a WorktreeCreate hook — it replaces worktree creation, so two would conflict. Merge by hand."
+        throw new CodedError(
+          ".claude/settings.json already has a WorktreeCreate hook — it replaces worktree creation, so two would conflict. Merge by hand.",
+          { code: "BAD_SETUP" }
         );
       }
 
@@ -291,7 +294,10 @@ export function mergeCursor(content: string | null): string {
     const existing = config["setup-worktree"];
 
     if (typeof existing === "string") {
-      throw new Error('.cursor/worktrees.json uses the script-path form of "setup-worktree" — add the command to your script instead');
+      throw new CodedError(
+        '.cursor/worktrees.json uses the script-path form of "setup-worktree" — add the command to your script instead',
+        { code: "BAD_SETUP" }
+      );
     }
 
     config["setup-worktree"] = [...(Array.isArray(existing) ? existing : []), command];

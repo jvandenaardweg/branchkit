@@ -11,6 +11,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { CodedError, RefusalError } from "@branchkit/core/errors";
+import { onAbort } from "@branchkit/core/on-abort";
 import type { OnEvent, PgToolRunner } from "@branchkit/core/pg-ports";
 
 import { pgConnectionParams } from "./pg-connection-url";
@@ -221,7 +222,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
 
       return new Promise<void>((resolve, reject) => {
         if (signal?.aborted) {
-          reject(new Error("action cancelled"));
+          reject(new CodedError("action cancelled", { code: "PG_TOOLS_FAILED" }));
 
           return;
         }
@@ -240,19 +241,17 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           }
 
           settled = true;
-          signal?.removeEventListener("abort", onAbort);
+          stopListening();
           fn();
         };
 
         const fail = (error: Error) => settle(() => reject(error));
 
-        const onAbort = () => {
+        const stopListening = onAbort(signal, () => {
           dump.kill("SIGTERM");
           restore.kill("SIGTERM");
-          fail(new Error("action cancelled"));
-        };
-
-        signal?.addEventListener("abort", onAbort, { once: true });
+          fail(new CodedError("action cancelled", { code: "PG_TOOLS_FAILED" }));
+        });
 
         dump.on("error", fail);
         restore.on("error", fail);

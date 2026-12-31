@@ -40,6 +40,7 @@ interface WorktreeRemovePayload {
 
 function parsePayload<T>(stdin: string): T {
   try {
+    // oxlint-disable-next-line branchkit/no-json-cast -- each hook checks the fields that it takes
     return JSON.parse(stdin) as T;
   } catch (error) {
     throw new Error("expected a JSON payload on stdin (this command is meant to run as a Claude Code hook)", { cause: error });

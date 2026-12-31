@@ -244,7 +244,7 @@ function renameDatabaseSql(from: string, to: string): string {
 }
 
 function disconnectClientsSql(dbName: string): string {
-  return `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}' AND pid <> pg_backend_pid();`;
+  return `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${quoteLiteral(dbName)} AND pid <> pg_backend_pid();`;
 }
 
 async function dropDatabase(connector: PgConnector, dbName: string, force = true): Promise<void> {

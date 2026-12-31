@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 
 import { branchNow, branchOfPrimary, type LocalBranches, wasDeleted } from "@branchkit/core/branch-id";
+import { CodedError } from "@branchkit/core/errors";
 import type { Doubt } from "@branchkit/core/orphans";
 import type { MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
@@ -105,7 +106,7 @@ export const baseOf = (dbs: TreeDb[]): TreeDb => dbs.find((db) => db.role === "b
 /** The directory a row is used in, for what can only be done there: never the one this command happens to run in. */
 export function worktreeOf({ name, path }: TreeDb): string {
   if (path === null) {
-    throw new Error(`no worktree uses ${name}`);
+    throw new CodedError(`no worktree uses ${name}`, { code: "NOT_CHECKED_OUT" });
   }
 
   return path;

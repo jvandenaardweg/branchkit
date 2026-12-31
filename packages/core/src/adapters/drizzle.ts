@@ -134,6 +134,7 @@ function parseDrizzleJournal(text: string): DrizzleMigration[] {
   try {
     data = JSON.parse(text);
   } catch {
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- half a journal has no migrations yet, as above
     return [];
   }
 
@@ -793,6 +794,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       const hash = names.includes(name) && !passed.has(name) && Number(when) <= newest ? await sqlFileHash(path) : null;
 
       if (hash !== null) {
+        // oxlint-disable-next-line branchkit/no-quoted-value-in-sql -- 64 hex digits, in a line that people are shown
         const record = `INSERT INTO ${log} (hash, created_at) VALUES ('${hash}', ${when})`;
 
         passed.set(name, { madeAt: folderTime(Number(when)), one: { file: `${source}/${file}`, name, record }, source });

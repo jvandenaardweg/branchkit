@@ -186,6 +186,7 @@ export async function readDirEntries(path: string): Promise<DirEntry[]> {
   try {
     return (await readdir(path, { withFileTypes: true })).map((entry) => ({ isDirectory: entry.isDirectory(), name: entry.name }));
   } catch {
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- a repo is searched folder by folder, and most of them may be missing
     return [];
   }
 }

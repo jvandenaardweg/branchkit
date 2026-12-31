@@ -1912,7 +1912,7 @@ describe("promoteWorktreeDb — success", () => {
 
     // Base's clients are disconnected only once nothing is left to copy.
     expect(
-      pg.sqlLog.filter((sql) => /^(ALTER DATABASE \S+ (?!ALLOW_)|CREATE DATABASE .* TEMPLATE ")|datname = 'app_dev'/.test(sql))
+      pg.sqlLog.filter((sql) => /^(ALTER DATABASE \S+ (?!ALLOW_)|CREATE DATABASE .* TEMPLATE ")|datname = E'app_dev'/.test(sql))
     ).toEqual([
       'CREATE DATABASE "app_snap_next_base" TEMPLATE "app_snap_next" STRATEGY FILE_COPY;',
       expect.stringContaining("pg_terminate_backend"),

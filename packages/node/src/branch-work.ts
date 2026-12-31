@@ -122,7 +122,7 @@ export async function readBranchWork(repoDir: string): Promise<Map<string, Branc
 
     // Both: the local one is often behind, and what is only there is no work of a branch either.
     const mainRefs = [`refs/heads/${main.name}`, `refs/remotes/origin/${main.name}`];
-    const { stdout } = await execGit(["-C", repoDir, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", mainRefs[1]]);
+    const { stdout } = await execGit(["-C", repoDir, "for-each-ref", "--format=%(objectname) %(refname)", "--", "refs/heads", mainRefs[1]]);
 
     const refs = stdout
       .trim()

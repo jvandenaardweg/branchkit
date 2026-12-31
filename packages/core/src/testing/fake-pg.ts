@@ -252,7 +252,7 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     if (text.startsWith("SELECT pg_terminate_backend")) {
-      const name = text.match(/datname = '([^']+)'/)?.[1];
+      const name = text.match(/datname = E'([^']+)'/)?.[1];
 
       if (!name) {
         throw new Error(`fake: unparseable pg_terminate_backend statement: ${text}`);

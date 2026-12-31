@@ -138,6 +138,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
 
       return [] as CatalogDb[];
     }),
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- the window then shows the databases alone
     deps.listWorktrees().catch(() => [] as WorktreeInfo[]),
     deps.listLocalBranches().catch(() => undefined),
   ]);

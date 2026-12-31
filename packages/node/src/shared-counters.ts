@@ -15,7 +15,7 @@
  * the number is taken when another row has it, but not when the base gave it to a row that is gone.
  */
 import { quoteIdent } from "@branchkit/core/data-diff";
-import { messageOf } from "@branchkit/core/errors";
+import { CodedError, messageOf } from "@branchkit/core/errors";
 import type { Client, DatabaseError } from "pg";
 
 import { APPLICATION_NAME, clientConfigFor, newClient } from "./pg-client";
@@ -112,7 +112,7 @@ async function findRoute(client: Client, base: string): Promise<string> {
   // The first way is the likely one. Of a connection that fails, the detail says why.
   const { detail, message } = reason as DatabaseError;
 
-  throw new Error([message, detail].filter(Boolean).join(": "));
+  throw new CodedError([message, detail].filter(Boolean).join(": "), { code: "POSTGRES_ERROR" });
 }
 
 /** Has the counters of `branch`, a new copy that nobody uses yet, follow those of `base`. Returns why that is not possible, and then nothing changed in it; else null. */
