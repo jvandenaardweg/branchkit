@@ -4,7 +4,7 @@
  * Postgres of its own (testcontainers) and real git worktrees.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -29,7 +29,7 @@ const COMMANDS: Record<string, { argv: string[]; before?: string[][]; changes: s
 };
 
 /** Those that ask about something else, or that have a test of their own for this. */
-const OTHERS = new Set(["target", "uninstall", "update"]);
+const OTHERS = new Set(["feedback", "init", "new", "run", "target", "uninstall", "update"]);
 
 suite("what changes while a command asks", () => {
   const project = useProject(major as number);
@@ -152,10 +152,10 @@ suite("what changes while a command asks", () => {
     const dir = join(import.meta.dirname, "commands");
     const known = new Set([...Object.keys(COMMANDS).map((name) => name.split(" ")[0]), ...OTHERS]);
 
-    const asking = readdirSync(dir)
+    const asking = readdirSync(dir, { encoding: "utf8", recursive: true })
       .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
-      .filter((file) => /\b(?:askAbout|confirmed)\(/.test(readFileSync(join(dir, file), "utf8")))
-      .map((file) => file.slice(0, -3));
+      .filter((file) => /\b(?:askAbout|choose|confirm|confirmed)\b[^\n(]*\(/.test(readFileSync(join(dir, file), "utf8")))
+      .map((file) => file.split(sep)[0].replace(".ts", ""));
 
     expect(asking.filter((name) => !known.has(name))).toEqual([]);
   });

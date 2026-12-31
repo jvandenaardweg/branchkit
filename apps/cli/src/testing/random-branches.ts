@@ -143,7 +143,8 @@ export class RandomBranches {
     this.shop = shop;
 
     const primary = (path: string): Clone => ({ absent: [], branches: [], ids: new Set(), places: [{ branch: null, path }] });
-    const second = SHAPES[seed % SHAPES.length](shop.git, shop.repo, join(shop.tmp, "second"));
+    // Not `seed % 4`, as for the names: then each name would go with one shape only.
+    const second = SHAPES[(seed + Math.floor(seed / NAMES.length)) % SHAPES.length](shop.git, shop.repo, join(shop.tmp, "second"));
 
     copyFileSync(join(shop.repo, ".env"), join(second, ".env"));
     this.clones = [primary(shop.repo), primary(second)];
