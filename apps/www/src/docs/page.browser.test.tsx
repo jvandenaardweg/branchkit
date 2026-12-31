@@ -19,7 +19,7 @@ import { ARTICLES, articlePath } from "../blog/articles";
 import { INSTALL } from "../home/commands";
 import { $, $$ } from "../home/stage";
 import { DocsPage } from "./page";
-import { ALL_PAGES, PAGES } from "./pages";
+import { ALL_PAGES, MENU, PAGES } from "./pages";
 import type { DocPage } from "./pages";
 
 import blogStyles from "../blog/blog.css?inline";
@@ -113,6 +113,23 @@ describe("the way through the docs", () => {
     expect(seen(".doc-menu a")).toBe(ALL_PAGES.length);
     expect(seen(".all-pages")).toBe(0);
     expect($(".doc-menu [aria-current]").textContent).toBe("Merge data");
+  });
+
+  it("has names above its groups that look like the one above the contents, also on a phone", async () => {
+    const looks = (query: string) =>
+      $$(query)
+        .filter((name) => name.checkVisibility())
+        .map((name) => [getComputedStyle(name).color, getComputedStyle(name).font].join(","));
+
+    await open(PAGES.merge, merge);
+    const [name] = looks(".graph .list-name");
+
+    expect(name).toContain(getComputedStyle($("h1")).color);
+    expect(looks(".doc-menu .list-name")).toEqual(MENU.map(() => name));
+
+    await open(PAGES.merge, merge, PHONE);
+    await userEvent.click($(".all-pages button"));
+    expect(looks(".all-pages .list-name")).toEqual(MENU.map(() => name));
   });
 
   it("is a button that opens the same menu on a phone, over the text and as wide as fits", async () => {
