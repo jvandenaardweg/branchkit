@@ -39,7 +39,7 @@ const db = (branch: string, letter: string, meta: DbMeta = {}): DbWithMeta => ({
 function judge(dbs: Array<DbWithMeta & Partial<SeenDb>>, input: Partial<OrphanInput> = {}): { orphans: string[]; skipped: string[] } {
   const { orphans, skipped } = judgeOrphans({
     connected: new Set(),
-    dbs: dbs.map((listed) => ({ branchDeleted: false, usedElsewhere: false, ...listed })),
+    dbs: dbs.map((listed) => ({ branchDeleted: false, madeElsewhere: false, usedElsewhere: false, ...listed })),
     naming,
     folders: new Map(),
     localBranches: new Map(),

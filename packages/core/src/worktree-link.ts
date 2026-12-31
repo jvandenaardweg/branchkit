@@ -168,6 +168,8 @@ export interface DbWithMeta {
 export interface SeenDb extends DbWithMeta {
   /** The branch it was made for was deleted, for certain. */
   branchDeleted: boolean;
+  /** The branch it was made for is one of another clone: this one can't tell what became of that. */
+  madeElsewhere: boolean;
   /** A checkout of another clone or project still has it. */
   usedElsewhere: boolean;
 }
@@ -205,6 +207,10 @@ export interface LinkContext {
 /** Whether `db` is what a deleted branch left, for a worktree on `branch`: not when that is the same one, made again. */
 const isLeftOverFor = ({ branchDeleted, meta }: SeenDb, branch: string | null): boolean =>
   branchDeleted && branch !== null && branch !== meta.worktreeBranch;
+
+/** Whether `db` was made for a branch of another clone, and not for one called `branch`, whose name only makes the same one. */
+export const isOtherClones = ({ madeElsewhere, meta }: SeenDb, branch: string | null): boolean =>
+  madeElsewhere && branch !== null && branch !== meta.worktreeBranch;
 
 /** What the branches that were deleted left in the worktree of `identity`: linked to it, and not of the branch it is on now. */
 export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly SeenDb[]): SeenDb[] =>
@@ -361,8 +367,9 @@ export function matchWorktreeDb(
   const otherBase = otherBaseOf(existing, dbs, cfg);
   const isMade = isMadeForBranch(existing);
   const isLeftOver = branchOverride === undefined && isLeftOverFor(existing, branch);
+  const isForeign = branchOverride === undefined && isOtherClones(existing, branch);
 
-  if (isMade && !(existing.usedElsewhere || isLeftOver || held || isOthers || otherBase !== undefined)) {
+  if (isMade && !(existing.usedElsewhere || isLeftOver || isForeign || held || isOthers || otherBase !== undefined)) {
     return owner === undefined || owner === recorded ? { dbName, kind: "adopted" } : { dbName, kind: "adopted", renamedFrom: recorded };
   }
 
@@ -402,6 +409,13 @@ export function matchWorktreeDb(
   if (isLeftOver) {
     throw new RefusalError(
       `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`,
+      { code: "NAME_TAKEN" }
+    );
+  }
+
+  if (isForeign) {
+    throw new RefusalError(
+      `refusing to use "${dbName}": it was made for the branch ${recorded} of another clone — rename this branch, or drop it with \`branchkit rm ${dbName}\``,
       { code: "NAME_TAKEN" }
     );
   }
