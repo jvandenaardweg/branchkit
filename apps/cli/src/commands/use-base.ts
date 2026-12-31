@@ -27,7 +27,7 @@ export async function runUseBase(globals: Globals, io: Io, name?: string): Promi
 
     const inPrimary = redirect.isRemembered
       ? `${branch} stays on the base database ${baseDbName} — \`${sameBranch("new", target)}\` gives it its own database`
-      : `this checkout uses the base database ${baseDbName}. Nothing is remembered: every branch here uses it, until \`branchkit new\` gives one a database of its own`;
+      : `${target.named ?? "this checkout"} uses the base database ${baseDbName}. Nothing is remembered: every branch here uses it, until \`branchkit new\` gives one a database of its own`;
 
     print(
       globals,

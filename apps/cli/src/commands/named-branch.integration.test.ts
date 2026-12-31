@@ -114,6 +114,16 @@ suite("a branch that is given by name", () => {
 
     expect((await here("use-base", "hotfix")).out).toBe("hotfix uses the shared shop — `branchkit new hotfix` gives it its own database");
     expect((await here("status", "hotfix")).out).toMatch(/^hotfix uses the shared database: shop\n/);
+
+    expect((await cli(["use-base", "main", "--worktree", project.hotfix])).out).toContain(
+      "main uses the base database shop. Nothing is remembered"
+    );
+
+    expect(await cli(["use-base", "feature", "--worktree", project.hotfix])).toMatchObject({
+      code: 2,
+      err: `error: feature has its own database, ${own} — \`branchkit rm ${own}\` drops it first`,
+    });
+
     expect(await here("use-base", "hotfixes")).toMatchObject({ code: 2, err: expect.stringContaining('there is no branch "hotfixes"') });
   }, 120_000);
 
