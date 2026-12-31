@@ -73,8 +73,13 @@ const EXTENSIONS_SQL = `SELECT coalesce(string_agg(extname || ' ' || extversion,
 const START_POINT_SQL =
   "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
 
-/** What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. */
-export const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
+/**
+ * What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. The first ones stay
+ * the server's: a write can call functions of the project, for a computed column or a view, and Postgres reads their text with these.
+ * So no text in the SQL of a merge or a snapshot has a backslash, other than in an E''.
+ */
+export const SETTINGS_SQL = `RESET standard_conforming_strings; RESET array_nulls; RESET transform_null_equals;
+  SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
   ('lc_monetary', 'C'), ('timezone', 'UTC'), ('bytea_output', 'hex'), ('extra_float_digits', '3'), ('xmloption', 'content'), ('row_security', 'off'),
   ('statement_timeout', '0'), ('idle_in_transaction_session_timeout', '0'), ('lock_timeout', '2s')) AS settings(name, value)`;
 

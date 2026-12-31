@@ -1,4 +1,5 @@
 /** Runs {@link ./merge} on a real Postgres, on a small shop. Skipped without Docker. */
+import { Client } from "pg";
 import { describe, expect, it, vi } from "vitest";
 
 import { hasServer, killedAt, type MergeDatabases, type Row, take, takeNothing, type Which } from "../testing/merge-databases";
@@ -650,6 +651,24 @@ suite("a merge on a real Postgres", () => {
     await expect(db.merge("branch")).rejects.toThrow(
       /badges .* points at a row of people that can't come over, by a column that Postgres computes/
     );
+  });
+
+  it("computes a column as the app does, whose sessions have the settings of the server", async () => {
+    const db = await shop(`
+      CREATE FUNCTION slashes(name text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $$ BEGIN RETURN replace(name, '\\\\', '/'); END $$;
+      ALTER TABLE products ADD path text GENERATED ALWAYS AS (slashes(name)) STORED;`);
+
+    const app = new Client({ connectionString: Object.assign(new URL(db.url), { pathname: `/${db.names.base}` }).toString() });
+
+    await db.run("branch", "INSERT INTO products (name) VALUES (E'a\\\\b\\\\\\\\c')");
+    await db.merge("branch");
+    await app.connect();
+
+    try {
+      expect((await app.query("SELECT path = slashes(name) AS same FROM products WHERE name LIKE 'a%c'")).rows).toEqual([{ same: true }]);
+    } finally {
+      await app.end();
+    }
   });
 
   it("finds a computed value that is there already, before it writes", async () => {
