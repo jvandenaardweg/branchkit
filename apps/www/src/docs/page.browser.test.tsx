@@ -12,6 +12,7 @@ import * as cleanUp from "../../../../docs/clean-up.md";
 import * as commands from "../../../../docs/commands.md";
 import * as compare from "../../../../docs/compare-databases.md";
 import * as find from "../../../../docs/find-branches.md";
+import * as install from "../../../../docs/install.md";
 import * as json from "../../../../docs/json-output.md";
 import * as merge from "../../../../docs/merge.md";
 import * as start from "../../../../docs/README.md";
@@ -372,6 +373,22 @@ it("keeps code in a heading on the line of the text around it", async () => {
 
   for (const heading of headings) {
     expect(heading.offsetHeight).toBeLessThan(Number(getComputedStyle(heading).fontSize.replace("px", "")) * 1.6);
+  }
+});
+
+it("has no gap between commands and their answer, also in a list", async () => {
+  await open(PAGES.install, install, { width: 390, height: 800 });
+  const windows = $$(".code.commands");
+
+  expect($$("li > .code.commands").length).toBeGreaterThan(0);
+
+  for (const typed of windows) {
+    const below = typed.nextElementSibling as HTMLElement;
+
+    expect(below.classList.contains("answer")).toBe(true);
+    // The band already has room for the button.
+    expect(getComputedStyle($(".line", typed)).paddingRight).toBe("0px");
+    expect(below.getBoundingClientRect().top).toBeCloseTo(typed.getBoundingClientRect().bottom, 0);
   }
 });
 

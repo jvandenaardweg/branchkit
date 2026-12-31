@@ -55,21 +55,25 @@ export function closeScreen(): void {
   localStorage.clear();
 }
 
-/** Waits until nothing on the page has changed for a moment. */
+/**
+ * Waits until nothing on the page has changed for a moment. That is counted in turns and not in time: on a slow machine the time
+ * can pass before the app had its turn.
+ */
 async function settled(): Promise<void> {
-  let changed = performance.now();
+  let quiet = 0;
 
   const observer = new MutationObserver((records) => {
     // What only moves is not waited for.
     if (records.some(({ attributeName }) => attributeName !== "style")) {
-      changed = performance.now();
+      quiet = 0;
     }
   });
 
   observer.observe(document, { attributes: true, characterData: true, childList: true, subtree: true });
 
-  for (const start = changed; performance.now() - changed < 40 && performance.now() - start < 1000;) {
+  for (let turn = 0; quiet < 4 && turn < 100; turn++) {
     await new Promise((resolve) => wait(resolve, 10));
+    quiet++;
   }
 
   observer.disconnect();

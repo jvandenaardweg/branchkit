@@ -29,16 +29,11 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
    migrations](prisma-and-drizzle.md#bring-the-migration-to-your-main-branch) there. Both databases need the same migrations.
    If one lacks any, `merge` stops and gives you the command to run.
 
-2. Stay on your main branch, and name the branch whose data you want:
+2. Stay on your main branch, and name the branch whose data you want. It shows what will change:
 
    ```bash
    branchkit merge add-sale
    ```
-
-   On the branch itself, `branchkit merge` does the same. The other examples on this page are also for when you are on your
-   main branch.
-
-3. Read what will change, and say yes if that is right:
 
    ```text
    shop_dev_add_sale into shop_dev
@@ -50,7 +45,10 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
      Merge is experimental. Continue? [y/N]
    ```
 
-4. It says what came over:
+   On the branch itself, `branchkit merge` does the same. The other examples on this page are also for when you are on your
+   main branch.
+
+3. Say yes if that is right. It says what came over:
 
    ```text
    merged shop_dev_add_sale into shop_dev
@@ -60,7 +58,7 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
    Done with this branch? `branchkit rm add-sale` drops its database.
    ```
 
-5. Look at the result in your app before you drop the branch's database. Once that is gone, you can't [take the merge
+4. Look at the result in your app before you drop the branch's database. Once that is gone, you can't [take the merge
    back](#take-a-merge-back).
 
 You can also keep the database and merge the same branch again later. Each merge starts where the last one ended.

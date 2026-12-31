@@ -3,7 +3,6 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { ICONS } from "../home/drawing";
 import { External } from "../home/parts";
-import { $ } from "../home/stage";
 import { useCopy } from "./use-copy";
 import { useMore } from "./use-more";
 
@@ -14,41 +13,61 @@ const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
   </svg>
 );
 
-/**
- * A block of code, which Shiki already colored (highlight.ts). The button copies it as it is written, without the line breaks that a
- * narrow screen adds. What a terminal prints is not there to copy. Where that is too wide, Safari only scrolls it with the keyboard
- * when it can have the focus.
- */
-function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
-  const id = useId();
-  const { part, more } = useMore<HTMLPreElement>();
+/** Copies the text of the element with this id as it is written, without the line breaks that a narrow screen adds. */
+function CopyCode({ of }: { of: string }) {
   const { result, copy } = useCopy("Copying did not work. The text is selected, so you can copy it yourself.");
+
+  return (
+    <button
+      className={result?.ok ? "copy copied" : "copy"}
+      type="button"
+      aria-label="Copy:"
+      id={`${of}copy`}
+      aria-labelledby={`${of}copy ${of}`}
+      onClick={async () => {
+        const code = document.querySelector(`#${of}`) as HTMLElement;
+
+        if (!(await copy(code.textContent.trimEnd()))) {
+          getSelection()?.selectAllChildren(code);
+        }
+      }}
+    >
+      <CopyIcon name="copy" />
+    </button>
+  );
+}
+
+type Block = ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string; "data-part"?: "commands" | "answer" };
+
+/**
+ * A block of code, which Shiki already colored (highlight.ts). What a terminal prints is not there to copy. When it comes right after its
+ * commands, both are parts of one window (terminal.ts). Where it is too wide, Safari only scrolls it with the keyboard when it can have the
+ * focus.
+ */
+function Code({ children, "data-lang": lang, "data-part": part, ...pre }: Block) {
+  const id = useId();
+  const { part: scrolls, more } = useMore<HTMLPreElement>();
   const output = lang === "ansi" || lang === "text";
 
   return (
-    <div className={output ? "code out not-prose" : "code not-prose"} data-more={more}>
-      <pre {...pre} id={id} tabIndex={more ? 0 : undefined} ref={part}>
+    <div className={["code", output && "out", part, "not-prose"].filter(Boolean).join(" ")} data-more={more}>
+      <pre {...pre} id={id} tabIndex={more ? 0 : undefined} ref={scrolls}>
         {children}
       </pre>
-      {!output && (
-        <button
-          className={result?.ok ? "copy copied" : "copy"}
-          type="button"
-          aria-label="Copy:"
-          id={`${id}copy`}
-          aria-labelledby={`${id}copy ${id}`}
-          onClick={async ({ currentTarget }) => {
-            const code = $("code", currentTarget.parentElement as HTMLElement);
-
-            if (!(await copy(code.textContent))) {
-              getSelection()?.selectAllChildren(code);
-            }
-          }}
-        >
-          <CopyIcon name="copy" />
-        </button>
-      )}
+      {!output && part !== "commands" && <CopyCode of={id} />}
     </div>
+  );
+}
+
+/** A command above its answer. Each has its own button, so that you can copy one of two. */
+function Command({ children }: { children?: ReactNode }) {
+  const id = useId();
+
+  return (
+    <kbd>
+      <span id={id}>{children}</span>
+      <CopyCode of={id} />
+    </kbd>
   );
 }
 
@@ -106,4 +125,4 @@ const TextLink = ({ href, children }: { href: string; children: ReactNode }) =>
   href.startsWith("http") ? <External href={href}>{children}</External> : <a href={href}>{children}</a>;
 
 /** What the parts of a text look like, in an article and in the docs. */
-export const MARKDOWN = { a: TextLink, code: InlineCode, pre: Code, h2: heading("h2"), h3: heading("h3"), h4: heading("h4") };
+export const MARKDOWN = { a: TextLink, code: InlineCode, kbd: Command, pre: Code, h2: heading("h2"), h3: heading("h3"), h4: heading("h4") };
