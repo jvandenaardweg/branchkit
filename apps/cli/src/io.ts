@@ -7,6 +7,8 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 
 import type { RepoPlace } from "./context";
 import { applyEvent, howFar, startActivity } from "./output/activity";
+import { resultText } from "./output/result-text";
+import { painter } from "./output/text-width";
 
 export interface Io {
   /** Whether `out` is a terminal that wants colour. */
@@ -84,5 +86,5 @@ export async function confirmed(globals: Globals, io: Io, prompt: string, flags?
 }
 
 export function print(globals: Globals, io: Io, result: object, human: string): void {
-  io.out(globals.json ? JSON.stringify(result) : human);
+  io.out(globals.json ? JSON.stringify(result) : resultText(human, painter(io.color)));
 }

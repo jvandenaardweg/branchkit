@@ -437,6 +437,22 @@ describe("on the terminal that it is started from", () => {
     expect(seen()).toEqual({ color: false, columns: 120, interactive: true, moves: true });
   });
 
+  it("has a color for what is wrong where that ends up on a terminal, also when the result goes to a file", () => {
+    const seen = (terminals?: Array<"stderr" | "stdin" | "stdout">): string => {
+      tty = fakeTty({ terminals });
+      defaultIo().err("error: no such branch");
+      tty.restore();
+
+      return tty.written();
+    };
+
+    vi.stubEnv("NO_COLOR", undefined);
+    expect(seen(["stderr"])).toBe("\u001B[31merror:\u001B[39m no such branch\n");
+    expect(seen(["stdout"])).toBe("error: no such branch\n");
+    vi.stubEnv("NO_COLOR", "1");
+    expect(seen()).toBe("error: no such branch\n");
+  });
+
   it("takes a terminal without a size for one of 80 columns", () => {
     tty = fakeTty({ columns: 0 });
     expect(defaultIo().columns).toBe(80);

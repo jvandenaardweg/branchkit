@@ -17,6 +17,7 @@ import { commandPage, helpList } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { isYes, yesNoText } from "./output/question";
+import { messageText } from "./output/result-text";
 import { painter } from "./output/text-width";
 import { systemName, VERSION } from "./version";
 import { insteadOf, insteadOfCheckpoint, nearestVerb, understood } from "./words";
@@ -107,6 +108,8 @@ const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promis
 
 export function defaultIo(): Io {
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
+  // On its own: the result can go to a file while what went wrong is still on the terminal, and the other way around.
+  const paintMessage = painter(process.stderr.isTTY && !process.env.NO_COLOR);
   const moving = movingLine(process.stderr, color);
   // An empty line sets questions apart from what is above and below them; there is none between two of them.
   let isAfterAnswer = false;
@@ -165,7 +168,7 @@ export function defaultIo(): Io {
         rl.close();
       }
     },
-    err: (line) => printOn(process.stderr, line),
+    err: (line) => printOn(process.stderr, messageText(line, paintMessage)),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     // Both: a pager or a file gets the result, and the line would run through the pager's screen.
     loading: process.stdout.isTTY && process.stderr.isTTY ? moving.show : undefined,
