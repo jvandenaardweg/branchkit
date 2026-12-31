@@ -77,14 +77,12 @@ To turn this off, set `BRANCHKIT_NO_UPDATE_CHECK=1`.
 
 ## Uninstall Branchkit
 
-Run this in your project:
+Run this in your project. It first shows which databases it drops, and then asks. **After your yes there is no way back: the
+databases are dropped, with rows that you didn't merge.** Your dev database and its data stay.
 
 ```bash
 branchkit uninstall
 ```
-
-**After your yes there is no way back: the databases are dropped, with rows that you didn't merge.** Your dev database and its
-data stay.
 
 ```text
 These 6 databases are about to be dropped:

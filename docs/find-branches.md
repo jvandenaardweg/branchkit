@@ -53,13 +53,11 @@ For another branch, name it: `branchkit status add-sale`.
 ## Check which database your app really uses
 
 An env file only says which database an app should use. An app that you started earlier can still be on another one, so
-`status` asks Postgres itself:
+`status` asks Postgres itself. Here the app still runs on your dev database, and the `App` line says what to do about it:
 
 ```bash
 branchkit status
 ```
-
-Here the app still runs on your dev database, and the `App` line says what to do about it:
 
 ```text
   App          ✗ node (pid 10600) uses shop_dev, not shop_dev_add_sale: run `branchkit new` and restart it, or start it with `branchkit run <command>`

@@ -74,7 +74,11 @@ On a branch with its own database, `branchkit run` first says which one that is:
 npx runs on shop_dev_add_sale (DATABASE_URL, PGDATABASE)
 ```
 
-To see what the migration did, run `branchkit diff`. It compares the branch with your dev database, which it calls `base`:
+To see what the migration did, compare the branch with your dev database, which Branchkit calls `base`:
+
+```bash
+branchkit diff
+```
 
 ```text
 add-sale compared with base
