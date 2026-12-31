@@ -9,9 +9,9 @@ const BRANCHES = ["add-sale", "fix-tax", "new-cart"];
 /** The first one that is free, so that the port in the pictures is nearly always the same. */
 const PORTS = [54_320, 54_321, 54_322, 54_323, 54_324];
 
-const quiet = (file, args, options) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...options });
+const quiet = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
-const which = (name) => quiet("sh", ["-c", `command -v ${name}`]).trim();
+const which = (name) => quiet("which", [name]).trim();
 
 function startPostgres(name) {
   try {
@@ -56,7 +56,7 @@ export async function openShop(root) {
   };
 
   const folderOf = (branch) => join(home, "code", branch === "main" ? "shop" : `shop-${branch}`);
-  const run = (branch, line) => quiet("bash", ["-c", line], { cwd: folderOf(branch), env });
+  const run = (branch, line) => execFileSync("bash", ["-c", line], { cwd: folderOf(branch), encoding: "utf8", env, stdio: "pipe" });
 
   process.once("exit", () => {
     rmSync(temp, { force: true, recursive: true });
