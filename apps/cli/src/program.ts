@@ -16,6 +16,8 @@ import type { UninstallOptions } from "./commands/uninstall";
 import { HELP } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
+import { isYes, yesNoText } from "./output/question";
+import { painter } from "./output/text-width";
 import { systemName, VERSION } from "./version";
 import { insteadOf, insteadOfCheckpoint, nearestVerb, sameVerb, understood } from "./words";
 
@@ -95,6 +97,20 @@ const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promis
 export function defaultIo(): Io {
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
   const moving = movingLine(process.stderr, color);
+  // An empty line sets questions apart from what is above and below them; there is none between two of them.
+  let isAfterAnswer = false;
+  let isAfterEmpty = false;
+
+  const printOn = (stream: NodeJS.WriteStream, line: string): void =>
+    moving.print(() => {
+      if (isAfterAnswer) {
+        process.stderr.write("\n");
+        isAfterAnswer = false;
+      }
+
+      stream.write(`${line}\n`);
+      isAfterEmpty = line === "" || line.endsWith("\n");
+    });
 
   return {
     async choose(title, notes, choices, initial) {
@@ -111,11 +127,16 @@ export function defaultIo(): Io {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
 
       try {
-        const answer = (
-          await rl.question(`${[prompt, question ?? "Continue?", enterIsYes ? "[Y/n]" : "[y/N]"].filter(Boolean).join(" ")} `)
-        ).trim();
+        if (!(isAfterAnswer || isAfterEmpty)) {
+          process.stderr.write("\n");
+        }
 
-        return /^y(es)?$/i.test(answer) || (enterIsYes && answer === "");
+        const whole = [prompt, question ?? "Continue?"].filter(Boolean).join(" ");
+        const answer = await rl.question(`${yesNoText(whole, painter(color), enterIsYes)} `);
+
+        isAfterAnswer = true;
+
+        return isYes(answer, enterIsYes);
       } catch (error) {
         if ((error as Error).name !== "AbortError") {
           throw error;
@@ -129,11 +150,11 @@ export function defaultIo(): Io {
         rl.close();
       }
     },
-    err: (line) => moving.print(() => process.stderr.write(`${line}\n`)),
+    err: (line) => printOn(process.stderr, line),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     // Both: a pager or a file gets the result, and the line would run through the pager's screen.
     loading: process.stdout.isTTY && process.stderr.isTTY ? moving.show : undefined,
-    out: (line) => moving.print(() => process.stdout.write(`${line}\n`)),
+    out: (line) => printOn(process.stdout, line),
   };
 }
 

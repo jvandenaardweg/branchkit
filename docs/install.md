@@ -94,8 +94,10 @@ These 6 databases are about to be dropped:
   shop_dev_fix_tax                    7.7 MB
   shop_snapshot                       7.7 MB
   start_shop_dev_47da29a69e09         7.7 MB
-This DROPS 6 databases. Continue? [y/N] y
-Remove Branchkit itself? [y/N] y
+
+? This DROPS 6 databases. Continue? [y/N] y
+? Remove Branchkit itself? [y/N] y
+
 Successfully removed Branchkit
 ```
 

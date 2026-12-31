@@ -12,7 +12,8 @@ import { stripVTControlCharacters } from "node:util";
 import { RefusalError } from "@branchkit/core/errors";
 
 import type { Globals, Io } from "../io";
-import { cut } from "../output/text-width";
+import { questionText } from "../output/question";
+import { cut, painter } from "../output/text-width";
 import { systemName, VERSION } from "../version";
 import { readConfig } from "./config";
 
@@ -95,7 +96,7 @@ export async function openBrowser(url: string, opener = browserOpener(process.pl
   return Promise.race([closed, sleep(OPENER_WAIT_MS, true, { ref: false })]).finally(() => child.unref());
 }
 
-async function askMessage(): Promise<string> {
+async function askMessage(color: boolean): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   // The first line answers the question. The rest of a paste comes after it, and would answer the next one.
   const rest: string[] = [];
@@ -103,7 +104,8 @@ async function askMessage(): Promise<string> {
   rl.on("line", (line) => rest.push(line));
 
   try {
-    const first = await rl.question("Your feedback (or press Enter to write it on GitHub): ");
+    process.stderr.write("\n");
+    const first = await rl.question(`${questionText("Your feedback (or press Enter to write it on GitHub):", painter(color))} `);
     let seen: number;
 
     do {
@@ -134,7 +136,7 @@ export async function runFeedback(
   { ask = askMessage, open = openBrowser, postgres = postgresMajor } = {}
 ): Promise<void> {
   const major = postgres(globals);
-  const typed = given ?? (io.interactive ? await ask() : "");
+  const typed = given ?? (io.interactive ? await ask(io.color) : "");
 
   // Without control characters, which can hide text on a terminal: what is shown has to be what goes in the issue.
   const message = stripVTControlCharacters(typed)

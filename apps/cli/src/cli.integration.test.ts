@@ -2649,7 +2649,7 @@ warning: ${stayBehind}`,
     expect(list).not.toContain(NAMING.snapshotDbName);
     expect(list).not.toContain(FEATURE_DB);
     expect(frames.find((frame) => frame.includes("Keep this setup?"))).toContain("current setup, saved in ");
-    const left = frames.find((frame) => frame.includes("This leaves the databases of e2e_app behind")) ?? "";
+    const left = frames.find((frame) => frame.includes("Leave the databases of e2e_app behind?")) ?? "";
 
     expect(left).toMatch(new RegExp(`${NAMING.snapshotDbName}, \\d+ branch databases? and \\d+ kept snapshots? \\([\\d.]+ MB\\)`));
     expect(left).toContain("They stay on the server, but Branchkit no longer lists them.");
@@ -2667,14 +2667,14 @@ warning: ${stayBehind}`,
     expect(readFileSync(join(feature, ".env.test.local"), "utf8")).toBe(`PG_URL=${uriFor(db)}\n`);
 
     // Cancelling the switch back keeps the base; a plain `init --url` says what it leaves in one line.
-    const kept = await guided(key("e", "return", "up", "return", "down", "return", "escape", "escape", "q"), { worktree: feature });
+    const kept = await guided(key("e", "return", "up", "return", "n", "return", "escape", "escape", "q"), { worktree: feature });
 
-    expect(kept.frames.join("")).toContain("This leaves the databases of e2e_other behind");
+    expect(kept.frames.join("")).toContain("Leave the databases of e2e_other behind?");
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_other") });
     // A base that --url names is a switch too: Enter on the summary says what it leaves before it saves.
-    const flagged = await guided(key("return", "down", "return", "q"), { url: uriFor("e2e_app"), worktree: feature });
+    const flagged = await guided(key("return", "n", "return", "q"), { url: uriFor("e2e_app"), worktree: feature });
 
-    expect(flagged.frames.join("")).toContain("This leaves the databases of e2e_other behind");
+    expect(flagged.frames.join("")).toContain("Leave the databases of e2e_other behind?");
     expect(flagged.frames.join("")).not.toContain("current setup, saved in");
     expect(flagged.saved).toBe(false);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_other") });
@@ -2704,7 +2704,7 @@ warning: ${stayBehind}`,
   it("init: remote hosts are allowed only on a yes in the change menu, and refused again on a no", async () => {
     await cli("init", "--no-snapshot", "--url", uriFor("e2e_app"), "--worktree", feature);
 
-    const allowed = await guided(key("e", "down", "down", "down", "down", "return", "down", "return", "return", "return"), {
+    const allowed = await guided(key("e", "down", "down", "down", "down", "return", "y", "return", "return", "return"), {
       worktree: feature,
     });
 
@@ -2712,7 +2712,7 @@ warning: ${stayBehind}`,
     expect(allowed.frames.findLast((frame) => frame.includes("What do you want to change?"))).toMatch(/Remote hosts +allowed/);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ allowRemote: true });
 
-    await guided(key("e", "down", "down", "down", "down", "return", "up", "return", "return", "return"), { worktree: feature });
+    await guided(key("e", "down", "down", "down", "down", "return", "n", "return", "return", "return"), { worktree: feature });
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).not.toHaveProperty("allowRemote");
   }, 60_000);
 
@@ -2944,7 +2944,7 @@ warning: ${stayBehind}`,
     expect([readFileSync(oldFile, "utf8"), existsSync(newFile)]).toEqual([oldText, false]);
 
     writeFileSync(settingsFile(), before);
-    const declined = await guided(key("return", "down", "return"), { worktree: feature }, { envPath: ".env.moved.local" });
+    const declined = await guided(key("return", "n", "return"), { worktree: feature }, { envPath: ".env.moved.local" });
 
     expect(declined.frames.join("")).toContain(question);
     expect(declined.out.join("\n")).not.toContain("Moved the database URL");

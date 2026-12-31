@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -195,9 +196,12 @@ it("takes a paste of several lines as one text, none of which answers the next q
     const io = { ...defaultIo(), out };
     const done = runFeedback({ json: false, yes: false }, io, undefined, { open, postgres: async () => 16 });
 
-    await vi.waitFor(() => expect(tty.written()).toContain("Your feedback (or press Enter to write it on GitHub): "));
+    await vi.waitFor(() =>
+      expect(stripVTControlCharacters(tty.written())).toContain("? Your feedback (or press Enter to write it on GitHub): ")
+    );
+
     tty.type("diff is slow\ryes\ron big tables");
-    await vi.waitFor(() => expect(tty.written()).toContain("Open it in your browser? [y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("Open it in your browser? [y/N] "));
     expect(open).not.toHaveBeenCalled();
     tty.type("y\r");
     await done;

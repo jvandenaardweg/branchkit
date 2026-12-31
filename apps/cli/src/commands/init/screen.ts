@@ -7,10 +7,11 @@ import { editField, type Field } from "../../field";
 import type { Io } from "../../io";
 import { applyEvent, busyLines, failureText, startActivity } from "../../output/activity";
 import { FRAME_MS } from "../../output/loading";
+import { isYes } from "../../output/question";
 import { clip } from "../../output/text";
 import { painter } from "../../output/text-width";
 import { isCancel, isEnter, processTerminal, type Terminal } from "../../terminal";
-import { type Choice, choiceLines, inputLines } from "./init-view";
+import { type Choice, choiceLines, confirmLines, inputLines } from "./init-view";
 
 /** Draws below the shell prompt, each frame over the last one. */
 export class Screen {
@@ -62,6 +63,26 @@ export class Screen {
       } else if (key.name === "down" || key.name === "j") {
         selected = Math.min(choices.length - 1, selected + 1);
       }
+    }
+  }
+
+  /** Ask for a yes or no; null when the user backs out. */
+  async confirm(title: string, notes: string[], enterIsYes: boolean): Promise<boolean | null> {
+    let field: Field = { cursor: 0, value: "" };
+
+    for (;;) {
+      this.draw(confirmLines(title, notes, field, enterIsYes, this.color, this.width));
+      const key = await this.terminal.readKey();
+
+      if (isCancel(key)) {
+        return null;
+      }
+
+      if (isEnter(key)) {
+        return isYes(field.value, enterIsYes);
+      }
+
+      field = editField(field, key);
     }
   }
 

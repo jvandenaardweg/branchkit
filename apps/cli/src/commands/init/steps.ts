@@ -27,13 +27,10 @@ async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boo
   if (left !== null) {
     const old = setup.savedBase;
 
-    const go = await screen.choose(
-      `This leaves the databases of ${old} behind`,
+    const go = await screen.confirm(
+      `Leave the databases of ${old} behind?`,
       [left, "They stay on the server, but Branchkit no longer lists them.", `To come back to them, choose ${old} as the base again.`],
-      [
-        { label: "Switch and keep them", value: true },
-        { label: "Cancel", note: `stay on ${old}`, value: false },
-      ]
+      true
     );
 
     if (!go) {
@@ -281,14 +278,10 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
 
 /** Whether the base may be on another machine. False when the user backed out. */
 async function chooseRemote(setup: Setup, screen: Screen): Promise<boolean> {
-  const allow = await screen.choose(
+  const allow = await screen.confirm(
     "May the base database be on another machine?",
     ["Branchkit creates, replaces and drops databases on the base's server.", "Allow it only for a server whose data you can lose."],
-    [
-      { label: "No, refuse remote hosts", note: "the default", value: false },
-      { label: "Yes, allow a remote host for this repo", value: true },
-    ],
-    setup.allowsRemote(setup.draft.base?.source ?? "picked") ? 1 : 0
+    setup.allowsRemote(setup.draft.base?.source ?? "picked")
   );
 
   if (allow === null) {
@@ -390,8 +383,11 @@ export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen)
     const { found, install, serverMajor } = issue;
 
     const picked: "folder" | "install" | "skip" | null = await screen.choose<"folder" | "install" | "skip">(
-      `Snapshots need pg_dump and pg_restore ${serverMajor} or newer`,
-      [`${found[0].toUpperCase()}${found.slice(1)}. The server is ${serverMajor}.`, ...(failed === null ? [] : [failed])],
+      `How do you want to get pg_dump and pg_restore ${serverMajor} or newer?`,
+      [
+        `Snapshots need them. ${found[0].toUpperCase()}${found.slice(1)}. The server is ${serverMajor}.`,
+        ...(failed === null ? [] : [failed]),
+      ],
       [
         ...(install ? [{ label: "Install it now", note: install, value: "install" as const }] : []),
         { label: "Use tools from another folder", value: "folder" },
