@@ -1,5 +1,5 @@
 /** What `branchkit help` prints: the list of everything, and the page of one command. */
-import type { Command, Help } from "commander";
+import type { Command, Help, Option } from "commander";
 
 import { wrap } from "./output/text";
 import { type Paint, painter } from "./output/text-width";
@@ -85,14 +85,14 @@ const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${tex
 export function commandPage(command: Command, helper: Help): string {
   const without =
     (...names: string[]) =>
-    (option: { long?: string }) =>
-      !names.includes(option.long ?? "");
+    (option: Option) =>
+      !names.includes(option.name());
 
   const own = [
     ...helper.visibleArguments(command).map((argument) => [helper.argumentTerm(argument), argument.description]),
     ...helper
       .visibleOptions(command)
-      .filter(without("--help"))
+      .filter(without("help"))
       .map((option) => [option.flags, option.description]),
     ...helper
       .visibleCommands(command)
@@ -102,10 +102,11 @@ export function commandPage(command: Command, helper: Help): string {
 
   const shared = helper
     .visibleGlobalOptions(command)
-    .filter(without("--version"))
+    .filter(without("version"))
     .map((option) => [option.flags, option.description]);
 
-  const width = Math.min(helper.helpWidth ?? 80, 80);
+  // Commander has set it by now: the columns of the terminal, or 80 without one.
+  const width = Math.min(helper.helpWidth as number, 80);
   const column = Math.max(...[...own, ...shared].map(([name]) => name.length)) + 4;
 
   const rows = (items: string[][]): string[] =>
