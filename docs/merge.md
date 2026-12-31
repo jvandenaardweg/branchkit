@@ -46,8 +46,8 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
      TABLE     ROWS
      products  1 new · 2 changed
 
-   This writes these changes to shop_dev. `branchkit undo add-sale` takes them back.
-   Merge is experimental. Continue? [y/N]
+   ? This writes these changes to shop_dev. `branchkit undo add-sale` takes them back.
+     Merge is experimental. Continue? [y/N]
    ```
 
 4. It says what came over:

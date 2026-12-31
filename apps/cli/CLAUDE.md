@@ -25,6 +25,8 @@ that.
   branch's record in git instead: the git hook (`commands/follow.ts`), and `run` and `env` while the primary checkout is on the base.
 - After a question, check that the database is still the one that was shown: another terminal can have replaced it. Ask with
   `askAbout` in `commands/target.ts`, which does that, or call `assertSameDbs`. `prune` and `merge` have a check of their own.
+- Every question looks the same: `io.confirm` for a yes or no, `io.choose` for a pick, and `output/question.ts` for one that is drawn
+  another way. A yes or no is never a list of choices.
 - With `--json`, nothing is asked and stdout is one object. When that is about one database, `database` is its name. `docs/json-output.md`
   has the keys of the commands that a script reads, and the integration tests fail when a result has others.
 - An error that a script can get is a `RefusalError` or a `CodedError` with a code of `ERROR_CODES` in core's `errors.ts`. A script

@@ -218,15 +218,15 @@ export async function askAbout(
   globals: Globals,
   io: Io,
   names: string[]
-): Promise<(question: string) => Promise<boolean>> {
+): Promise<(question: string, flags?: string) => Promise<boolean>> {
   if (globals.yes) {
     return (question) => confirmed(globals, io, question);
   }
 
   const shown = await readDbIds(target.ctx.connector);
 
-  return async (question) => {
-    const agreed = await confirmed(globals, io, question);
+  return async (question, flags) => {
+    const agreed = await confirmed(globals, io, question, flags);
 
     if (agreed) {
       await assertSameDbs(target, names, shown);

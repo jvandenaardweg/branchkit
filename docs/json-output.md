@@ -50,7 +50,7 @@ Some commands also end with 1 or 2 without an `error`. They then print their nor
 
 - `status --wait` ends with 1 when your app doesn't use the right database, when no app connected in time, when it can't tell,
   or when nobody chose a database yet.
-- `prune` ends with 1 when it could not drop one of the databases.
+- `prune` ends with 1 when it could not drop one of the databases, and `uninstall` when something could not be removed.
 - `merge` and `sync` end with 2 when a conflict is open. Nothing is written then.
 - `update` ends with 2 for a version that breaks something. Nothing is installed until you pass `--yes`.
 
@@ -70,7 +70,7 @@ Go to a command:
   [`diff <table> <id>`](#diff-table-id), [`ls`](#ls-and-tree), [`tree`](#ls-and-tree)
 - Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`promote`](#promote), [`undo`](#undo-of-a-merge-or-sync),
   [`undo`](#undo-of-a-promote) of a promote, [`undo --list`](#undo---list)
-- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update)
+- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`uninstall`](#uninstall)
 
 ### Databases
 
@@ -363,6 +363,30 @@ You get the same object on the exit 2 of a version that breaks something. `updat
 `sections` has lists of changes by their heading. With `--check`, when there is no newer version, `lastUpdate` has what
 the last update brought, as `{from, changes}`. Otherwise it is null.
 
+#### `uninstall`
+
+```text
+{project, base,
+ databases: [{name, kind, branch, checkpoint, checkpointOf, createdAt, sizeBytes, otherClone}],
+ parts,
+ envFiles: [{file, keys, database}],
+ projects: [{base, paths}],
+ dropped, removed, kept,
+ failed: [{name, error, code}]}
+```
+
+| Field | What it has |
+|---|---|
+| `project` | The folder you cloned, or null outside of a project. |
+| `base` | The name of your dev database, or null when it doesn't touch your databases, as with `--keep-databases`. |
+| `databases` | What it drops. `kind` is `branch`, `checkpoint`, `backup` or `copy`, such as the snapshot. `checkpointOf` is the database that a checkpoint is of. `otherClone` is the git folder of another clone that uses it. |
+| `parts` | What else it removes, in words. |
+| `envFiles` | The settings that lead to a database that is gone after this. They are yours to change. |
+| `projects` | Other projects on this server that use Branchkit. |
+| `dropped`, `removed` | What is gone of `databases` and `parts`. Both are empty with `--dry-run`. |
+| `kept` | What it left alone and why, in words. |
+| `failed` | What could not be removed. Then the setup stays, so that you can try again. |
+
 ## Error codes
 
 The text of an error can change, but its `code` keeps the same name and meaning. There can be new codes.
@@ -403,7 +427,7 @@ The text of an error can change, but its `code` keeps the same name and meaning.
 | `BAD_NAME` | No database can have that name. |
 | `PROTECTED` | The database is protected: see `unprotect`. |
 | `NO_CHECKPOINT` | There is no such checkpoint. |
-| `IN_USE` | Something else is busy with it. Try again later. |
+| `IN_USE` | Something else still uses it. Try again when the error's reason is gone. |
 | `CHANGED_MEANWHILE` | Something changed while it ran or while the question was open. Look again, and try again. |
 | `HAS_SUBSCRIPTION` | The database has a logical replication subscription. |
 | `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |

@@ -131,7 +131,7 @@ const isProgram = (): boolean => typeof __BRANCHKIT_TARGET__ === "string";
 /** What install.sh put down for this kind of build. */
 export const managedFile = (): string => installedFile(isProgram() ? "branchkit" : "branchkit.cjs");
 
-const runningFile = (): string => (isProgram() ? process.execPath : process.argv[1]);
+export const runningFile = (): string => (isProgram() ? process.execPath : process.argv[1]);
 
 /** Whether the running file is the one install.sh put down: any other belongs to a package manager or a person. */
 export const isManaged = (): boolean => existsSync(managedFile()) && realpathSync(runningFile()) === realpathSync(managedFile());
@@ -302,6 +302,9 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
 
   return { notes: [`the version that needs no Node does not start here (${problem}), so this is still the version for Node`], updated };
 }
+
+/** What installs and updates put in the folder of {@link managedFile}. */
+export const INSTALLED_FILES = /^(?:branchkit(?:\.previous)?(?:\.cjs)?|LICENSES\.txt|program-failed|new[-.]\w{6})$/;
 
 /** Remove the folders of installs and updates that were killed: over a day old, and with nothing in them but what those put there. */
 function removeLeftovers(): void {

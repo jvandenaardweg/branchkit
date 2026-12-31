@@ -41,7 +41,7 @@ To change the setup later, run `branchkit init` again.
 The first time, `init` also asks this:
 
 ```text
-Do you use an AI coding agent?
+? Do you use an AI coding agent?
 It then asks you before its work touches the database: a branched database, or the shared one?
 Yes installs the Branchkit skill and lets Claude Code run its safe commands without asking. It also puts a note in
 AGENTS.md and CLAUDE.md, for you to commit.

@@ -69,6 +69,7 @@ the one your main branch uses.
 | `skill` | Print the [skill for coding agents](ai-agents.md). |
 | `skill install` | Install the skill for the agents that you have. |
 | `update` | [Install the newest Branchkit](install.md#update-branchkit) and show what changed. |
+| `uninstall` | [Take Branchkit out of this project](install.md#uninstall-branchkit), with every database that it made, and then remove Branchkit itself. **Drops data.** |
 | `feedback [message]` | Write a GitHub issue and open it in your browser. |
 
 `feedback` sends nothing itself. You see the whole text first, and submit it on GitHub. It has what you typed, and the
@@ -103,12 +104,14 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--no-snapshot` | `init` | Leave the first copy to the first `new`. |
 | `--table <name>` | `diff` | The table, when a branch has the same name. |
 | `--wait <seconds>` | `status` | Give an app this long to connect. It fails when none does, or when one [uses another database](find-branches.md#check-which-database-your-app-really-uses). |
-| `--dry-run` | `merge`, `sync`, `prune` | Only show what it would do. |
+| `--dry-run` | `merge`, `sync`, `prune`, `uninstall` | Only show what it would do. |
 | `--take <side>` | `merge`, `sync` | [Say who wins a conflict](merge.md#when-both-sides-changed-a-row): `base` or `branch`. |
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
 | `--list` | `undo` | [Show what can be undone](merge.md#take-back-an-older-one). |
 | `--check` | `update` | Show what a newer version changes, without installing it, or what your last update changed. |
+| `--everything` | `uninstall` | Remove Branchkit itself too. On a terminal it asks about that. |
+| `--keep-databases` | `uninstall` | [Only remove the setup](install.md#when-your-postgres-is-gone), without connecting to Postgres. |
 
 ## Name another branch
 

@@ -28,6 +28,6 @@ Clean up
   prune               drop those of branches that are gone
 
 More: use-base env describe protect unprotect config hook skill update
-      feedback
+      feedback uninstall
 Every command takes --json and --worktree <path>; --yes skips the question.
 branchkit help <command> explains one. branchkit alone lets you browse them all.`;

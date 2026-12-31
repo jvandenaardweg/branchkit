@@ -28,7 +28,8 @@ dev database or another branch has data that you want to keep too, [merge the br
      products  same     1 changed · 1 only in base
 
    Data: 1 table differs · 1 base row will be overwritten · 1 base row will be lost
-   This REPLACES shop_dev with a copy of shop_dev_add_sale and disconnects its clients. shop_dev is backed up first. Continue? [y/N]
+
+   ? This REPLACES shop_dev with a copy of shop_dev_add_sale and disconnects its clients. shop_dev is backed up first. Continue? [y/N]
    ```
 
    The `Data` line also names tables whose rows were not counted, and every column that only your dev database has.
