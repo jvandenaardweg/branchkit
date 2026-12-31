@@ -1839,7 +1839,7 @@ describe("promoteWorktreeDb — success", () => {
       message: expect.stringMatching(/pending migration/),
     });
 
-    expect(pg.sqlLog.join("\n")).not.toMatch(/RENAME TO|pg_stat_activity WHERE datname = 'app_dev'/);
+    expect(pg.sqlLog.join("\n")).not.toMatch(/RENAME TO|pg_stat_activity WHERE datname = E'app_dev'/);
     // The copies would otherwise stay behind, as large as base.
     expect([...pg.dbs]).toEqual(["app_dev", "app_snap", "app_dev_wt_x"]);
   });
