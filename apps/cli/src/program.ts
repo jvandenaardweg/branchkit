@@ -13,7 +13,7 @@ import type { ConfigChanges } from "./commands/config";
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
 import type { UninstallOptions } from "./commands/uninstall";
-import { coloured, commandPage, HELP } from "./help";
+import { commandPage, helpList } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { isYes, yesNoText } from "./output/question";
@@ -209,8 +209,8 @@ export function buildProgram(io: Io): Command {
     .option("--worktree <branch>", "work on another branch, by name or folder")
     .option("--json", "print one JSON object")
     .option("-y, --yes", "don't ask before data is dropped or replaced")
-    .option("--url <url>", "use this dev database")
-    .option("--allow-remote", "accept one on another computer")
+    .option("--url <url>", "use this database as the base")
+    .option("--allow-remote", "accept a base on another computer")
     .exitOverride()
     .configureOutput({
       getOutHasColors: () => io.color,
@@ -220,7 +220,10 @@ export function buildProgram(io: Io): Command {
       writeErr: (text) => io.err(text.trimEnd()),
       writeOut: (text) => io.out(text.trimEnd()),
     })
-    .configureHelp({ formatHelp: (command, helper) => coloured(commandPage(command, helper), io.color), showGlobalOptions: true })
+    .configureHelp({
+      formatHelp: (command, helper) => (command === program ? helpList() : commandPage(command, helper)),
+      showGlobalOptions: true,
+    })
     // Not commander's own `version`, which would need the text at every launch.
     .on("option:version", () => {
       // Only the number for a script. `update` of every release compares that too, before it installs the next one.
@@ -232,7 +235,7 @@ export function buildProgram(io: Io): Command {
   program
     .command("init")
     .description(
-      "set up this project, once: the dev database, the env file and the first copy. Asks on a terminal, and takes options elsewhere"
+      "set up this project, once: the base (your dev database), the env file and the first copy. Asks on a terminal, and takes options elsewhere"
     )
     // Not --env-file: node takes that flag for itself, even after the script name.
     .option("--env-path <path>", "the env file to write in each worktree, e.g. .env.local (default: the one it finds)")
@@ -263,7 +266,9 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("run")
-    .description("start your app on the branch's database, e.g. `branchkit run npm run dev`. Asks first when nobody chose a database yet")
+    .description(
+      "start your app on the branch's database, e.g. `branchkit run npm run dev`. A worktree without one asks first. In the folder you cloned it uses the base, with a warning"
+    )
     .argument("<command...>")
     .action(run<[string[]]>(async (globals, command) => (await import("./commands/run")).runRun(globals, io, command)));
 
@@ -394,7 +399,7 @@ export function buildProgram(io: Io): Command {
       .description(description)
       .option("--take <side>", "who wins a conflict: base or branch, products=base for one table, products:1=branch for one row", collect)
       .option("--dry-run", "only show what it would do")
-      .option("--plan <code>", "do only what was shown with this code")
+      .option("--plan <code>", "do only what was shown with this code, and stop when that changed since")
       .addOption(oldUndo())
       .addOption(new Option("--list").hideHelp())
       .option("--skip <tables>", "leave these alone, e.g. audit,sessions", collect)
@@ -464,7 +469,7 @@ export function buildProgram(io: Io): Command {
 
   checkpoint
     .command("restore <name>")
-    .description("go back to that save, and lose what came after")
+    .description("go back to a save, and lose what came after. Asks first")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRestore(globals, io, name)));
 
   checkpoint
@@ -503,7 +508,7 @@ export function buildProgram(io: Io): Command {
     });
 
   hook.command("install").description("add the git hook to this repository").action(changeHook("installHook"));
-  hook.command("remove").description("take it out again").action(changeHook("removeHook"));
+  hook.command("remove").description("take the git hook out again").action(changeHook("removeHook"));
 
   hook
     .command("post-checkout <previous> <next> <is-branch-switch>", { hidden: true })
@@ -580,8 +585,6 @@ export function buildProgram(io: Io): Command {
         await (await import("./commands/feedback")).runFeedback(globals, io, message);
       })
     );
-
-  program.helpInformation = () => coloured(HELP, io.color);
 
   const unknownVerb = (...typed: string[]): never =>
     program.error(unknownVerbText(program, typed), { code: "commander.unknownCommand", exitCode: 2 });

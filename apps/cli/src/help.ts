@@ -1,8 +1,8 @@
 /** What `branchkit help` prints: the list of everything, and the page of one command. */
 import type { Command, Help, Option } from "commander";
 
-import { wrap } from "./output/text";
-import { type Paint, painter } from "./output/text-width";
+import { sentence, wrap } from "./output/text";
+import { painter } from "./output/text-width";
 
 /** Every command with a line of its own, also those after another one, in the order of a branch's life. */
 export const HELP = `Branchkit gives each git branch its own copy of your dev database (the base).
@@ -51,83 +51,78 @@ With every command
   --worktree <branch>         work on another branch, by name or folder
   --json                      print one JSON object
   --yes                       don't ask before data is dropped or replaced
-  --url <url>                 use this dev database
-  --allow-remote              accept one on another computer
+  --url <url>                 use this database as the base
+  --allow-remote              accept a base on another computer
   --version                   print the version
 
 \`branchkit help <command>\` explains one. \`branchkit\` alone lets you browse.`;
 
+/** Always in colour: commander takes the colours out again where `program.ts` says that there are none. */
+const paint = painter(true);
+
+/** `text` with what is between backticks in colour. */
+const withCode = (text: string): string => text.replaceAll(/`[^`]+`/g, (code) => paint("cyan", code));
+
 /** A command or an option, with what the reader fills in quieter than what they type as it is. */
-const typed = (text: string, paint: Paint): string => text.replaceAll(/\S+/g, (word) => paint(/^["<[-]/.test(word) ? "dim" : "cyan", word));
+const typed = (text: string): string => text.replaceAll(/\S+/g, (word) => paint(/^["<[-]/.test(word) ? "dim" : "cyan", word));
 
-/** `text` in the colours of a terminal: headings, what comes before two spaces in a row, and what is between backticks. */
-export function coloured(text: string, color: boolean): string {
-  const paint = painter(color);
-
-  return text
-    .split("\n")
+/** `HELP` in the colours of a terminal. */
+export const helpList = (): string =>
+  HELP.split("\n")
     .map((line) => {
       const [, name, rest] = /^ {2}(\S.*?)( {2,}.*)$/.exec(line) ?? [];
 
       if (name !== undefined) {
-        return `  ${typed(name, paint)}${rest.replaceAll(/`[^`]+`/g, (code) => paint("cyan", code))}`;
+        return `  ${typed(name)}${rest}`;
       }
 
-      return /^[A-Z][a-zA-Z ]*$/.test(line) ? paint("bold", line) : line.replaceAll(/`[^`]+`/g, (code) => paint("cyan", code));
+      return /[.`]/.test(line) ? withCode(line) : paint("bold", line);
     })
     .join("\n");
-}
-
-/** A description as a sentence: in a list of commands the same words start with a small letter. */
-const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 
 /** `text` in lines of `width` columns, with what is between backticks on one of them: it can be copied then. */
 const folded = (text: string, width: number): string[] =>
   wrap(
     text.replaceAll(/`[^`]+`/g, (code) => code.replaceAll(" ", "\uE000")),
     width
-  ).map((line) => line.replaceAll("\uE000", " "));
+  ).map((line) => withCode(line.replaceAll("\uE000", " ")));
 
-/** The page of one command, in the style of the list. Commander's own names every option of all commands in full. */
+/** The options of a page, without the two that say nothing about the command itself. */
+const optionRows = (options: Option[], helper: Help): string[][] =>
+  options
+    .filter((option) => !["help", "version"].includes(option.name()))
+    .map((option) => [helper.optionTerm(option), helper.optionDescription(option)]);
+
+/** The page of one command, in the style of the list. */
 export function commandPage(command: Command, helper: Help): string {
-  const without =
-    (...names: string[]) =>
-    (option: Option) =>
-      !names.includes(option.name());
-
   const own = [
-    ...helper.visibleArguments(command).map((argument) => [helper.argumentTerm(argument), argument.description]),
-    ...helper
-      .visibleOptions(command)
-      .filter(without("help"))
-      .map((option) => [option.flags, option.description]),
+    ...helper.visibleArguments(command).map((argument) => [helper.argumentTerm(argument), helper.argumentDescription(argument)]),
+    ...optionRows(helper.visibleOptions(command), helper),
     ...helper
       .visibleCommands(command)
       .filter((sub) => sub.name() !== "help")
-      .map((sub) => [helper.subcommandTerm(sub).replace(" [options]", ""), helper.subcommandDescription(sub)]),
+      .map((sub) => [helper.subcommandTerm(sub), helper.subcommandDescription(sub)]),
   ];
 
-  const shared = helper
-    .visibleGlobalOptions(command)
-    .filter(without("version"))
-    .map((option) => [option.flags, option.description]);
-
+  const shared = optionRows(helper.visibleGlobalOptions(command), helper);
   // Commander has set it by now, to what `program.ts` says.
   const width = Math.min(helper.helpWidth as number, 80);
   const column = Math.max(...[...own, ...shared].map(([name]) => name.length)) + 4;
 
   const rows = (items: string[][]): string[] =>
     items.flatMap(([name, description]) =>
-      folded(description, Math.max(width - column, 20)).map((line, index) => (index === 0 ? `  ${name}` : "").padEnd(column) + line)
+      folded(description, Math.max(width - column, 20)).map(
+        (line, index) => (index === 0 ? `  ${typed(name)}${" ".repeat(column - 2 - name.length)}` : " ".repeat(column)) + line
+      )
     );
 
   return [
-    helper.commandUsage(command).replace(" [options]", ""),
+    typed(helper.commandUsage(command).replace(" [options]", "")),
     "",
     ...folded(sentence(command.description()), width),
     "",
     ...(own.length === 0 ? [] : [...rows(own), ""]),
-    "With every command",
+    paint("bold", "With every command"),
     ...rows(shared),
   ].join("\n");
 }

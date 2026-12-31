@@ -96,6 +96,10 @@ describe("help", () => {
     const lines = names(program).filter((name) => !["checkpoint", "config show", "hook"].includes(name));
 
     expect(rows.toSorted()).toEqual([...lines, ...program.options.map(({ long }) => long)].toSorted());
+
+    for (const { description, flags } of program.options) {
+      expect(HELP.replaceAll(/ {2,}/g, " ")).toContain(`\n ${flags.replace(/^-\w, /, "")} ${description}\n`);
+    }
   });
 
   it("answers `help <verb>` like `<verb> --help`, with its options and those of every command", async () => {
@@ -116,8 +120,8 @@ describe("help", () => {
       "  --worktree <branch>  work on another branch, by name or folder",
       "  --json               print one JSON object",
       "  -y, --yes            don't ask before data is dropped or replaced",
-      "  --url <url>          use this dev database",
-      "  --allow-remote       accept one on another computer",
+      "  --url <url>          use this database as the base",
+      "  --allow-remote       accept a base on another computer",
     ]);
 
     expect(help.out).toBe((await cli("new", "--help")).out);
@@ -163,6 +167,12 @@ describe("help", () => {
       expect(page).toContain("\u001B[2m--worktree\u001B[22m \u001B[2m<branch>\u001B[22m");
       expect(stripVTControlCharacters(page)).toBe((await cli(...argv)).out);
     }
+
+    const narrow: string[] = [];
+
+    await runCli(["help", "hook"], { ...io, color: true, columns: 60, out: (line) => narrow.push(line) });
+    // Not the first line of the description, which looks like a heading when it is folded there.
+    expect(narrow[0].split("\n").filter((line) => line.includes("\u001B[1m"))).toEqual(["\u001B[1mWith every command\u001B[22m"]);
   });
 
   it("suggests the verb a typo was meant to be, and exits 2", async () => {

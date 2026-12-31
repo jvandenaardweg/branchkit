@@ -25,9 +25,6 @@ const SAME_FOR_CHECKPOINT = new Map([
   ["remove", "rm"],
 ]);
 
-/** The verb that `typed` is, or means. */
-const sameVerb = (typed: string): string => SAME.get(typed) ?? typed;
-
 /** Where the first word is in `argv`, from `start` and before a `--`: not an option, and not the value of one that every command has. */
 function wordAt(argv: string[], start = 0): number {
   const dashes = argv.indexOf("--");
@@ -147,7 +144,7 @@ export function insteadOf([typed, next, ...rest]: string[], verbs: string[]): st
       return "`branchkit ls` lists the databases";
     }
 
-    const verb = sameVerb(next);
+    const verb = SAME.get(next) ?? next;
 
     return verbs.includes(verb) ? `Leave \`${typed}\` out: \`branchkit ${verb}\`` : insteadOf([next, ...rest], verbs);
   }

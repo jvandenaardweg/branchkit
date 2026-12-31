@@ -38,6 +38,9 @@ export function shorten(text: string, width: number): string {
   return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
 }
 
+/** `text` as a sentence of its own. */
+export const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+
 export const plural = (count: number, noun: string, many = `${noun}s`): string => `${count} ${count === 1 ? noun : many}`;
 
 const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };

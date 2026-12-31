@@ -6,7 +6,7 @@ import type { VersionChanges } from "../changelog";
 import { fieldText } from "../field";
 import { changeLayout } from "../output/changelog-lines";
 import { questionText, yesNoLines, yesNoText } from "../output/question";
-import { clip, keyLine, shorten, wrap } from "../output/text";
+import { clip, keyLine, sentence, shorten, wrap } from "../output/text";
 import { cut, type Paint, painter, textWidth } from "../output/text-width";
 import { headerLine } from "../output/tree-lines";
 import type { ToolsIssue } from "../pg-tools";
@@ -19,7 +19,7 @@ import { DETAIL_HEIGHT, NO_VALUE } from "./details";
 export function toolsIssueText(issue: ToolsIssue): string {
   const fix = issue.install ? `press i to install them with Homebrew` : "install them, or set BRANCHKIT_PG_DIR";
 
-  return `Postgres ${issue.serverMajor} client tools missing (${issue.found}) — backup and promote can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
+  return `Postgres ${issue.serverMajor} client tools missing (${issue.found}) — backup and promote can't run. ${sentence(fix)}`;
 }
 
 /** What the footer shows under the tree. */

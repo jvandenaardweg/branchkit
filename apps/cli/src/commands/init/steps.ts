@@ -9,7 +9,7 @@ import { formatSize } from "@branchkit/core/format-size";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 
 import { assertBaseUrl, type ConnectionCandidate, familyKey, savedBaseName } from "../../context";
-import { plural, tilde } from "../../output/text";
+import { plural, sentence, tilde } from "../../output/text";
 import { hasOwnTools } from "../../own-tools";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
 import { injectionProblem, SETTINGS_FILENAME } from "../../settings";
@@ -384,10 +384,7 @@ export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen)
 
     const picked: "folder" | "install" | "skip" | null = await screen.choose<"folder" | "install" | "skip">(
       `How do you want to get pg_dump and pg_restore ${serverMajor} or newer?`,
-      [
-        `Snapshots need them. ${found[0].toUpperCase()}${found.slice(1)}. The server is ${serverMajor}.`,
-        ...(failed === null ? [] : [failed]),
-      ],
+      [`Snapshots need them. ${sentence(found)} The server is ${serverMajor}.`, ...(failed === null ? [] : [failed])],
       [
         ...(install ? [{ label: "Install it now", note: install, value: "install" as const }] : []),
         { label: "Use tools from another folder", value: "folder" },
