@@ -231,7 +231,7 @@ async function installProgram(
 ): Promise<string | null> {
   writeFileSync(join(staging, file), await downloadChecked(release, file, sha256));
   // -o: for root, tar would keep the owner that the files had where they were made.
-  execFileSync("tar", ["-xzof", join(staging, file), "-C", staging], { stdio: "pipe" });
+  execFileSync("tar", ["-xzof", join(staging, file), "-C", staging], { stdio: "pipe", timeout: 120_000 });
   const problem = problemWith(join(staging, "branchkit"), release.version);
 
   if (problem === null) {

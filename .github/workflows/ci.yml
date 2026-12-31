@@ -44,7 +44,9 @@ jobs:
       # Non-mutating checks (the workspace `lint`/`format` scripts run `--fix`/write
       # mode, which would rewrite files — never run those in CI).
       - name: Lint
-        run: pnpm exec oxlint -c oxlint.config.mjs
+        run: |
+          node --test scripts/lint/*.test.mjs
+          pnpm exec oxlint -c oxlint.config.mjs
 
       - name: Format check
         run: pnpm exec oxfmt -c oxfmt.config.mjs --check .

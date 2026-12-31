@@ -137,6 +137,7 @@ export function asksForTls(connectionString: string): boolean | null {
   }
 
   // The driver takes `prefer` in $PGSSLMODE for more than it is.
+  // oxlint-disable-next-line branchkit/pg-client-only-in-helper -- it never connects
   return Boolean(options ?? (mode !== "prefer" && new Client({}).ssl));
 }
 

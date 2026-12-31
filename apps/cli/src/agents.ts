@@ -7,6 +7,8 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
+import { CodedError } from "@branchkit/core/errors";
+
 /**
  * The commands that change nothing or only add: an agent may run them without asking.
  * `run` is left out (it starts any command), and so is everything that drops or replaces data.
@@ -42,7 +44,7 @@ function readSettings(path: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
 
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${path} is not a JSON object`);
+    throw new CodedError(`${path} is not a JSON object`, { code: "BAD_SETUP" });
   }
 
   return parsed as Record<string, unknown>;

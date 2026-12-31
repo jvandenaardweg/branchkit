@@ -162,6 +162,7 @@ export async function resolveWorktreeLayout(
   deps: CommandDeps,
   startDir: string
 ): Promise<{ mainRoot: string | null; records: WorktreeRecord[] }> {
+  // oxlint-disable-next-line branchkit/no-error-as-empty -- as above: the error comes later
   const records = await worktreeRecords(deps, startDir).catch(() => []);
 
   return { mainRoot: records[0]?.path ?? null, records };

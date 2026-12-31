@@ -2,6 +2,8 @@ import { defineConfig } from "oxlint";
 import core from "ultracite/oxlint/core";
 import react from "ultracite/oxlint/react";
 
+import plugin from "./scripts/lint/plugin.mjs";
+
 // The names that the app's window may import from core as code; from the other files it takes types only.
 const RENDERER_SAFE = ["worktree-naming", "injection-settings", "promote-presentation", "project-schema"];
 const NO_ELECTRON = { group: ["electron"], message: "this package is bundled into the CLI and must stay electron-free" };
@@ -12,6 +14,11 @@ const noImports = (files, ...patterns) => ({ files, rules: { "typescript/no-rest
 const SPACED = ["block-like", "multiline-const", "multiline-let", "multiline-expression"];
 const ONE_LINERS = ["singleline-const", "singleline-let"];
 
+/** scripts/lint/plugin.mjs says what each is for. */
+const OWN_RULES = Object.fromEntries(Object.keys(plugin.rules).map((name) => [`branchkit/${name}`, "error"]));
+const SOURCE = ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"];
+const TESTS = ["**/*.test.{ts,tsx}", "**/testing/**", "**/e2e/**"];
+
 export default defineConfig({
   options: { typeAware: true, reportUnusedDisableDirectives: "error" },
   extends: [core, react],
@@ -20,6 +27,7 @@ export default defineConfig({
     { name: "stylistic", specifier: "@stylistic/eslint-plugin" },
     // For what oxlint's own `unicorn` rules don't have. That name is taken, so this one has another.
     { name: "unicorn-js", specifier: "eslint-plugin-unicorn" },
+    { name: "branchkit", specifier: "./scripts/lint/plugin.mjs" },
   ],
   ignorePatterns: ["**/node_modules", "**/dist", "**/out", "**/.turbo", "**/coverage", "**/resources", "**/routeTree.gen.ts"],
   // The overrides below carry over the repo's Biome-era rule philosophy: correctness
@@ -101,7 +109,7 @@ export default defineConfig({
     "typescript/restrict-template-expressions": "off",
     "typescript/strict-boolean-expressions": "off",
     "typescript/strict-void-return": "off",
-    "typescript/switch-exhaustiveness-check": "off",
+    "typescript/switch-exhaustiveness-check": ["error", { considerDefaultExhaustiveForUnions: true }],
     "typescript/unbound-method": "off",
     "typescript/use-unknown-in-catch-callback-variable": "off",
     // ── import ─────────────────────────────────────────────────────────
@@ -155,13 +163,12 @@ export default defineConfig({
     "react/set-state-in-effect": "off",
     "react/todo": "off",
     "react/state-in-constructor": "off",
-    "jsx-a11y/anchor-has-content": "off",
-    "jsx-a11y/click-events-have-key-events": "off",
-    "jsx-a11y/control-has-associated-label": "off",
-    "jsx-a11y/label-has-associated-control": "off",
-    "jsx-a11y/no-noninteractive-element-interactions": "off",
-    "jsx-a11y/no-noninteractive-tabindex": "off",
-    "jsx-a11y/no-static-element-interactions": "off",
+    // What scrolls, or can be dragged with the arrow keys, is reached with the keyboard too.
+    "jsx-a11y/no-noninteractive-tabindex": [
+      "error",
+      { allowExpressionValues: true, roles: ["group", "separator", "tabpanel"], tags: ["pre"] },
+    ],
+    // It asks for an <output> in the place of role="status", and for a <fieldset> in the place of role="group".
     "jsx-a11y/prefer-tag-over-role": "off",
   },
   overrides: [
@@ -183,6 +190,31 @@ export default defineConfig({
         ],
       },
     },
+    { files: SOURCE, rules: OWN_RULES },
+    {
+      files: [
+        ...RENDERER_SAFE.map((name) => `packages/core/src/${name}.ts`),
+        "packages/core/src/errors.ts",
+        "apps/desktop/src/renderer/**",
+      ],
+      rules: {
+        "no-restricted-globals": [
+          "error",
+          ...["process", "Buffer", "__dirname"].map((name) => ({ message: "the window has no Node", name })),
+        ],
+      },
+    },
+    // Labels that get their field from outside, and those that the website connects with `for` in another file.
+    { files: ["packages/ui/**", "apps/www/**"], rules: { "jsx-a11y/label-has-associated-control": "off" } },
+    { files: ["**/*.test.mjs"], rules: { "no-template-curly-in-string": "off" } },
+    { files: TESTS, rules: Object.fromEntries(Object.keys(OWN_RULES).map((name) => [name, "off"])) },
+    // Where these are made for all the others.
+    { files: ["packages/core/src/on-abort.ts", "apps/www/**"], rules: { "branchkit/abort-only-in-helper": "off" } },
+    { files: ["packages/node/src/pg-client.ts"], rules: { "branchkit/pg-client-only-in-helper": "off" } },
+    { files: ["packages/core/src/worktree-ops.ts"], rules: { "branchkit/database-change-only-in-core": "off" } },
+    { files: ["apps/cli/src/{index,program,run-command}.ts"], rules: { "branchkit/stdout-only-in-io": "off" } },
+    // An app with windows: what a script reads is made in the CLI and in the packages.
+    { files: ["apps/desktop/**", "apps/www/**"], rules: { "branchkit/no-plain-error": "off", "branchkit/stdout-only-in-io": "off" } },
     { files: ["**/*.test.{ts,tsx}"], rules: { "typescript/no-misused-promises": "off" } },
     { files: ["apps/desktop/**", "apps/www/**"], rules: { "no-nested-ternary": "off" } },
     noImports(["packages/core/**"], NO_ELECTRON, {

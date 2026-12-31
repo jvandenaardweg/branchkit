@@ -38,6 +38,7 @@ const cacheFile = (): string => join(cacheFolder(), "update.json");
 
 function readSeen(): Seen {
   try {
+    // oxlint-disable-next-line branchkit/no-json-cast -- what is in there is checked below
     const seen = { ...NOTHING, ...(JSON.parse(readFileSync(cacheFile(), "utf8")) as Partial<Seen>) };
 
     if (!(Array.isArray(seen.ran) && seen.told)) {

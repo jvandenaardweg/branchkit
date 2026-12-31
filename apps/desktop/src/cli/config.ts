@@ -66,10 +66,12 @@ export function readCliProjects(path: string | null = cliProjectsPath()): CliPro
   }
 
   try {
+    // oxlint-disable-next-line branchkit/no-json-cast -- the app writes it, and what it lacks is checked below
     const parsed = JSON.parse(readFileSync(path, "utf8")) as CliProjectsFile;
 
     return Array.isArray(parsed.projects) ? parsed.projects : [];
   } catch {
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- without the file of the app there are no projects
     return [];
   }
 }
