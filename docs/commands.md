@@ -70,6 +70,7 @@ the one your main branch uses.
 | `skill install` | Install the skill for the agents that you have. |
 | `update` | [Install the newest Branchkit](install.md#update-branchkit) and show what changed. |
 | `changelog [version]` | Show what the last update brought, or what changed after the version you name. |
+| `uninstall` | [Take Branchkit out of this project](install.md#uninstall-branchkit), with every database that it made, and then remove Branchkit itself. **Drops data.** |
 | `feedback [message]` | Write a GitHub issue and open it in your browser. |
 
 `feedback` sends nothing itself. You see the whole text first, and submit it on GitHub. It has what you typed, and the
@@ -104,13 +105,15 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--no-snapshot` | `init` | Leave the first copy to the first `new`. |
 | `--table <name>` | `diff` | The table, when a branch has the same name. |
 | `--wait <seconds>` | `check` | Give an app this long to connect. |
-| `--dry-run` | `merge`, `sync`, `prune` | Only show what it would do. |
+| `--dry-run` | `merge`, `sync`, `prune`, `uninstall` | Only show what it would do. |
 | `--take <side>` | `merge`, `sync` | [Say who wins a conflict](merge.md#when-both-sides-changed-a-row): `base` or `branch`. |
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
 | `--list` | `merge`, `sync` | Show what can be undone. |
 | `--undo` | `merge`, `sync`, `promote` | Take back [a merge or sync](merge.md#take-a-merge-back), or [a promote](promote.md#take-a-promote-back). |
 | `--check` | `update` | Show what changed, without installing it. |
+| `--everything` | `uninstall` | Remove Branchkit itself too. On a terminal it asks about that. |
+| `--keep-databases` | `uninstall` | [Only remove the setup](install.md#when-your-postgres-is-gone), without connecting to Postgres. |
 
 ## Name another branch
 

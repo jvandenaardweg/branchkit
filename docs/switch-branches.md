@@ -19,8 +19,8 @@ created shop_dev_add_sale
   a copy of shop_dev as of just now
   DATABASE_URL written to ~/code/shop/.env
   Restart your app, or start it with: branchkit run <command>
-When you switch branches, this folder keeps using shop_dev_add_sale, also on the main branch.
-Add a git hook that switches the database along? [Y/n]
+
+? When you switch branches, this folder keeps using shop_dev_add_sale, also on the main branch. Add a git hook that switches the database along? [Y/n]
 ```
 
 Say yes. You need the hook once per clone, and you can also add it later with `branchkit hook install`. If your coding agent
@@ -113,7 +113,7 @@ You decide whether a worktree gets its own database. Often you only find out hal
 `branchkit new` works at any moment, and nothing makes one in advance. Until you choose, `branchkit run` asks:
 
 ```text
-Which database should this worktree use?
+? Which database should this worktree use?
 It has none of its own yet.
 
   Its own database     a copy for this worktree only

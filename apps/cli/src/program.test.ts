@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import type { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -261,7 +262,7 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("This DROPS it. Continue? [y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("\n? This DROPS it. Continue? [y/N] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
   });
@@ -270,10 +271,10 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("[y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("[y/N] "));
     tty.type(typed);
     await expect(answer).rejects.toThrow("exited with code 130");
-    expect(tty.written()).toMatch(/\[y\/N\] .*\n$/);
+    expect(stripVTControlCharacters(tty.written())).toMatch(/\[y\/N\] .*\n$/);
   });
 
   it.each([
@@ -285,7 +286,7 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("It stays.", "Add it?", undefined, true);
 
-    await vi.waitFor(() => expect(tty.written()).toContain("It stays. Add it? [Y/n] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("? It stays. Add it? [Y/n] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
   });
@@ -300,11 +301,36 @@ describe("on the terminal that it is started from", () => {
     await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow("write EIO");
   });
 
+  it("sets questions apart from the rest with an empty line, but not from each other", async () => {
+    tty = fakeTty();
+    const screen = defaultIo();
+
+    const say = async (prompt: string): Promise<void> => {
+      const answer = screen.confirm(prompt, "");
+
+      await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain(`${prompt} [y/N] `));
+      tty.type("y\r");
+      await answer;
+    };
+
+    screen.err("before");
+    await say("One?");
+    await say("Two?");
+    screen.out("after");
+    screen.out("last");
+    screen.err("");
+    await say("Three?");
+
+    expect(stripVTControlCharacters(tty.written()).replaceAll("\r", "")).toBe(
+      "before\n\n? One? [y/N] y\n? Two? [y/N] y\n\nafter\nlast\n\n? Three? [y/N] y\n"
+    );
+  });
+
   it("asks another question when it is given one, and nothing at all where nobody can answer", async () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("Public.", "Open it?");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("Public. Open it? [y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("? Public. Open it? [y/N] "));
     tty.type("y\r");
     expect(await answer).toBe(true);
     tty.restore();
@@ -356,7 +382,7 @@ describe("on the terminal that it is started from", () => {
 
     const picked = defaultIo().choose?.("Which one?", ["A note."], choices);
 
-    await vi.waitFor(() => expect(tty.written()).toContain("Which one?"));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("Which one?"));
     tty.type("\u001B[B\r");
     expect(await picked).toBe(2);
     expect(tty.isRaw()).toBe(false);

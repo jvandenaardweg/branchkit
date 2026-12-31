@@ -71,6 +71,25 @@ describe("the setup's screen", () => {
     expect([await pick(1, "escape"), await pick(1, "q")]).toEqual([null, null]);
   });
 
+  it("takes a yes or no as after a command, and nothing on esc", async () => {
+    const yesNo = (enterIsYes: boolean, ...names: string[]): Promise<boolean | null> =>
+      new Screen(fakeTerminal(names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }))).terminal).confirm(
+        "Sure?",
+        [],
+        enterIsYes
+      );
+
+    expect(await yesNo(true, "return")).toBe(true);
+    expect(await yesNo(false, "return")).toBe(false);
+    expect(await yesNo(true, "n", "return")).toBe(false);
+    expect(await yesNo(false, "y", "return")).toBe(true);
+    expect(await yesNo(true, "y", "escape")).toBeNull();
+    const { frames, terminal } = fakeTerminal(named("return"), 24);
+
+    await new Screen(terminal).confirm("Leave them all behind?", ["They stay."], true);
+    expect(frames[0].split("\n").map((line) => line.trimEnd())).toEqual(["", "They stay.", "", "? Leave them all", "  behind? [Y/n]"]);
+  });
+
   it("asks for text until it is right, and takes the problem away while it looks at the next one", async () => {
     const typed = (value: string): Key[] => [...value].map((char) => ({ name: char, sequence: char }));
     const { frames, terminal } = fakeTerminal([...named("return"), ...typed(" a"), ...named("return"), ...typed("b "), ...named("return")]);

@@ -12,9 +12,12 @@ import { Command, CommanderError, InvalidArgumentError, Option } from "commander
 import type { ConfigChanges } from "./commands/config";
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
+import type { UninstallOptions } from "./commands/uninstall";
 import { HELP } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
+import { isYes, yesNoText } from "./output/question";
+import { painter } from "./output/text-width";
 import { systemName, VERSION } from "./version";
 import { insteadOf, insteadOfCheckpoint, nearestVerb, sameVerb, understood } from "./words";
 
@@ -94,10 +97,28 @@ const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promis
 export function defaultIo(): Io {
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
   const moving = movingLine(process.stderr, color);
+  // An empty line sets questions apart from what is above and below them; there is none between two of them.
+  let isAfterAnswer = false;
+  let isAfterEmpty = false;
+
+  const printOn = (stream: NodeJS.WriteStream, line: string): void =>
+    moving.print(() => {
+      if (isAfterAnswer) {
+        process.stderr.write("\n");
+        isAfterAnswer = false;
+      }
+
+      stream.write(`${line}\n`);
+      isAfterEmpty = line === "" || line.endsWith("\n");
+    });
 
   return {
     async choose(title, notes, choices, initial) {
-      return (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
+      try {
+        return await (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
+      } finally {
+        isAfterAnswer = true;
+      }
     },
     color,
     // 0 where nobody gave the terminal a size, as in `docker run -t` from a script.
@@ -110,9 +131,16 @@ export function defaultIo(): Io {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
 
       try {
-        const answer = (await rl.question(`${prompt} ${question ?? "Continue?"} ${enterIsYes ? "[Y/n]" : "[y/N]"} `)).trim();
+        if (!(isAfterAnswer || isAfterEmpty)) {
+          process.stderr.write("\n");
+        }
 
-        return /^y(es)?$/i.test(answer) || (enterIsYes && answer === "");
+        const whole = [prompt, question ?? "Continue?"].filter(Boolean).join(" ");
+        const answer = await rl.question(`${yesNoText(whole, painter(color), enterIsYes)} `);
+
+        isAfterAnswer = true;
+
+        return isYes(answer, enterIsYes);
       } catch (error) {
         if ((error as Error).name !== "AbortError") {
           throw error;
@@ -126,11 +154,11 @@ export function defaultIo(): Io {
         rl.close();
       }
     },
-    err: (line) => moving.print(() => process.stderr.write(`${line}\n`)),
+    err: (line) => printOn(process.stderr, line),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     // Both: a pager or a file gets the result, and the line would run through the pager's screen.
     loading: process.stdout.isTTY && process.stderr.isTTY ? moving.show : undefined,
-    out: (line) => moving.print(() => process.stdout.write(`${line}\n`)),
+    out: (line) => printOn(process.stdout, line),
   };
 }
 
@@ -491,6 +519,16 @@ export function buildProgram(io: Io): Command {
     .action(run<[{ check?: boolean }]>(async (globals, opts) => (await import("./commands/update")).runUpdate(globals, io, opts)));
 
   program
+    .command("uninstall")
+    .description(
+      "drop every database that Branchkit made for this project, take its setup out of the repo, and then remove Branchkit itself if you want (destructive); the base stays, and so do your env files"
+    )
+    .option("--everything", "also remove Branchkit itself from this computer; on a terminal it asks about that")
+    .option("--keep-databases", "only remove the setup, without connecting to Postgres")
+    .option("--dry-run", "only show what it would remove")
+    .action(run<[UninstallOptions]>(async (globals, opts) => (await import("./commands/uninstall")).runUninstall(globals, io, opts)));
+
+  program
     .command("changelog")
     .description("show what the last update of Branchkit brought, or what changed in every version after the one you name")
     .argument("[version]", "a version you had before, e.g. 0.1.1", (value) => {
@@ -562,9 +600,10 @@ export function buildProgram(io: Io): Command {
 
 /**
  * Verbs that neither look for an update nor end with a line about one: the view and `update` do that themselves, what `run`
- * started had the last word, `hook` speaks in the middle of a git command, and `feedback` sends nothing.
+ * started had the last word, `hook` speaks in the middle of a git command, `feedback` sends nothing, and after `uninstall` there
+ * is nothing to update.
  */
-const WITHOUT_NOTICE = new Set([undefined, "changelog", "feedback", "hook", "run", "update"]);
+const WITHOUT_NOTICE = new Set([undefined, "changelog", "feedback", "hook", "run", "uninstall", "update"]);
 
 /** Has `program` look for an update while a command runs. Returns what is to be called at the end of it. */
 function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<void> {

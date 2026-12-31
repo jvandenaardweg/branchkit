@@ -56,8 +56,8 @@ A question that only reads the base needs no choice. `branchkit status` names th
 
 ## What the user decides
 
-`reset`, `rm`, `prune`, `promote`, `merge`, `sync`, `checkpoint restore` and `checkpoint rm` change nothing without `--yes`: they
-say what they would do. So run them without it first.
+`reset`, `rm`, `prune`, `promote`, `merge`, `sync`, `checkpoint restore`, `checkpoint rm` and `uninstall` change nothing without
+`--yes`: they say what they would do. So run them without it first.
 
 - **Dropping or replacing data**: show the user what would be lost and wait for a yes, also after "clean up" or "make it the
   same". Add `--yes` without asking only when they named that one database or checkpoint, or to undo your own work.

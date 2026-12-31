@@ -6,19 +6,22 @@ import { describe, expect, it } from "vitest";
 
 import { NoneAdapter } from "./adapters/none";
 import { PrismaMigrationAdapter } from "./adapters/prisma";
+import { listProjectDbs } from "./db-catalog";
 import { isRefusalError } from "./errors";
 import type { SnapshotSync, WorktreeOpEvent } from "./pg-ports";
 import { FakePg, interceptQueries } from "./testing/fake-pg";
-import type { NamingConfig } from "./worktree-naming";
+import { backupDbName, defaultNamingForBase, type NamingConfig, stagingDbNames } from "./worktree-naming";
 import {
   assertNotProtectedDb,
   backupBase,
   createWorktreeDb,
   dropBackupDb,
   dropCheckpoint,
+  dropProjectDbs,
   dropWorktreeDb,
   ensureShadowDb,
   ensureWorktreeDb,
+  forgetBase,
   forkWorktreeDb,
   linkWorktreeDb,
   markWorktreeRemoved,
@@ -954,5 +957,192 @@ describe("noteLeftOver", () => {
     pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", ...LINK });
     expect(await noteLeftOver(ctx, { meta: { clonedFrom: "app_snap", kind: "branch" }, name: DB }, SINCE)).toBe(false);
     expect(changes()).toEqual([]);
+  });
+});
+
+describe("an uninstall", () => {
+  const SHADOW = "app_dev_wt_x_shadow";
+  const CHECKPOINT = "ckpt_app_dev_wt_x_good";
+
+  const project = () => {
+    const made = setup([NAMING.baseDbName, NAMING.snapshotDbName, DB, BACKUP, CHECKPOINT, SHADOW, "start_app_dev_1"]);
+
+    made.pg.comments.set(NAMING.snapshotDbName, { clonedFrom: "app_dev", kind: "snapshot" });
+    made.pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch" });
+    made.pg.comments.set(CHECKPOINT, { checkpointName: "good", checkpointOf: DB });
+    made.pg.comments.set(SHADOW, { shadowOf: DB });
+    made.pg.comments.set("start_app_dev_1", { clonedFrom: "app_dev", startId: "1" });
+
+    return made;
+  };
+
+  const kinds = async (pg: FakePg): Promise<Record<string, string>> =>
+    Object.fromEntries((await listProjectDbs(pg, NAMING, null)).own.map(({ kind, name }) => [name, kind]));
+
+  it("knows what each database is, and which are not of the project", async () => {
+    const { pg } = project();
+
+    const others: Array<[string, Record<string, string>]> = [
+      ["app_dev_bak_old", {}],
+      ["app_dev_wt_mine", {}],
+      ["app_dev_wt_tools", {}],
+      ["tools_snap", { clonedFrom: "app_dev_wt_tools", kind: "snapshot" }],
+      ["start_other_1", { clonedFrom: "other", startId: "1" }],
+      ["ckpt_other_x_good", { checkpointName: "good", checkpointOf: "other_x" }],
+    ];
+
+    for (const [name, meta] of others) {
+      pg.dbs.add(name);
+      pg.comments.set(name, meta);
+    }
+
+    // Its branch is gone.
+    pg.dbs.add("ckpt_app_dev_wt_gone_good");
+    pg.comments.set("ckpt_app_dev_wt_gone_good", { checkpointName: "good", checkpointOf: "app_dev_wt_gone" });
+
+    expect(await kinds(pg)).toEqual({
+      [BACKUP]: "backup",
+      [CHECKPOINT]: "checkpoint",
+      [DB]: "branch",
+      [NAMING.snapshotDbName]: "copy",
+      [SHADOW]: "copy",
+      ckpt_app_dev_wt_gone_good: "checkpoint",
+      start_app_dev_1: "copy",
+    });
+  });
+
+  it.each([{}, { clonedFrom: "app", kind: "snapshot" }])("leaves a snapshot that is not of this base: %o", async (meta) => {
+    const { pg } = project();
+
+    pg.comments.set(NAMING.snapshotDbName, meta as Record<string, string>);
+    expect(await kinds(pg)).not.toHaveProperty(NAMING.snapshotDbName);
+  });
+
+  it("drops only what was agreed to and is the project's, checkpoints first", async () => {
+    const { ctx, pg } = project();
+
+    pg.dbs.add("app_dev_wt_mine");
+    const agreed = [NAMING.baseDbName, "app_dev_wt_mine", NAMING.snapshotDbName, BACKUP, DB, CHECKPOINT, "gone"];
+
+    expect(await dropProjectDbs(ctx, null, agreed)).toEqual({ dropped: [CHECKPOINT, DB, BACKUP, NAMING.snapshotDbName], failed: [] });
+    expect([...pg.dbs].toSorted()).toEqual([NAMING.baseDbName, "app_dev_wt_mine", SHADOW, "start_app_dev_1"]);
+  });
+
+  it("drops nothing when one is pinned", async () => {
+    const { changes, ctx, pg } = project();
+
+    pg.comments.set(BACKUP, PINNED);
+    await expect(dropProjectDbs(ctx, null, [DB, BACKUP])).rejects.toMatchObject({ code: "PROTECTED" });
+    expect(changes()).toEqual([]);
+  });
+
+  it("goes on after one that can't be dropped", async () => {
+    const { ctx } = project();
+    const error = new Error("disk on fire");
+
+    const connector = interceptQueries(ctx.connector, (run, text, values) =>
+      text.startsWith("DROP") && text.includes(`"${DB}"`) ? Promise.reject(error) : run(text, values)
+    );
+
+    expect(await dropProjectDbs({ ...ctx, connector }, null, [DB, BACKUP])).toEqual({ dropped: [BACKUP], failed: [{ error, name: DB }] });
+  });
+
+  it("keeps what a database that stays began with", async () => {
+    const { ctx, pg } = project();
+
+    pg.comments.set(NAMING.snapshotDbName, { clonedFrom: "app_dev", kind: "snapshot", startId: "2" });
+    pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", start: "2" });
+
+    const connector = interceptQueries(ctx.connector, (run, text, values) =>
+      text.startsWith("DROP") && text.includes(`"${DB}"`) ? Promise.reject(new Error("disk on fire")) : run(text, values)
+    );
+
+    const { dropped, failed } = await dropProjectDbs({ ...ctx, connector }, null, [DB, NAMING.snapshotDbName, "start_app_dev_1"]);
+
+    expect(dropped).toEqual(["start_app_dev_1"]);
+    expect(failed.map(({ name }) => name)).toEqual([DB, NAMING.snapshotDbName]);
+    expect(failed[1].error).toMatchObject({ code: "IN_USE", message: `${DB} began with it, and a merge needs that` });
+
+    // Of another project.
+    pg.dbs.add("start_app_dev_1");
+    pg.comments.set("start_app_dev_1", { clonedFrom: "app_dev", startId: "1" });
+    pg.dbs.add("other_dev_x");
+    pg.comments.set("other_dev_x", { clonedFrom: "other_snapshot", start: "1" });
+    const { needed, own } = await listProjectDbs(pg, NAMING, null);
+
+    expect(needed).toEqual(["start_app_dev_1"]);
+    expect(own.map(({ name }) => name)).not.toContain("start_app_dev_1");
+    expect(own.map(({ name }) => name)).toContain(NAMING.snapshotDbName);
+  });
+
+  it("takes its own note off the base, and leaves a comment of the user's", async () => {
+    const { changes, ctx, pg } = project();
+
+    await forgetBase(ctx);
+    expect(changes()).toEqual([]);
+    pg.comments.set(NAMING.baseDbName, { kind: "base", promotedAt: "2026-01-01T00:00:00.000Z" });
+    await forgetBase(ctx);
+    expect(pg.comments.has(NAMING.baseDbName)).toBe(false);
+  });
+
+  it("does not take the backup or a staging copy of a base with a long name for another base", async () => {
+    const base = "the_shop_with_a_very_long_name_that_goes_on_and_on_dev";
+    const naming = defaultNamingForBase(base);
+    const { pg } = setup([], naming);
+
+    for (const name of [base, backupDbName("20260101000000", naming), ...Object.values(stagingDbNames(naming))]) {
+      pg.dbs.add(name);
+    }
+
+    pg.dbs.add(`${naming.devDbPrefix}a`);
+    pg.comments.set(`${naming.devDbPrefix}a`, { clonedFrom: naming.snapshotDbName, kind: "branch" });
+    const { own, unsure } = await listProjectDbs(pg, naming, null);
+
+    expect(unsure).toBeNull();
+    expect(own.map(({ name }) => name)).toContain(`${naming.devDbPrefix}a`);
+  });
+
+  it("leaves what can be of another base with the same names, unless its record names this clone", async () => {
+    const REPO = "repo_aaaaaaaaaaaa@/code/shop/.git";
+    const naming = defaultNamingForBase("shop");
+    const branch = (worktreeRepo?: string) => ({ clonedFrom: "shop_snapshot", kind: "branch", ...(worktreeRepo && { worktreeRepo }) });
+
+    const { ctx, pg } = setup([], naming);
+
+    for (const [name, meta] of Object.entries<Record<string, string>>({
+      ckpt_shop_dev_a_good: { checkpointName: "good", checkpointOf: "shop_dev_a" },
+      ckpt_shop_dev_b_good: { checkpointName: "good", checkpointOf: "shop_dev_b" },
+      shop: {},
+      shop_bak_20260101000000: {},
+      shop_dev_a: branch(REPO),
+      shop_dev_a_shadow: { shadowOf: "shop_dev_a" },
+      shop_dev_b: branch("repo_bbbbbbbbbbbb@/code/other/.git"),
+      shop_dev_old: branch(),
+      shop_snapshot: { clonedFrom: "shop", kind: "snapshot" },
+    })) {
+      pg.dbs.add(name);
+      pg.comments.set(name, meta);
+    }
+
+    const unsure = ["ckpt_shop_dev_b_good", "shop_dev_b", "shop_dev_old"];
+
+    expect((await listProjectDbs(pg, naming, REPO)).unsure).toBeNull();
+    pg.dbs.add("shop_development");
+    const listed = await listProjectDbs(pg, naming, REPO);
+
+    expect(listed.unsure).toMatchObject({ base: "shop_development" });
+    expect(listed.unsure?.names.toSorted()).toEqual(unsure);
+    expect((await listProjectDbs(pg, naming, null)).unsure?.names).toHaveLength(6);
+
+    await dropProjectDbs(ctx, REPO, [...pg.dbs]);
+    expect([...pg.dbs].toSorted()).toEqual(["shop", "shop_development", ...unsure].toSorted());
+
+    // The other base is gone, but the snapshot is of that one.
+    pg.dbs.delete("shop_development");
+    pg.dbs.add("shop_snapshot");
+    pg.comments.set("shop_snapshot", { clonedFrom: "shop_development", kind: "snapshot" });
+    expect((await listProjectDbs(pg, naming, REPO)).own).toEqual([]);
+    pg.comments.set("shop_snapshot", { kind: "snapshot" });
+    expect((await listProjectDbs(pg, naming, REPO)).unsure).toBeNull();
   });
 });

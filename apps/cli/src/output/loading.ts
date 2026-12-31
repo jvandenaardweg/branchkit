@@ -24,16 +24,22 @@ export function loadingLine(what: string, startedAt: number, now: number): strin
   return `${spinner} ${what === "" ? elapsed : `${what}  ·  ${elapsed}`}`;
 }
 
-/** Print what is going on, with a moving line under it until `work` is over. */
-export async function whileLoading<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
-  io.err(what);
-  io.loading?.(() => "");
+/** `work`, with a line that moves while it goes on and is gone after it. */
+export async function moving<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
+  io.loading?.(() => what);
 
   try {
     return await work();
   } finally {
     io.loading?.(null);
   }
+}
+
+/** Print what is going on, with a moving line under it until `work` is over. */
+export function whileLoading<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
+  io.err(what);
+
+  return moving(io, "", work);
 }
 
 /** The moving line of a terminal. Anything else printed there goes through `print`, which takes the line away first. */

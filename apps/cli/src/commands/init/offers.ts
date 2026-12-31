@@ -24,16 +24,14 @@ export interface AgentSetup {
 
 /** Offer the note alone, for `files`. Null when the user backed out. */
 const offerNote = (targets: ReturnType<typeof noteTargets>, files: string, screen: Screen): Promise<boolean | null> =>
-  screen.choose(
+  screen.confirm(
     `Add a note to ${files}?`,
     [
       "Agents read it in every session, so they ask about the database even without the skill.",
       "It is a file you commit, so your team gets it too.",
+      targets.some((target) => target.create) ? `This creates ${files}.` : "This adds eight lines at the end.",
     ],
-    [
-      { label: "Yes, add it", note: targets.some((target) => target.create) ? `creates ${files}` : "eight lines at the end", value: true },
-      { label: "No", value: false },
-    ]
+    true
   );
 
 /**
@@ -130,16 +128,14 @@ export async function offerMove(setup: Setup, screen: Screen): Promise<Moved | n
 
   const { from, to } = movedText(lines);
 
-  const go = await screen.choose(
+  const go = await screen.confirm(
     `Remove the old ${from.replace(" in ", " line from ")}?`,
     [
       `${plural(lines.length, "worktree")} still ${lines.length === 1 ? "has" : "have"} it, from before this change.`,
       `${lines.length === 1 ? "It gets" : "Each gets"} ${to} first, so its app stays on its database.`,
+      "A file that is empty after that is removed too.",
     ],
-    [
-      { label: "Yes, move it", note: "write the new line, then remove the old one, and a file it leaves empty", value: true },
-      { label: "No, leave it", note: "nothing in the worktrees changes", value: false },
-    ]
+    true
   );
 
   const moved = go ? await setup.moveEnvLines(lines) : 0;

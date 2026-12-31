@@ -66,6 +66,26 @@ export function allowCommands(home: string = homedir()): string {
   return path;
 }
 
+/** A rule for our own command, whichever version or person added it. */
+const isOwnRule = (rule: unknown): boolean => typeof rule === "string" && /^Bash\(branchkit[ :)]/.test(rule);
+
+/** Claude Code's user settings and how many rules for our commands those allow. Throws when they can't be read. */
+export function allowedCommands(home: string): { count: number; path: string } {
+  const path = claudeSettingsPath(home);
+
+  return { count: allowList(readSettings(path)).filter(isOwnRule).length, path };
+}
+
+/** Take those rules out again, keeping everything else. */
+export function disallowCommands(home: string): void {
+  const path = claudeSettingsPath(home);
+  const settings = readSettings(path);
+  const permissions = settings.permissions as { allow: unknown[] };
+
+  settings.permissions = { ...permissions, allow: permissions.allow.filter((rule) => !isOwnRule(rule)) };
+  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
 const BEGIN = "<!-- branchkit -->";
 const END = "<!-- /branchkit -->";
 
@@ -155,3 +175,7 @@ export function writeNote(root: string): string[] {
 
   return targets.map((target) => target.file);
 }
+
+/** The instruction files in `root` that have the note. */
+export const notedIn = (root: string): string[] =>
+  ["AGENTS.md", "CLAUDE.md"].filter((file) => existsSync(join(root, file)) && readFileSync(join(root, file), "utf8").includes(BEGIN));

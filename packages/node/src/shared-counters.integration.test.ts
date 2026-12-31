@@ -4,7 +4,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { isSharing, keepCounters, readShared, shareCounters } from "./shared-counters";
+import { isAskedBase, isSharing, keepCounters, readShared, removeCounters, shareCounters } from "./shared-counters";
 import { PASSWORD_SQL } from "./shared-counters-sql";
 
 const USERS =
@@ -581,5 +581,49 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
     expect([...(await ids(a)), ...(await ids(a, "INSERT INTO down DEFAULT VALUES RETURNING id"))]).toEqual([42, -2]);
     expect(await ids(await connect("base"))).toEqual([43]);
+  });
+
+  it("takes the function out of a base, and the role once no other database can need it", async () => {
+    const roles = async (): Promise<number | null> =>
+      (await (await connect("postgres")).query("SELECT FROM pg_roles WHERE rolname = 'branchkit_counter'")).rowCount;
+
+    await setUp(USERS);
+    await Promise.all(open.splice(0).map((client) => client.end()));
+    await admin("DROP DATABASE a WITH (FORCE); DROP DATABASE b WITH (FORCE); CREATE DATABASE gone TEMPLATE base");
+    expect(await isAskedBase(url, "base")).toBe(true);
+
+    const as = new URL(url);
+
+    await admin("DROP ROLE IF EXISTS plain; CREATE ROLE plain LOGIN PASSWORD 'secret'");
+    as.username = "plain";
+    as.password = "secret";
+
+    expect(await removeCounters(as.toString(), "base")).toEqual({
+      isRemoved: false,
+      left: expect.stringContaining("only a superuser can remove those"),
+    });
+
+    expect(await isAskedBase(url, "base")).toBe(true);
+
+    expect(await removeCounters(url, "base")).toEqual({
+      isRemoved: true,
+      left: "the role branchkit_counter on the server: gone can still need it",
+    });
+
+    expect(await isAskedBase(url, "base")).toBe(false);
+    expect(await roles()).toBe(1);
+
+    expect(await removeCounters(url, "gone")).toEqual({ isRemoved: true, left: null });
+    expect(await roles()).toBe(0);
+
+    // One that does not let us look can need it too.
+    await admin("DROP DATABASE base");
+    await setUp(USERS);
+    await Promise.all(open.splice(0).map((client) => client.end()));
+    await admin("DROP DATABASE a; DROP DATABASE b; ALTER DATABASE gone SET session_preload_libraries = 'not_there'");
+    expect((await removeCounters(url, "base")).left).toContain("gone can still need it");
+    await admin("DROP DATABASE gone; DROP ROLE branchkit_counter");
+    expect(await roles()).toBe(0);
+    await admin("DROP ROLE plain");
   });
 });
