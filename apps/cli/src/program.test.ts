@@ -76,40 +76,75 @@ describe("--json", () => {
 });
 
 describe("help", () => {
-  /** Without those of earlier versions, which still work. */
-  const verbs = (): string[] => {
-    const program = buildProgram(io);
-
-    return program
+  /** The visible commands of `command`, also those after another one. Without those of earlier versions, which still work. */
+  const names = (command: Command, before = ""): string[] =>
+    command
       .createHelp()
-      .visibleCommands(program)
-      .map((command) => command.name());
-  };
+      .visibleCommands(command)
+      .flatMap((sub) => (sub.name() === "help" ? [] : [`${before}${sub.name()}`, ...names(sub, `${before}${sub.name()} `)]));
 
-  it("answers `help` like --help: a page that fits on a screen, with every command on it", async () => {
+  it("answers `help` like --help: a list with a line for every command and every option that all of them take", async () => {
+    const program = buildProgram(io);
     const help = await cli("help");
 
     expect(help).toEqual({ code: 0, err: "", out: HELP });
     expect((await cli("--help")).out).toBe(HELP);
-    const lines = HELP.split("\n");
+    expect(HELP.split("\n").filter((line) => line.length > 80)).toEqual([]);
 
-    expect(lines.length).toBeLessThanOrEqual(30);
-    expect(lines.filter((line) => line.length > 80)).toEqual([]);
-    const words = new Set(HELP.split(/[^a-z-]+/));
+    const rows = [...HELP.matchAll(/^ {2}(\S+(?: [a-z-]+)*)/gm)].map(([, name]) => name);
+    // `checkpoint` and `hook` do nothing without a word after them, and `config show` is `config`.
+    const lines = names(program).filter((name) => !["checkpoint", "config show", "hook"].includes(name));
 
-    expect(verbs().filter((verb) => !words.has(verb))).toEqual([]);
+    expect(rows.toSorted()).toEqual([...lines, ...program.options.map(({ long }) => long)].toSorted());
   });
 
-  it("answers `help <verb>` like `<verb> --help`", async () => {
+  it("answers `help <verb>` like `<verb> --help`, with its options and those of every command", async () => {
     const help = await cli("help", "new");
 
-    expect(help.out).toContain("Usage: branchkit new [options] [branch]");
+    expect(help.out.split("\n")).toEqual([
+      "branchkit new [branch]",
+      "",
+      "Give a branch its own database, and point the env file of its folder to it. Git",
+      "makes the branch itself.",
+      "",
+      "  --about <text>       what the branch is for, in quotes; `ls` shows it",
+      "  --from <branch>      copy another branch's database; briefly disconnects its",
+      "                       apps",
+      "  --fresh              copy all of the base again first, not only what changed",
+      "",
+      "With every command",
+      "  --worktree <branch>  work on another branch, by name or folder",
+      "  --json               print one JSON object",
+      "  -y, --yes            don't ask before data is dropped or replaced",
+      "  --url <url>          use this dev database",
+      "  --allow-remote       accept one on another computer",
+    ]);
+
     expect(help.out).toBe((await cli("new", "--help")).out);
-    // With what every command takes, which the short page only names.
     // Under its other name too.
     expect((await cli("help", "tree")).out).toBe((await cli("ls", "--help")).out);
     expect((await cli("tree", "--oops")).err).toBe("error: unknown option '--oops'");
-    expect(help.out).toMatch(/Global Options:[^]*--worktree <path>[^]*--url [^]*--allow-remote[^]*--json [^]*--yes /);
+  });
+
+  it("shows the commands after `checkpoint`, and nothing of its own for one without options", async () => {
+    expect((await cli("help", "checkpoint")).out).toMatch(
+      /^branchkit checkpoint \[command\]\n[^]*\n {2}save <name> [^]*\n {2}rm <name> +drop a save\n\nWith every command\n/
+    );
+
+    expect((await cli("rm", "--help")).out).toMatch(/^branchkit rm \[branch\]\n\nDrop [^]*stays\.\n\nWith every command\n/);
+  });
+
+  it("has colours on a terminal, around the same text", async () => {
+    for (const argv of [["help"], ["help", "merge"]]) {
+      const out: string[] = [];
+
+      await runCli(argv, { ...io, color: true, out: (line) => out.push(line) });
+      const [page] = out;
+
+      expect(page).toContain("\u001B[1mWith every command\u001B[22m");
+      expect(page).toContain("\u001B[2m--worktree\u001B[22m \u001B[2m<branch>\u001B[22m");
+      expect(stripVTControlCharacters(page)).toBe((await cli(...argv)).out);
+    }
   });
 
   it("suggests the verb a typo was meant to be, and exits 2", async () => {
@@ -186,7 +221,7 @@ describe("help", () => {
       expect({ named: [...advice.matchAll(/`branchkit ([a-z-]+)/g)].map(([, verb]) => verb), word }).toEqual({ named: instead, word });
     }
 
-    expect(verbs()).toEqual(expect.arrayContaining(instead));
+    expect(names(buildProgram(io))).toEqual(expect.arrayContaining(instead));
   });
 
   it("answers what comes after a group that other tools have", async () => {
@@ -244,7 +279,7 @@ describe("help", () => {
 
     // The help has one name for each.
     for (const word of ["create", "list", "delete", "remove", "upgrade", "pull", "hooks"]) {
-      expect(HELP.split(/[^a-z-]+/), word).not.toContain(word);
+      expect(HELP, word).not.toMatch(new RegExp(`^  (?:checkpoint )?${word}\\b`, "m"));
     }
   });
 });
