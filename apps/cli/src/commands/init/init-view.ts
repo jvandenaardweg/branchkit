@@ -237,7 +237,7 @@ export function confirmLines(title: string, notes: string[], typed: Field, enter
   return [
     "",
     ...notes.map((note) => paint("dim", escaped(note))),
-    ...(notes.length > 0 ? [""] : []),
+    "",
     ...lines.slice(0, -1),
     `${lines[lines.length - 1]} ${fieldText(typed.value, typed.cursor, TYPED_ROOM, paint)}`,
   ];

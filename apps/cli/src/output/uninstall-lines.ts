@@ -47,13 +47,11 @@ export function databaseLines(databases: DoomedDb[], base: string, home: string,
   ];
 }
 
-const placeOf = ({ file, keys }: StaleEnv, home: string): string => `${keys.join(" and ")} in ${tilde(file, home)}`;
-
-/** The env files that are left alone, before anything is dropped. */
-export const envLinesBefore = (envFiles: StaleEnv[], home: string): string[] =>
+/** The env files that are left alone. */
+export const envLines = (envFiles: StaleEnv[], home: string): string[] =>
   section(
     "Leaves these settings alone, which lead to a database that is gone then:",
-    envFiles.map((env) => `${placeOf(env, home)}: ${env.database}`)
+    envFiles.map(({ database, file, keys }) => `${keys.join(" and ")} in ${tilde(file, home)}: ${database}`)
   );
 
 /** The folder of a clone, by its git folder. */

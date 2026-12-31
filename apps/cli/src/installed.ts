@@ -11,9 +11,17 @@ import { type Part, wholePart } from "./actions/parts";
 import { allowedCommands, disallowCommands } from "./agents";
 import { plural, tilde } from "./output/text";
 import { skillPlaces } from "./skill";
+import { cacheFolder } from "./tools-cache";
 import { INSTALLED_FILES, isManaged, managedFile, runningFile } from "./update";
 
 type Env = Record<string, string | undefined>;
+
+export interface Installed {
+  /** Whether the program itself is among `parts`: install.sh put it there. */
+  hasProgram: boolean;
+  kept: string[];
+  parts: Part[];
+}
 
 const remove = (path: string): void => rmSync(path, { force: true, recursive: true });
 const filePart = (path: string, home: string): Part => wholePart(tilde(path, home), () => remove(path));
@@ -90,12 +98,12 @@ function programParts(home: string, env: Env): { kept: string[]; parts: Part[] }
           }
 
           if (readdirSync(folder).length > 0) {
-            return `${tilde(folder, home)}: it has files that are not Branchkit's`;
+            return { isRemoved: true, left: `${tilde(folder, home)}: it has files that are not Branchkit's` };
           }
 
           rmdirSync(folder);
 
-          return null;
+          return { isRemoved: true, left: null };
         },
       },
     ],
@@ -114,19 +122,20 @@ function ruleParts(home: string): { kept: string[]; parts: Part[] } {
   }
 }
 
-/** All of it, Branchkit itself last, and what stays. */
-export function installedParts(home: string, env: Env): { kept: string[]; parts: Part[] } {
-  const cache = join(env.XDG_CACHE_HOME || join(home, ".cache"), "branchkit");
+/** All of it, and what stays. Branchkit itself goes last, and only when the rest is gone: it is needed to try again. */
+export function installedParts(home: string, env: Env): Installed {
+  const cache = cacheFolder(env, home);
   const rules = ruleParts(home);
   const program = programParts(home, env);
 
   return {
+    hasProgram: isManaged(),
     kept: [...rules.kept, ...program.kept],
     parts: [
       ...rules.parts,
       ...skillPlaces(home, env).map((path) => filePart(path, home)),
       ...(existsSync(cache) ? [filePart(cache, home)] : []),
-      ...program.parts,
+      ...program.parts.map((part) => ({ ...part, needsRest: true as const })),
     ],
   };
 }

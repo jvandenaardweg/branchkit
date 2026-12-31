@@ -254,7 +254,7 @@ interface ProjectDbs {
 
 /**
  * What of the server is this project's, for an uninstall. Stricter than {@link listManagedDbs}: by its name alone only a backup
- * counts, which has no record. `repo`: the clone, as a database's `worktreeRepo` has it. It decides where names can't.
+ * counts, and what a copy that was cut off left behind: those have no record. `repo`: the clone, as a database's `worktreeRepo` has it. It decides where names can't.
  */
 export async function listProjectDbs(connector: PgConnector, naming: NamingConfig, repo: string | null): Promise<ProjectDbs> {
   const all = await listDbsWithMetaByPrefix(connector, "");

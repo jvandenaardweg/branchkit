@@ -6,18 +6,19 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { kindOf } from "@branchkit/core/db-meta";
+import { kindOf, readDbMeta } from "@branchkit/core/db-meta";
 import { CodedError, RefusalError } from "@branchkit/core/errors";
-import { type DbWithMeta, SEVERAL_REPOS } from "@branchkit/core/worktree-link";
-import { parseBackupTimestamp } from "@branchkit/core/worktree-naming";
+import { type DbWithMeta, REPO_ID_FILE } from "@branchkit/core/worktree-link";
+import { dbNameFromConnectionString, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import { dropProjectDbs, forgetBase, listProjectDbs, type ProjectDb, type ProjectDbKind } from "@branchkit/core/worktree-ops";
 import { listWorktrees } from "@branchkit/node/git";
 import { databaseSizeBytes } from "@branchkit/node/pg-client";
 import { isAskedBase, removeCounters } from "@branchkit/node/shared-counters";
 import { forgetClone, readCloneRecords } from "@branchkit/node/worktree-link";
+import { cloneOf } from "@branchkit/node/worktree-records";
 
 import { notedIn } from "../agents";
-import type { CliContext, RepoPlace } from "../context";
+import { type CliContext, connectionCandidates, familyKey, isBranchNameOf, type RepoPlace, serverKey } from "../context";
 import { findEnvRefs } from "../env-refs";
 import { findHook, removeOwnHook } from "../git-hook";
 import { plural, tilde } from "../output/text";
@@ -63,10 +64,6 @@ export interface ProjectDbs {
   projects: OtherProject[];
 }
 
-/** The git folder of the clone in a database's `worktreeRepo`. */
-const cloneOf = ({ meta: { worktreeRepo } }: DbWithMeta): string | null =>
-  worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? null : worktreeRepo.slice(worktreeRepo.indexOf("@") + 1);
-
 /** Every base but `own` that has a snapshot, with the clones that the branches from it name. */
 function otherProjects(all: DbWithMeta[], own: string): OtherProject[] {
   const snapshots = all.filter(({ meta }) => kindOf(meta) === "snapshot" && meta.clonedFrom !== undefined && meta.clonedFrom !== own);
@@ -85,8 +82,12 @@ async function staleEnvs(context: CliContext, all: DbWithMeta[], gone: ReadonlyS
   const stays = new Set([context.naming.baseDbName, ...all.map(({ name }) => name).filter((name) => !gone.has(name))]);
   const found = new Map<string, StaleEnv>();
 
-  for (const { path } of await listWorktrees(context.mainWorktreeRoot)) {
-    for (const { database, file, key } of findEnvRefs(path, await familyAt(context, undefined, path))) {
+  const worktrees = await Promise.all(
+    (await listWorktrees(context.mainWorktreeRoot)).map(async ({ path }) => ({ family: await familyAt(context, undefined, path), path }))
+  );
+
+  for (const { family, path } of worktrees) {
+    for (const { database, file, key } of findEnvRefs(path, family)) {
       if (!stays.has(database)) {
         const at = join(path, file);
         const id = `${at}\n${database}`;
@@ -134,11 +135,16 @@ export async function findProjectDbs(context: CliContext, { commonDir, repo = nu
     })
   );
 
+  const clones = new Set(databases.flatMap(({ otherClone }) => (otherClone === null ? [] : [otherClone])));
+
   return {
     databases,
     kept: [
       ...(unsure === null ? [] : unsure.names.map((name) => `${name}: it can be of another project, whose base is ${unsure.base}`)),
       ...needed.map((name) => `${name}: a database that stays began with it, and a merge needs that`),
+      ...[...clones]
+        .filter((clone) => [REPO_ID_FILE, SETTINGS_FILENAME].some((file) => existsSync(join(clone, file))))
+        .map((clone) => `${tilde(clone, homedir())}: the setup of another clone`),
     ],
     envFiles: await staleEnvs(context, all, new Set(own.map(({ name }) => name))),
     projects: otherProjects(all, naming.baseDbName),
@@ -151,10 +157,6 @@ export async function dropAll(
   { repo = null }: RepoPlace["identity"],
   names: string[]
 ): Promise<{ dropped: string[]; failed: NotRemoved[] }> {
-  if (names.length === 0) {
-    return { dropped: [], failed: [] };
-  }
-
   const { dropped, failed } = await dropProjectDbs(ctx, repo, names);
 
   return { dropped, failed: failed.map(({ error, name }) => notRemoved(name, error)) };
@@ -164,15 +166,31 @@ export async function dropAll(
 export async function partsInBase({ connectionStringForDb, ctx, naming }: CliContext): Promise<Part[]> {
   const { baseDbName } = naming;
   const url = connectionStringForDb(baseDbName);
-  const { all } = await listProjectDbs(ctx.connector, naming, null);
-  const hasRecord = all.some(({ meta, name }) => name === baseDbName && kindOf(meta) === "base");
+  const [isAsked, meta] = await Promise.all([isAskedBase(url, baseDbName), readDbMeta(ctx.connector, baseDbName)]);
 
   return [
-    ...((await isAskedBase(url, baseDbName))
+    ...(isAsked
       ? [{ name: `the function in ${baseDbName} that gave branches their ids`, remove: () => removeCounters(url, baseDbName) }]
       : []),
-    ...(hasRecord ? [wholePart(`the note on ${baseDbName} about its last promote or merge`, () => forgetBase(ctx))] : []),
+    ...(kindOf(meta) === "base" ? [wholePart(`the note on ${baseDbName} about its last promote or merge`, () => forgetBase(ctx))] : []),
   ];
+}
+
+/**
+ * The base that this clone is set up for, when that is another one than `--url` named: what is in its git folder is about that one.
+ * An env file can also lead to a branch database.
+ */
+export async function otherSetup({ connectionStringForDb, mainWorktreeRoot, naming, settings }: CliContext): Promise<string | null> {
+  const url = connectionStringForDb(naming.baseDbName);
+  const usual = (await connectionCandidates({}, mainWorktreeRoot, settings)).find(({ source }) => source !== "env");
+  const name = usual === undefined ? null : dbNameFromConnectionString(usual.url);
+
+  return !usual ||
+    !name ||
+    familyKey(usual.url) === familyKey(url) ||
+    (serverKey(usual.url) === serverKey(url) && isBranchNameOf(name, url))
+    ? null
+    : name;
 }
 
 async function removeFoundHook(repoDir: string): Promise<void> {
@@ -207,6 +225,10 @@ export async function sharedInGit({ mainWorktreeRoot }: RepoPlace): Promise<stri
       (file) => `${at(file)}: it has a note for coding agents, from <!-- branchkit --> to <!-- /branchkit -->`
     ),
     ...(existsSync(join(mainWorktreeRoot, SETTINGS_FILENAME)) ? [`${at(SETTINGS_FILENAME)}: the settings that your team shares`] : []),
+    ...[".agents", ".claude", ".codex"]
+      .map((folder) => join(folder, "skills", "branchkit"))
+      .filter((skill) => existsSync(join(mainWorktreeRoot, skill)))
+      .map((skill) => `${at(skill)}: the skill for coding agents`),
     ...(byHand === null ? [] : [`${tilde(byHand, homedir())}: it has a line with \`branchkit hook\``]),
   ];
 }

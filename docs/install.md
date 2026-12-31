@@ -101,7 +101,7 @@ These 6 databases are about to be dropped:
 Successfully removed Branchkit
 ```
 
-`branchkit uninstall --dry-run` also names every file and setting, and changes nothing.
+`branchkit uninstall --everything --dry-run` also names every file and setting, and changes nothing.
 
 It asks two questions. The first is about this project:
 
@@ -117,15 +117,19 @@ If a database is [protected](clean-up.md#keep-a-database-whatever-happens), noth
 
 ### What it leaves for you
 
-- **Your env files.** One that leads to a dropped database has to go back to your dev database, or your app finds nothing. Run
-  `branchkit uninstall --dry-run` first: it names each file and setting.
-- **What you share through git**: the note in `AGENTS.md` or `CLAUDE.md`, a `branchkit.json`, and a line you added to a hook of
-  your own.
-- **A database that can be of another project.** `shop` and `shop_dev` on one server give their databases the same names. With
-  both there, it only drops what was made in this folder's clone, and names the rest. It also keeps the snapshot if one of
-  those began with it.
+- **Your env files**, also when they lead to a dropped database.
+- **What you share through git**: the note in `AGENTS.md` or `CLAUDE.md`, a `branchkit.json`, a skill in the repo, and a line you
+  added to a hook of your own.
+- **The setup in other clones** of the project. Their databases do go.
+- **A database that can be of another project.**
 - **The line in `.git/info/exclude`** that keeps an env file with a password out of git.
 - **Postgres tools** that `branchkit init` installed with Homebrew.
+
+An env file that leads to a dropped database has to go back to your dev database, or your app finds nothing. Run
+`branchkit uninstall --dry-run` first: it names each file and setting.
+
+`shop` and `shop_dev` on one server give their databases the same names. With both there, it only drops what was made in this
+folder's clone, and names the rest. It also keeps the snapshot if one of those began with it.
 
 ### With a coding agent or in a script
 

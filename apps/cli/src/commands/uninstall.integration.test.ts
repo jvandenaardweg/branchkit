@@ -102,6 +102,7 @@ suite("uninstall against a real Postgres", () => {
     await sql("INSERT INTO products (name) VALUES ('cup')", "shop_dev_fix_tax");
     writeFileSync(join(repo, "AGENTS.md"), "# Shop\n\n<!-- branchkit -->\nnote\n<!-- /branchkit -->\n");
     writeFileSync(join(repo, "branchkit.json"), '{ "envKey": "DATABASE_URL" }\n');
+    mkdirSync(join(repo, ".claude", "skills", "branchkit"), { recursive: true });
     // The user's own, with names like ours, and another project.
     await sql("CREATE DATABASE shop_dev_test");
     await sql("CREATE DATABASE shop_blog");
@@ -157,7 +158,7 @@ suite("uninstall against a real Postgres", () => {
     expect(done).toMatchObject({ code: 0, failed: [] });
     expect(done.dropped.toSorted()).toEqual(planned.databases.map(({ name }) => name).toSorted());
     expect(done.removed).toEqual(planned.parts);
-    expect(done.kept).toHaveLength(2);
+    expect(done.kept).toHaveLength(3);
     expect(done.err).toContain("`branchkit uninstall --everything` removes that too");
     expect(await databases()).toEqual(["shop_blog", "shop_blog_dev_x", "shop_blog_snapshot", "shop_dev_test", "shop_development"]);
 
@@ -372,6 +373,35 @@ suite("uninstall against a real Postgres", () => {
     ]);
 
     expect(err).toContain("of another clone: /code/other/.git");
+  });
+
+  it("names the setup of another clone that is still there", async () => {
+    await worktree("add-sale");
+    const clone = join(tmp, "other", ".git");
+    const meta = await metaOf("shop_dev_add_sale");
+
+    mkdirSync(clone, { recursive: true });
+    writeFileSync(join(clone, "branchkit-repo-id"), "x");
+    await sql(`COMMENT ON DATABASE shop_dev_add_sale IS '${JSON.stringify({ ...meta, worktreeRepo: `repo_aaaaaaaaaaaa@${clone}` })}'`);
+    expect((await uninstall("--yes")).kept).toEqual([expect.stringMatching(/other\/\.git: the setup of another clone$/)]);
+  });
+
+  it("leaves the setup of this clone when --url names another base", async () => {
+    await ok("init", "--worktree", repo, "--url", uriFor("shop_development"));
+    await worktree("add-sale");
+    const before = inGit();
+
+    await sql("CREATE DATABASE blog");
+    await sql("CREATE DATABASE blog_bak_20261201000000");
+    const { dropped, kept, removed } = await uninstall("--yes", "--url", uriFor("blog"));
+
+    expect({ dropped, removed }).toEqual({ dropped: ["blog_bak_20261201000000"], removed: [] });
+    expect(kept).toEqual([expect.stringMatching(/^the setup of .*: it is for shop_development$/)]);
+    expect(inGit()).toEqual(before);
+    await sql("DROP DATABASE blog");
+    // The same base, named another way.
+    await uninstall("--yes", "--url", uriFor("shop_development"));
+    expect(inGit()).toEqual([]);
   });
 
   it("has nothing to do in a repo without Branchkit, and needs a repo", async () => {

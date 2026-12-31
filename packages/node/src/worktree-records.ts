@@ -97,6 +97,10 @@ const UNMARKED = { branchDeleted: false, usedElsewhere: false };
 /** The git dir in an id of a clone or a branch, `<id>@<shared git dir>`. */
 const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
 
+/** The git folder of the clone that a database is recorded to be of; null when that is none or several. */
+export const cloneOf = ({ meta: { worktreeRepo } }: DbWithMeta): string | null =>
+  worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? null : gitDirIn(worktreeRepo);
+
 /**
  * `dbs`, as the clone at `repoDir` has to see them:
  *
@@ -121,8 +125,8 @@ export async function seenFromClone<D extends DbWithMeta>(dbs: readonly D[], rep
   // The records also have a branch without commits, which git does not list.
   const { localBranches, records } = branches;
 
-  const otherClone = ({ meta: { worktreeRepo } }: D): string | null => {
-    const clone = worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? here : gitDirIn(worktreeRepo);
+  const otherClone = (db: D): string | null => {
+    const clone = cloneOf(db);
 
     return clone === here ? null : clone;
   };

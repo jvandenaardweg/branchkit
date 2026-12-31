@@ -597,14 +597,23 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     await admin("DROP ROLE IF EXISTS plain; CREATE ROLE plain LOGIN PASSWORD 'secret'");
     as.username = "plain";
     as.password = "secret";
-    expect(await removeCounters(as.toString(), "base")).toContain("only a superuser can remove those");
+
+    expect(await removeCounters(as.toString(), "base")).toEqual({
+      isRemoved: false,
+      left: expect.stringContaining("only a superuser can remove those"),
+    });
+
     expect(await isAskedBase(url, "base")).toBe(true);
 
-    expect(await removeCounters(url, "base")).toBe("the role branchkit_counter on the server: gone can still need it");
+    expect(await removeCounters(url, "base")).toEqual({
+      isRemoved: true,
+      left: "the role branchkit_counter on the server: gone can still need it",
+    });
+
     expect(await isAskedBase(url, "base")).toBe(false);
     expect(await roles()).toBe(1);
 
-    expect(await removeCounters(url, "gone")).toBeNull();
+    expect(await removeCounters(url, "gone")).toEqual({ isRemoved: true, left: null });
     expect(await roles()).toBe(0);
 
     // One that does not let us look can need it too.
@@ -612,7 +621,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     await setUp(USERS);
     await Promise.all(open.splice(0).map((client) => client.end()));
     await admin("DROP DATABASE a; DROP DATABASE b; ALTER DATABASE gone SET session_preload_libraries = 'not_there'");
-    expect(await removeCounters(url, "base")).toContain("gone can still need it");
+    expect((await removeCounters(url, "base")).left).toContain("gone can still need it");
     await admin("DROP DATABASE gone; DROP ROLE branchkit_counter");
     expect(await roles()).toBe(0);
     await admin("DROP ROLE plain");

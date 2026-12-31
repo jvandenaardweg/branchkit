@@ -5,8 +5,8 @@ export interface Part {
   name: string;
   /** Removed only when all before it are: without it, those could not be tried again. */
   needsRest?: true;
-  /** Resolves to what is left of it and why, if anything is. */
-  remove(): Promise<string | null>;
+  /** `left`: what stays and why, if anything does. */
+  remove(): Promise<{ isRemoved: boolean; left: string | null }>;
 }
 
 /** One of which nothing is left. */
@@ -15,7 +15,7 @@ export const wholePart = (name: string, remove: () => unknown): Part => ({
   async remove() {
     await remove();
 
-    return null;
+    return { isRemoved: true, left: null };
   },
 });
 
@@ -41,9 +41,9 @@ export async function removeParts(parts: Part[]): Promise<{ failed: NotRemoved[]
     }
 
     try {
-      const left = await remove();
+      const { isRemoved, left } = await remove();
 
-      removed.push(name);
+      removed.push(...(isRemoved ? [name] : []));
       kept.push(...(left === null ? [] : [left]));
     } catch (error) {
       failed.push(notRemoved(name, error));

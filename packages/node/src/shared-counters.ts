@@ -232,23 +232,22 @@ async function otherAskedBase(connectionString: string, client: Client, base: st
 
 /**
  * Take out of `base` what {@link shareCounters} added there, once no branch asks it any more, and the role that they did that with
- * unless another project on the server needs that. Returns what is left and why, or null.
+ * unless another project on the server needs that: together or not at all, so that a second try finds what is left. `left`: what
+ * stays and why.
  */
-export function removeCounters(connectionString: string, base: string): Promise<string | null> {
+export function removeCounters(connectionString: string, base: string): Promise<{ isRemoved: boolean; left: string | null }> {
   return withDatabases(connectionString, [base], async (client) => {
     if (!(await isSuperuser(client))) {
-      return `the function pg_catalog.branchkit_count in ${base} and the role ${ROLE}: only a superuser can remove those`;
+      return {
+        isRemoved: false,
+        left: `the function pg_catalog.branchkit_count in ${base} and the role ${ROLE}: only a superuser can remove those`,
+      };
     }
 
-    await runQuietly(client, [REMOVE_SQL]);
     const other = await otherAskedBase(connectionString, client, base);
 
-    if (other !== null) {
-      return `the role ${ROLE} on the server: ${other} can still need it`;
-    }
+    await runQuietly(client, [REMOVE_SQL, ...(other === null ? [`DROP ROLE IF EXISTS ${ROLE}`] : [])]);
 
-    await client.query(`DROP ROLE IF EXISTS ${ROLE}`);
-
-    return null;
+    return { isRemoved: true, left: other === null ? null : `the role ${ROLE} on the server: ${other} can still need it` };
   });
 }

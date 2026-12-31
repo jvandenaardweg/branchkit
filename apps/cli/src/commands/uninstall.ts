@@ -8,14 +8,15 @@ import { codeOf, messageOf } from "@branchkit/core/errors";
 import { assertBaseExists } from "@branchkit/core/worktree-ops";
 
 import { type NotRemoved, type Part, removeParts } from "../actions/parts";
-import { dropAll, findProjectDbs, partsInBase, partsInGit, type ProjectDbs, sharedInGit } from "../actions/uninstall";
+import { dropAll, findProjectDbs, partsInBase, otherSetup, partsInGit, type ProjectDbs, sharedInGit } from "../actions/uninstall";
 import { isApp, listBackends } from "../connections";
 import { type CliContext, locateRepo, type RepoPlace, withContext } from "../context";
-import { installedParts } from "../installed";
+import { type Installed, installedParts } from "../installed";
 import { confirmed, folderOf, type Globals, type Io, print, progress } from "../io";
+import { moving } from "../output/loading";
 import { escaped, plural, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { databaseLines, doomedRows, envLinesBefore, projectLines, section, usedByText } from "../output/uninstall-lines";
+import { databaseLines, doomedRows, envLines, projectLines, section, usedByText } from "../output/uninstall-lines";
 import { askAbout } from "./target";
 
 export interface UninstallOptions {
@@ -40,7 +41,7 @@ interface Run {
   globals: Globals;
   io: Io;
   /** Branchkit itself; empty when that is not asked for. */
-  itself: ReturnType<typeof installedParts>;
+  itself: Installed;
   opts: UninstallOptions;
   result: Result;
 }
@@ -85,22 +86,6 @@ async function sayConnected({ ctx }: CliContext, io: Io, names: string[]): Promi
 
 type Ask = (question: string, flags: string) => Promise<boolean>;
 
-const askOnlySetup =
-  ({ globals, io }: Run): Ask =>
-  (question, flags) =>
-    confirmed(globals, io, question, flags);
-
-/** `work`, with only a line that moves while it goes on. */
-async function moving<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
-  io.loading?.(() => what);
-
-  try {
-    return await work();
-  } finally {
-    io.loading?.(null);
-  }
-}
-
 /** Lists the databases that go. Returns how to ask about it, which refuses when they are others by the time of the answer. */
 async function askShown(run: Run, context: CliContext): Promise<Ask> {
   const { globals, io, result } = run;
@@ -122,7 +107,7 @@ function sayAll(run: Run, title: string): void {
     title,
     ...databaseLines(result.databases, String(result.base), home, Date.now()),
     ...section("Removes:", result.parts),
-    ...envLinesBefore(result.envFiles, home),
+    ...envLines(result.envFiles, home),
     ...section("Leaves this for you:", result.kept),
     ...(opts.everything ? itselfLines(run) : []),
     "",
@@ -141,11 +126,19 @@ async function uninstallProject(run: Run, place: RepoPlace, context: CliContext 
 
   const { databases } = result;
   const names = databases.map(({ name }) => name);
-  const parts = [...(context === null ? [] : await partsInBase(context)), ...(await partsInGit(place))];
+  const otherBase = context !== null && run.globals.url !== undefined ? await otherSetup(context) : null;
+
+  const [inBase, inGit, shared] = await Promise.all([
+    context === null ? [] : partsInBase(context),
+    otherBase === null ? partsInGit(place) : [],
+    otherBase === null ? sharedInGit(place) : [`the setup of ${project}: it is for ${otherBase}`],
+  ]);
+
+  const parts = [...inBase, ...inGit];
 
   Object.assign(result, { base, project: place.mainWorktreeRoot });
   result.parts.push(...parts.map(({ name }) => name));
-  result.kept.push(...(await sharedInGit(place)));
+  result.kept.push(...shared);
 
   if (names.length + parts.length === 0) {
     say(io, [`Branchkit has nothing to remove in ${project}`]);
@@ -159,7 +152,8 @@ async function uninstallProject(run: Run, place: RepoPlace, context: CliContext 
     return "yes";
   }
 
-  const ask = await (context === null ? askOnlySetup(run) : askShown(run, context));
+  const ask: Ask = context === null ? (question, flags) => confirmed(run.globals, io, question, flags) : await askShown(run, context);
+
   const what = names.length === 0 ? `This removes Branchkit from ${project}` : `This DROPS ${plural(names.length, "database")}`;
   const flags = opts.everything ? "--everything --yes" : "--yes";
   const question = `${what}${opts.everything ? ` and removes Branchkit itself${escaped(usedByText(result.projects, homedir()))}` : ""}.`;
@@ -168,7 +162,7 @@ async function uninstallProject(run: Run, place: RepoPlace, context: CliContext 
     return "no";
   }
 
-  if (context !== null) {
+  if (context !== null && names.length > 0) {
     const { dropped, failed } = await moving(io, `drop ${plural(names.length, "database")}`, () => dropAll(context, place.identity, names));
 
     result.dropped.push(...dropped);
@@ -249,7 +243,7 @@ function doneText({ io, itself, result: { dropped, failed, project, removed } }:
 
   const isItself = itself.parts.some(({ name }) => removed.includes(name));
 
-  if (isItself && itself.kept.length > 0) {
+  if (isItself && !itself.hasProgram) {
     return "removed what it could";
   }
 
@@ -291,7 +285,8 @@ export async function runUninstall(globals: Globals, io: Io, opts: UninstallOpti
   };
 
   const asksLater = io.interactive === true && !globals.yes && !opts.dryRun;
-  const itself = opts.everything || asksLater ? installedParts(homedir(), process.env) : { kept: [], parts: [] };
+  const wantsItself = opts.everything || asksLater;
+  const itself = wantsItself ? installedParts(homedir(), process.env) : { hasProgram: false, kept: [], parts: [] };
   const run: Run = { globals, io, itself, opts, result };
   let answer: Answer = "not asked";
 
@@ -301,7 +296,7 @@ export async function runUninstall(globals: Globals, io: Io, opts: UninstallOpti
     answer = await (opts.keepDatabases ? uninstallProject(run, place, null) : uninstallWithDatabases(run, place));
   } catch (error) {
     // Outside of a project there is still Branchkit itself. A folder that was named is meant to have one.
-    if (codeOf(error) !== "NO_REPOSITORY" || globals.worktree !== undefined || !(opts.everything || asksLater)) {
+    if (codeOf(error) !== "NO_REPOSITORY" || globals.worktree !== undefined || !wantsItself) {
       throw error;
     }
 
@@ -325,7 +320,7 @@ export async function runUninstall(globals: Globals, io: Io, opts: UninstallOpti
     return 1;
   }
 
-  if (!(opts.everything || opts.dryRun || asksLater)) {
+  if (!(wantsItself || opts.dryRun)) {
     io.err("note: Branchkit itself is still on this computer. `branchkit uninstall --everything` removes that too");
   }
 

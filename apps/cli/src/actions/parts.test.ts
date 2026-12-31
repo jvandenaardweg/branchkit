@@ -13,4 +13,7 @@ it("keeps what is needed to try again when another part can't be removed", async
   });
 
   expect((await removeParts([setup])).removed).toEqual(["the setup"]);
+  const stuck = { name: "the function", remove: () => Promise.resolve({ isRemoved: false, left: "the function: not allowed" }) };
+
+  expect(await removeParts([stuck])).toEqual({ failed: [], kept: ["the function: not allowed"], removed: [] });
 });

@@ -1,7 +1,7 @@
 /** `branchkit uninstall` of Branchkit itself, from a home folder of its own and without a Postgres. */
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -123,7 +123,7 @@ describe("uninstalling Branchkit itself", () => {
     expect((await invoke(["uninstall", "--yes", "--worktree", repo])).out).toBe("removed nothing");
   });
 
-  it("goes on after a file that it can't remove, and says so", async () => {
+  it("stays when something else can't be removed, to try again", async () => {
     const cache = join(releases.home, ".cache");
 
     mkdirSync(join(cache, "branchkit"), { recursive: true });
@@ -134,6 +134,9 @@ describe("uninstalling Branchkit itself", () => {
     expect(code).toBe(1);
     expect(out).toContain("Not removed:\n  ~/.cache/branchkit: ");
     expect(err).toContain("error: 1 thing could not be removed");
-    expect(existsSync(dirname(releases.installed))).toBe(false);
+    expect(out).toContain("it is needed to try again");
+    expect(isInstalled()).toBe(true);
+    expect((await invoke(["uninstall", "--everything", "--yes", "--worktree", repo])).code).toBe(0);
+    expect(isInstalled()).toBe(false);
   });
 });

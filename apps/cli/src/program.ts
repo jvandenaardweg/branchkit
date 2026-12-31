@@ -114,7 +114,11 @@ export function defaultIo(): Io {
 
   return {
     async choose(title, notes, choices, initial) {
-      return (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
+      try {
+        return await (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
+      } finally {
+        isAfterAnswer = true;
+      }
     },
     color,
     // 0 where nobody gave the terminal a size, as in `docker run -t` from a script.

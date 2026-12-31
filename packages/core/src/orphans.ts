@@ -9,7 +9,7 @@
 import type { LocalBranches } from "./branch-id";
 import { kindOf } from "./db-meta";
 import { assignWorktreeDbs, type DbWithMeta, type ListedWorktree, type SeenDb, SEVERAL_REPOS } from "./worktree-link";
-import { defaultNamingForBase, findOrphanDbNames, type NamingConfig } from "./worktree-naming";
+import { defaultNamingForBase, findOrphanDbNames, isBackupDbName, type NamingConfig, stagingDbNames } from "./worktree-naming";
 
 /** A worktree git has a record of, whether or not its folder is there. */
 export interface WorktreeRecord extends ListedWorktree {
@@ -148,12 +148,15 @@ export function otherProjectOf(db: DbWithMeta, dbs: readonly DbWithMeta[], namin
 
 /**
  * Another base on the server of which the databases have the very same names: `shop`, `shop_dev` and `shop_development` all make
- * `shop_dev_…` and `shop_snapshot`. A snapshot tells of one that is gone.
+ * `shop_dev_…` and `shop_snapshot`. A snapshot tells of one that is gone. What is made next to a base with a long name can look
+ * like one, as the prefix is cut.
  */
-export function sameNamedBase(dbs: readonly DbWithMeta[], { baseDbName, devDbPrefix }: NamingConfig): string | null {
+export function sameNamedBase(dbs: readonly DbWithMeta[], naming: NamingConfig): string | null {
+  const { baseDbName, devDbPrefix, snapshotDbName } = naming;
+  const own = new Set([baseDbName, snapshotDbName, ...Object.values(stagingDbNames(naming))]);
   const bases = dbs.map(({ meta, name }) => (kindOf(meta) === "snapshot" ? (meta.clonedFrom ?? name) : name));
 
-  return bases.find((base) => base !== baseDbName && devPrefixOf(base) === devDbPrefix) ?? null;
+  return bases.find((base) => !(own.has(base) || isBackupDbName(base, naming)) && devPrefixOf(base) === devDbPrefix) ?? null;
 }
 
 /** Split the databases that no worktree of the repo uses into the ones to drop and the ones to leave alone. */

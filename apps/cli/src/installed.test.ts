@@ -125,6 +125,7 @@ describe("what Branchkit has on this computer", () => {
     process.argv[1] = put("brew/branchkit");
 
     expect(installedParts(home, {})).toEqual({
+      hasProgram: false,
       kept: ["~/brew/branchkit: install.sh did not install this Branchkit, so remove it the way you installed it"],
       parts: [],
     });

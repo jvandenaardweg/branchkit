@@ -393,13 +393,14 @@ the installed version only.
 | Field | What it has |
 |---|---|
 | `project` | The folder you cloned, or null outside of a project. |
-| `base` | The name of your dev database, or null with `--keep-databases`. |
+| `base` | The name of your dev database, or null when it doesn't touch your databases, as with `--keep-databases`. |
 | `databases` | What it drops. `kind` is `branch`, `checkpoint`, `backup` or `copy`, such as the snapshot. `checkpointOf` is the database that a checkpoint is of. `otherClone` is the git folder of another clone that uses it. |
 | `parts` | What else it removes, in words. |
 | `envFiles` | The settings that lead to a database that is gone after this. They are yours to change. |
 | `projects` | Other projects on this server that use Branchkit. |
 | `dropped`, `removed` | What is gone of `databases` and `parts`. Both are empty with `--dry-run`. |
 | `kept` | What it left alone and why, in words. |
+| `failed` | What could not be removed. Then the setup stays, so that you can try again. |
 
 ## Error codes
 
@@ -441,7 +442,7 @@ The text of an error can change, but its `code` keeps the same name and meaning.
 | `BAD_NAME` | No database can have that name. |
 | `PROTECTED` | The database is protected: see `unprotect`. |
 | `NO_CHECKPOINT` | There is no such checkpoint. |
-| `IN_USE` | Something else is busy with it. Try again later. |
+| `IN_USE` | Something else still uses it. Try again when the error's reason is gone. |
 | `CHANGED_MEANWHILE` | Something changed while it ran or while the question was open. Look again, and try again. |
 | `HAS_SUBSCRIPTION` | The database has a logical replication subscription. |
 | `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |

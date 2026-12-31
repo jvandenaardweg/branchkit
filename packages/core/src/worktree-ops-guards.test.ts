@@ -10,7 +10,7 @@ import { listProjectDbs } from "./db-catalog";
 import { isRefusalError } from "./errors";
 import type { SnapshotSync, WorktreeOpEvent } from "./pg-ports";
 import { FakePg, interceptQueries } from "./testing/fake-pg";
-import { defaultNamingForBase, type NamingConfig } from "./worktree-naming";
+import { backupDbName, defaultNamingForBase, type NamingConfig, stagingDbNames } from "./worktree-naming";
 import {
   assertNotProtectedDb,
   backupBase,
@@ -1083,6 +1083,23 @@ describe("an uninstall", () => {
     pg.comments.set(NAMING.baseDbName, { kind: "base", promotedAt: "2026-01-01T00:00:00.000Z" });
     await forgetBase(ctx);
     expect(pg.comments.has(NAMING.baseDbName)).toBe(false);
+  });
+
+  it("does not take the backup or a staging copy of a base with a long name for another base", async () => {
+    const base = "the_shop_with_a_very_long_name_that_goes_on_and_on_dev";
+    const naming = defaultNamingForBase(base);
+    const { pg } = setup([], naming);
+
+    for (const name of [base, backupDbName("20260101000000", naming), ...Object.values(stagingDbNames(naming))]) {
+      pg.dbs.add(name);
+    }
+
+    pg.dbs.add(`${naming.devDbPrefix}a`);
+    pg.comments.set(`${naming.devDbPrefix}a`, { clonedFrom: naming.snapshotDbName, kind: "branch" });
+    const { own, unsure } = await listProjectDbs(pg, naming, null);
+
+    expect(unsure).toBeNull();
+    expect(own.map(({ name }) => name)).toContain(`${naming.devDbPrefix}a`);
   });
 
   it("leaves what can be of another base with the same names, unless its record names this clone", async () => {
