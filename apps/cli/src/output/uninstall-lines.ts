@@ -3,7 +3,7 @@ import { formatSize } from "@branchkit/core/format-size";
 
 import type { DoomedDb, OtherProject, StaleEnv } from "../actions/uninstall";
 import { escaped, formatAge, tilde } from "./text";
-import { type Paint, table } from "./text-width";
+import { table } from "./text-width";
 
 /** `lines` under a heading, with an empty line before that; nothing without any. */
 export const section = (heading: string, lines: string[]): string[] =>
@@ -75,21 +75,11 @@ function listed(names: string[]): string {
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
 }
 
-/** The databases that go, by name. `lost`: what only a database has. */
-export function doomedRows(databases: DoomedDb[], lost: ReadonlyMap<string, string>, home: string, paint: Paint): string[] {
-  const rows = databases.map(({ name, otherClone }) => {
-    const only = lost.get(name);
-
-    const facts = [
-      ...(otherClone === null ? [] : [escaped(`of another clone: ${placeName(otherClone, home)}`)]),
-      ...(only === undefined ? [] : [paint("yellow", escaped(only))]),
-    ];
-
-    return [`  ${escaped(name)}`, facts.join(" · ")];
-  });
-
-  return rows.length === 0 ? [] : table(rows).split("\n");
-}
+/** The databases that go, with their size as far as it is known. */
+export const doomedRows = (databases: DoomedDb[]): string[] =>
+  databases.length === 0
+    ? []
+    : table(databases.map(({ name, sizeBytes }) => [`  ${escaped(name)}`, sizeBytes === null ? "" : formatSize(sizeBytes)])).split("\n");
 
 /** `, which ~/blog still uses`: who else needs Branchkit; empty when nobody does. */
 export function usedByText(projects: OtherProject[], home: string): string {

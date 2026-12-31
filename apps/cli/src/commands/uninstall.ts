@@ -7,13 +7,12 @@ import { homedir } from "node:os";
 import { codeOf, messageOf } from "@branchkit/core/errors";
 import { assertBaseExists } from "@branchkit/core/worktree-ops";
 
-import { notInBase } from "../actions/lost-rows";
 import { type NotRemoved, type Part, removeParts } from "../actions/parts";
 import { dropAll, findProjectDbs, partsInBase, partsInGit, type ProjectDbs, sharedInGit } from "../actions/uninstall";
 import { isApp, listBackends } from "../connections";
 import { type CliContext, locateRepo, type RepoPlace, withContext } from "../context";
 import { installedParts } from "../installed";
-import { confirmed, folderOf, type Globals, type Io, print, progress, silent } from "../io";
+import { confirmed, folderOf, type Globals, type Io, print, progress } from "../io";
 import { escaped, plural, tilde } from "../output/text";
 import { painter } from "../output/text-width";
 import { databaseLines, doomedRows, envLinesBefore, projectLines, section, usedByText } from "../output/uninstall-lines";
@@ -102,30 +101,13 @@ async function moving<T>(io: Io, what: string, work: () => Promise<T>): Promise<
   }
 }
 
-/** What only the databases of branches have, by name, for who still has to say yes: with `--yes` nobody reads it. */
-async function findLost({ globals, result: { databases } }: Run, context: CliContext): Promise<Map<string, string>> {
-  const quiet = { ...context, ctx: { ...context.ctx, onEvent: silent } };
-  const lost = new Map<string, string>();
-
-  for (const { name } of globals.yes ? [] : databases.filter(({ kind }) => kind === "branch")) {
-    const text = await notInBase(quiet, name, null, true);
-
-    if (text !== null) {
-      lost.set(name, text);
-    }
-  }
-
-  return lost;
-}
-
 /** Lists the databases that go. Returns how to ask about it, which refuses when they are others by the time of the answer. */
 async function askShown(run: Run, context: CliContext): Promise<Ask> {
   const { globals, io, result } = run;
   const names = result.databases.map(({ name }) => name);
   const ask = await askAbout(context, globals, io, names);
-  const lost = await moving(io, "look for rows that are nowhere else", () => findLost(run, context));
 
-  say(io, doomedRows(result.databases, lost, homedir(), painter(io.color)));
+  say(io, doomedRows(result.databases));
   await sayConnected(context, io, names);
 
   return ask;

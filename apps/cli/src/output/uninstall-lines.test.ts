@@ -26,21 +26,13 @@ describe("the databases that an uninstall drops", () => {
     ]);
   });
 
-  it("are only names before the question, but for what nobody expects", () => {
-    const rows = doomedRows(
-      [db("shop_dev_a"), db("shop_dev_b", { otherClone: "/home/me/other/.git" }), db("shop_snapshot", { kind: "copy" })],
-      new Map([["shop_dev_b", "only here: 1 new row in products"]]),
-      "/home/me",
-      (style, text) => `<${String(style)}>${text}`
-    );
-
-    expect(trimmed(rows)).toEqual([
-      "  shop_dev_a",
-      "  shop_dev_b     of another clone: ~/other · <yellow>only here: 1 new row in products",
+  it("are only a name and a size before the question", () => {
+    expect(trimmed(doomedRows([db("shop_dev_a", { sizeBytes: 1024 * 1024 }), db("shop_snapshot", { kind: "copy" })]))).toEqual([
+      "  shop_dev_a     1.0 MB",
       "  shop_snapshot",
     ]);
 
-    expect(doomedRows([], new Map(), "/home/me", (_, text) => text)).toEqual([]);
+    expect(doomedRows([])).toEqual([]);
   });
 });
 

@@ -87,12 +87,12 @@ branchkit uninstall
 data stay.
 
 ```text
-  ckpt_shop_dev_add_sale_before_seed
-  shop_dev_add_sale
-  shop_dev_bak_20261231072013
-  shop_dev_fix_tax                    only here: 2 new rows in products
-  shop_snapshot
-  start_shop_dev_47da29a69e09
+  ckpt_shop_dev_add_sale_before_seed  7.7 MB
+  shop_dev_add_sale                   7.7 MB
+  shop_dev_bak_20261231072013         7.7 MB
+  shop_dev_fix_tax                    7.7 MB
+  shop_snapshot                       7.7 MB
+  start_shop_dev_47da29a69e09         7.7 MB
 This DROPS 6 databases. Continue? [y/N] y
 Remove Branchkit itself? [y/N] y
 removed Branchkit

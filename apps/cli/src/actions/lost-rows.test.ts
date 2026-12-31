@@ -3,7 +3,7 @@ import * as pgClient from "@branchkit/node/pg-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CliContext } from "../context";
-import { lostText, notInBase, notInCheckpoint } from "./lost-rows";
+import { lostText, notInCheckpoint } from "./lost-rows";
 
 vi.mock("@branchkit/node/pg-client", { spy: true });
 
@@ -47,14 +47,6 @@ describe("lostText", () => {
     expect(said(entry("products"), clicks)).toMatch(/: 1 new row in products; not known whether .* in: clicks$/);
   });
 
-  it("is shorter next to the name of the database", () => {
-    const clicks = entry("clicks", { counts: null, mode: "counts-only" });
-
-    expect(lostText({ tables: [entry("products"), clicks] }, "shop_dev_add_sale", "shop_dev", true)).toBe(
-      "only here: 1 new row in products; maybe rows of its own in: clicks"
-    );
-  });
-
   it("names five tables at most", () => {
     const tables = Array.from({ length: 7 }, (_, index) => entry(`t${index}`));
 
@@ -65,7 +57,6 @@ describe("lostText", () => {
 describe("before a database is dropped or replaced", () => {
   const context = {
     ctx: { connector: { withClient: () => Promise.reject(new Error("connection lost")) }, onEvent: () => {} },
-    naming: { baseDbName: "shop_dev" },
   } as unknown as CliContext;
 
   const look = (): Promise<string | null> => notInCheckpoint(context, "shop_dev_add_sale", "ckpt_before", "before");
@@ -80,13 +71,6 @@ describe("before a database is dropped or replaced", () => {
       .mockResolvedValueOnce(4 * 1024 ** 3);
 
     expect(await look()).toBe('note: shop_dev_add_sale was not compared with checkpoint "before", as that takes too long at 4.0 GB');
-  });
-
-  it("says both in short next to the name of the database", async () => {
-    vi.mocked(pgClient.databaseSizeBytes).mockResolvedValue(4 * 1024 ** 3);
-    expect(await notInBase(context, "shop_dev_add_sale", null, true)).toBe("too large to compare with shop_dev");
-    vi.mocked(pgClient.databaseSizeBytes).mockResolvedValue(null);
-    expect(await notInBase(context, "shop_dev_add_sale", null, true)).toBe("could not compare it with shop_dev");
   });
 
   it("says that it is not known what is lost when the comparison fails", async () => {
