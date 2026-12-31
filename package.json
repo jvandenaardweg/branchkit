@@ -14,12 +14,14 @@
     "test:coverage": "turbo run test:coverage",
     "format": "turbo run format",
     "desktop": "pnpm --filter=@branchkit/desktop dev",
-    "www": "pnpm --filter=@branchkit/www dev"
+    "www": "pnpm --filter=@branchkit/www dev",
+    "screenshot": "node scripts/screenshots/screenshot.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@stylistic/eslint-plugin": "^6.1.2",
+    "@xterm/xterm": "^6.0.0",
     "eslint-plugin-unicorn": "^81.0.2",
     "fallow": "^4.1.0",
     "lefthook": "^2.3.3",

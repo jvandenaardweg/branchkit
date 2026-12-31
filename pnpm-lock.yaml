@@ -279,6 +279,9 @@ importers:
       '@stylistic/eslint-plugin':
         specifier: ^6.1.2
         version: 6.1.2(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))
+      '@xterm/xterm':
+        specifier: ^6.0.0
+        version: 6.0.0
       eslint-plugin-unicorn:
         specifier: ^81.0.2
         version: 81.0.2(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(typescript@7.1.2)
@@ -3918,6 +3921,9 @@ packages:
   '@xmldom/xmldom@0.9.12':
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
     engines: {node: '>=14.6'}
+
+  '@xterm/xterm@6.0.0':
+    resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
 
   '@xyflow/react@13.1.0':
     resolution: {integrity: sha512-oghKYdtrt8SksOILgBuyxUJTG/0GRMnDvL6w/2gRk+V2MtPd598YqB3m+tP2BtLP7WpshSnfSutbuApfKigjLQ==}
@@ -11413,6 +11419,8 @@ snapshots:
       tinyrainbow: 3.2.1
 
   '@xmldom/xmldom@0.9.12': {}
+
+  '@xterm/xterm@6.0.0': {}
 
   '@xyflow/react@13.1.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))':
     dependencies:

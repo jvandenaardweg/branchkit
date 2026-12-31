@@ -38,6 +38,7 @@ pnpm format
 pnpm exec fallow audit --base origin/main   # new functions that are hard to follow, new exports that nothing uses
 pnpm test:coverage         # with the coverage limits of CI
 pnpm turbo run test:e2e    # when the CLI is affected
+pnpm screenshot            # pictures for the pull request, when users can see the change: scripts/screenshots/README.md
 ```
 
 While you work, one test file and the CLI from source:
