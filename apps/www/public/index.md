@@ -54,16 +54,16 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit new --from <branch>` | Start from another branch's database |
 | `branchkit checkpoint save <name>` | Save the database before a risky change |
 | `branchkit checkpoint restore <name>` | Undo a bad migration: go back to that save point |
-| `branchkit status` | Which database this checkout uses, its migrations and its checkpoints |
-| `branchkit check` | Ask Postgres which database the running app uses |
+| `branchkit status` | Which database this checkout uses, its migrations and checkpoints, and which database the running app is really on. `--wait 30` gives an app 30 seconds to connect |
 | `branchkit ls` | Every branch and its database, where it came from, and its migration state |
 | `branchkit ls <word>` | Only the branches with that word in their name, description, pull request, migrations or commits |
 | `branchkit describe "<text>"` | Say what this branch is for, so that your user knows it again in `branchkit ls` |
 | `branchkit reset` | Replace this database with a fresh copy |
 | `branchkit diff` | See what differs between this database and the dev database. In the primary checkout, name the branch: `branchkit diff <branch>` |
-| `branchkit merge <branch>` | Experimental. In the primary checkout: bring only the rows that branch changed into the dev database. On the branch itself, leave out the name. `--dry-run` only shows them, `--undo` takes the last merge back |
-| `branchkit sync` | Experimental. On a branch: bring in what the dev database got in the meantime. `--undo` takes the last sync back |
-| `branchkit promote` | Replace the dev database with this one. The old one is kept as a backup, and `--undo` puts it back |
+| `branchkit merge <branch>` | Experimental. In the primary checkout: bring only the rows that branch changed into the dev database. On the branch itself, leave out the name. `--dry-run` only shows them |
+| `branchkit sync` | Experimental. On a branch: bring in what the dev database got in the meantime |
+| `branchkit promote` | Replace the dev database with this one. The old one is kept as a backup |
+| `branchkit undo` | Take the last merge, sync or promote back. It says which one it is |
 | `branchkit rm` | Drop this worktree's or branch's database and its checkpoints |
 | `branchkit protect` | Keep this database from being dropped or replaced, until `branchkit unprotect` |
 | `branchkit prune` | Drop the databases of removed worktrees and deleted branches |
@@ -71,7 +71,7 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit update` | Install the newest version |
 | `branchkit feedback` | Write a GitHub issue about Branchkit. Your user reads and submits it in the browser |
 
-`checkpoint restore`, `reset`, `merge`, `sync`, `promote`, `rm` and `prune` change, replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
+`checkpoint restore`, `reset`, `merge`, `sync`, `promote`, `undo`, `rm` and `prune` change, replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
 
 ## Documentation
 

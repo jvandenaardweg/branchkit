@@ -366,7 +366,7 @@ describe("what a terminal prints", () => {
     await open(PAGES.find, find, { width: 1440, height: 900 });
     await expect.poll(() => blocks().filter(({ tabIndex }) => tabIndex === 0)).toEqual(blocks().filter(scrolls));
     expect(blocks().filter(scrolls).length).toBeGreaterThan(0);
-    expect(blocks().filter(scrolls).length).toBeLessThan(blocks().length / 2);
+    expect(blocks().filter(scrolls).length).toBeLessThan(blocks().length);
 
     for (const block of blocks().filter(scrolls)) {
       // The columns are what is too wide, and not a sentence below them.

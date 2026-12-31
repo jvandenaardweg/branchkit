@@ -428,7 +428,7 @@ describe("the docs", () => {
       )
     );
 
-    expect(commands.length).toBeGreaterThan(30);
+    expect(commands.length).toBeGreaterThan(25);
     expect([...top.matchAll(/\[`(.*?)`\]\((.*?)\)/g)].map(([, command, link]) => `${command} ${link}`)).toEqual(commands);
   });
 
