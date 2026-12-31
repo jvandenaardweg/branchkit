@@ -386,6 +386,8 @@ it("has no gap between commands and their answer, also in a list", async () => {
     const below = typed.nextElementSibling as HTMLElement;
 
     expect(below.classList.contains("answer")).toBe(true);
+    // The band already has room for the button.
+    expect(getComputedStyle($(".line", typed)).paddingRight).toBe("0px");
     expect(below.getBoundingClientRect().top).toBeCloseTo(typed.getBoundingClientRect().bottom, 0);
   }
 });

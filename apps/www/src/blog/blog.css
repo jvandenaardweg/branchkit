@@ -248,7 +248,7 @@
 .commands::before { content: ""; position: absolute; top: 16px; left: 14px; width: 7px; height: 7px; border-radius: 50%; background: #4b4b47; box-shadow: 13px 0 #4b4b47, 26px 0 #4b4b47; }
 .code.commands pre { padding: 0; } .commands kbd { position: relative; display: block; padding: 10px 52px 10px 20px; border-top: 1px solid var(--line); background: #1f1f1d; font: inherit; }
 /* The prompt is not in the text, so nobody copies it along, and it is not in the name of the button either. */
-.commands kbd::before { content: "$" / ""; position: absolute; color: var(--faint); } .commands kbd > span { display: block; margin-left: 2ch; } .code.commands .line { padding-right: 0; } .code.commands .copy { top: 0; right: 4px; }
+.commands kbd::before { content: "$" / ""; position: absolute; color: var(--faint); } .commands kbd > span { display: block; margin-left: 2ch; } .code.commands .line:first-child { padding-right: 0; } .code.commands .copy { top: 0; right: 4px; }
 
 /* ---------- Who wrote it and what to read next ---------- */
 .written-by { max-width: 740px; margin-top: 60px; padding: 20px 22px 22px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }

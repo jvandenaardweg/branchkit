@@ -411,7 +411,12 @@ describe("the docs", () => {
   it("let a sentence from a terminal go on below itself, and not a line with columns", async () => {
     // The parts of a line that have a color are in a tag of their own.
     const lineOf = (html: string, text: string) =>
-      [...html.matchAll(/<span class="(line[^"]*)"[^>]*>.*/g)].find(([line]) => line.replaceAll(/<.*?>/g, "").startsWith(text))?.[1];
+      [...html.matchAll(/<span class="(line[^"]*)"[^>]*>.*/g)].find(([line]) =>
+        line
+          .split(/<[^>]*>/)
+          .join("")
+          .startsWith(text)
+      )?.[1];
 
     const html = await htmlOf("/docs/find-branches");
 
