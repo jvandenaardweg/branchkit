@@ -311,6 +311,7 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
   try {
     commonDir = (await gitLocation(repoDir)).commonDir;
   } catch {
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- a listing: worktree-records.ts decides what is dropped
     return [];
   }
 
@@ -320,6 +321,7 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
   try {
     entries = await readdir(adminRoot);
   } catch {
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- a listing: worktree-records.ts decides what is dropped
     return [];
   }
 
@@ -403,6 +405,7 @@ async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): P
 
 /** {@link readAllBranchRecords}, none when it can't be read. */
 const readBranchRecords = (repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> =>
+  // oxlint-disable-next-line branchkit/no-error-as-empty -- a listing: worktree-records.ts decides what is dropped
   readAllBranchRecords(repoDir, knownCommonDir).catch(() => new Map());
 
 /** The link of `branch` in the primary checkout: its id in the place of a token, and its database. Null while it works on the base. */

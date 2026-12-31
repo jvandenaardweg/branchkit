@@ -1,6 +1,7 @@
 /**
  * The screen `init` draws below the prompt: a list to choose from, a line to type in, and what is going on.
  */
+import { codeOf, CodedError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 
 import { editField, type Field } from "../../field";
@@ -152,7 +153,7 @@ export async function withProgress(terminal: Terminal, title: string, work: (onE
       }
     });
   } catch (error) {
-    throw new Error(failureText(error, activity).replace(/^error: /, ""), { cause: error });
+    throw new CodedError(failureText(error, activity).replace(/^error: /, ""), { cause: error, code: codeOf(error) });
   } finally {
     clearInterval(ticker);
     screen.draw([""]);

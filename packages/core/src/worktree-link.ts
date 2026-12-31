@@ -313,7 +313,10 @@ export function matchWorktreeDb(
   if (branchOverride === undefined && token !== null) {
     const linked = dbs.filter((db) => db.meta.worktreeToken === token && !db.usedElsewhere);
     const onBranch = linked.filter((db) => (branchNow(db.meta, localBranches) ?? null) === identity.branch);
-    const current = onBranch.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch) ?? onBranch[0];
+    const underName = onBranch.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch);
+    // A branch can get the name of one that was deleted, whose database is still here: then the ids tell which one is its own.
+    const isOfDeleted = underName?.meta.worktreeBranchId !== undefined && byId !== undefined && onBranch.includes(byId);
+    const current = (isOfDeleted ? byId : underName) ?? onBranch[0];
 
     if (!current && identity.branch === null && linked.length > 1) {
       // Each belongs to a branch this worktree had checked out, and nothing says which one is meant.

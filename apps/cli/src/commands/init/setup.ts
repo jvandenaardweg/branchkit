@@ -464,6 +464,7 @@ export class Setup {
         return old;
       });
     } catch {
+      // oxlint-disable-next-line branchkit/no-error-as-empty -- best effort, as above
       return [];
     }
   }

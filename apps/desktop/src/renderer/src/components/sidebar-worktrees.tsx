@@ -57,7 +57,9 @@ function SidebarWorktreeRow({
       <span className="flex min-w-0 items-center gap-2">
         <StatusDot title={item.dot.title} tone={item.dot.tone} />
         <span className={cn("min-w-0 flex-1 truncate text-sm", selected ? "text-foreground" : "text-muted-foreground")}>{item.title}</span>
-        {item.shortcutHint ? <kbd className="shrink-0 font-mono text-[10px] text-faint">{item.shortcutHint}</kbd> : null}
+        {item.shortcutHint ? (
+          <kbd className={cn("shrink-0 font-mono text-[10px]", selected ? "text-muted-foreground" : "text-faint")}>{item.shortcutHint}</kbd>
+        ) : null}
       </span>
       <span className={cn("truncate pl-4 text-xs tabular-nums", item.gitStats.tone === "muted" ? "text-muted-foreground" : "text-faint")}>
         {item.gitStats.label}

@@ -7,7 +7,8 @@ import { homedir } from "node:os";
 
 import { tableKey } from "@branchkit/core/data-diff";
 import { readDbMeta } from "@branchkit/core/db-meta";
-import { messageOf, RefusalError } from "@branchkit/core/errors";
+import { CodedError, messageOf, RefusalError } from "@branchkit/core/errors";
+import { onAbort } from "@branchkit/core/on-abort";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
 import { findRows, searchTexts, wordsOf } from "../about";
@@ -348,7 +349,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     ticker ??= setInterval(draw, FRAME_MS);
 
     const givenUp = new Promise<never>((_, reject) => {
-      signal?.addEventListener("abort", () => reject(signal.reason as Error));
+      onAbort(signal, () => reject(signal?.reason as Error));
     });
 
     try {
@@ -495,7 +496,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         toolsIssue = context.toolsIssue();
 
         if (toolsIssue) {
-          throw new Error(`${command} finished, but ${toolsIssueText(toolsIssue)}`);
+          throw new CodedError(`${command} finished, but ${toolsIssueText(toolsIssue)}`, { code: "NO_PG_TOOLS" });
         }
 
         return "installed the Postgres client tools — backup and promote can run now";

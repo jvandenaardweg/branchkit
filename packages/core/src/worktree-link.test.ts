@@ -680,6 +680,21 @@ describe("a branch's id", () => {
     });
   });
 
+  it("keeps a branch on its own database when it gets the name of one that was deleted, in the same worktree", () => {
+    const left = db("app_dev_feature_login", {
+      ...MADE,
+      worktreeBranch: "feature/login",
+      worktreeBranchId: "br_dddddddddddd",
+      worktreeToken: T1,
+    });
+
+    expect(matchWorktreeDb(wt("feature/login"), [left, old()], context(renamed, [[T1, "feature/login"]]), NAMING)).toEqual({
+      dbName: "app_dev_feature_a",
+      kind: "linked",
+      renamedFrom: "feature/a",
+    });
+  });
+
   it("keeps a renamed worktree on its database although the old name is another branch now", () => {
     const now = context(renamed, [
       [T1, "feature/login"],

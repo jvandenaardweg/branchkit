@@ -30,7 +30,8 @@ branchkit init
 ```
 
 That adds two things. The first is a short note about the database in your project's `AGENTS.md` or `CLAUDE.md`, which agents
-read in every session. Commit it, and your team has it too. The second lets Claude Code run [a few safe
+read in every session. It tells them to ask you first, and to run `branchkit skill`, which prints the skill. So it also works
+for an agent that doesn't have it. Commit the note, and your team has it too. The second lets Claude Code run [a few safe
 commands](#what-claude-code-may-run-without-asking) without asking you each time.
 
 ## What a session looks like
@@ -147,7 +148,7 @@ as `branchkit update` may leave it as it is.
 ### What Claude Code may run without asking
 
 `branchkit init` adds rules to `~/.claude/settings.json` for commands that can't lose anything: `new`, `use-base`, `env`,
-`status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and `update --check`, bare or with `--json`.
+`status`, `check`, `diff`, `ls`, `tree`, `skill`, `checkpoint ls`, `changelog` and `update --check`, bare or with `--json`.
 
 Claude Code still asks for everything that drops or replaces data, and for `run`, which can start any command. It also asks
 for other options, because `--url` or `--worktree` would point a command somewhere else. There is one exception. If you

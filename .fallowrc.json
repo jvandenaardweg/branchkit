@@ -10,6 +10,7 @@
     { "file": "apps/desktop/src/shared/api.ts", "exports": ["AssertContractKeysAreIpcChannels"] },
     { "file": "apps/desktop/src/renderer/src/routes/**", "exports": ["*"] }
   ],
+  "ignoreBinaries": ["psql"],
   "health": { "maxCognitive": 25 },
   "rules": {
     "unused-file": "error",

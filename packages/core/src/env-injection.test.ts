@@ -456,6 +456,19 @@ describe("files a connection string must not be written to", () => {
     expect(envFileProblem(dir, ":/t.env")).toBe(":/t.env is tracked by git, so the database password would be committed");
   });
 
+  it("refuses when git was ended before it could say anything", async () => {
+    const dir = await tmp();
+
+    await writeFile(join(dir, "git"), "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${dir}:${process.env.PATH}`);
+
+    try {
+      expect(() => envFileProblem(dir, ".env.local")).toThrow(/^git was ended before it could say whether .*\.env\.local is tracked/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("sees that a submodule tracks or ignores a file, and that git tracks one whose folder is gone", async () => {
     const [dir, api] = [await repo(), await repo()];
 

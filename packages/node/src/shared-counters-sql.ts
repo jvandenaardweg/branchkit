@@ -137,7 +137,10 @@ export const LINK_SQL = [
   ["connect(text, text) RETURNS text", "dblink_connect"],
   ["ask(text, text) RETURNS SETOF record", "dblink_record"],
   ["disconnect(text) RETURNS text", "dblink_disconnect"],
-].map(([signature, symbol]) => `CREATE FUNCTION pg_catalog.branchkit_${signature} LANGUAGE c STRICT AS '$libdir/dblink', '${symbol}'`);
+].map(
+  ([signature, symbol]) =>
+    `CREATE FUNCTION pg_catalog.branchkit_${signature} LANGUAGE c STRICT AS '$libdir/dblink', ${quoteLiteral(symbol)}`
+);
 
 /** Asks the base. Null when that is not possible, and then it is not tried again for some seconds. */
 const askSql = (target: string): string =>

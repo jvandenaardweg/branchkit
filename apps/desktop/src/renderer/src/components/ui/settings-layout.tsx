@@ -1,8 +1,9 @@
 import { Badge, DOT_TONES } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
-import { FieldControlProvider } from "@branchkit/ui/components/labeled-field";
+import { FieldControlProvider, useFieldControl } from "@branchkit/ui/components/labeled-field";
+import { Switch } from "@branchkit/ui/components/switch";
 import { cn } from "@branchkit/ui/lib/utils";
-import { type ComponentType, type ReactNode, type SVGProps, useId } from "react";
+import { type ComponentProps, type ComponentType, type ReactNode, type SVGProps, useId } from "react";
 
 import { isMac } from "../../lib/platform";
 import { CheckIcon, XIcon } from "../icons";
@@ -170,6 +171,9 @@ export function SettingRow({ label, description, control, footer, layout = "inli
     </div>
   );
 }
+
+/** The switch of a {@link SettingRow}, with its label and its description. */
+export const SettingSwitch = (props: ComponentProps<typeof Switch>) => <Switch {...props} {...useFieldControl()} />;
 
 /** Autosave status pill: idle renders nothing, saving/saved/error are small text/Badge indicators. */
 export function SaveStatus({ state }: { state: SaveState }) {

@@ -3,6 +3,7 @@ import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { Prisma8MigrationAdapter } from "@branchkit/core/adapters/prisma-8";
+import { CodedError } from "@branchkit/core/errors";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 
 /** The schema that Prisma is told in `?schema=` of the connection string. */
@@ -29,7 +30,7 @@ export function buildMigrationAdapter(migration: MigrationSettings, connectionSt
       // Exhaustiveness guard: a new MigrationSettings variant fails to compile here.
       const unhandled: never = migration;
 
-      throw new Error(`unknown migration type ${JSON.stringify(unhandled)}`);
+      throw new CodedError(`unknown migration type ${JSON.stringify(unhandled)}`, { code: "FAILED" });
     }
   }
 }

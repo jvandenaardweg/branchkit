@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { CodedError } from "@branchkit/core/errors";
+import { onAbort } from "@branchkit/core/on-abort";
 import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 
 import { linuxPids, orElse } from "./connections";
@@ -93,7 +94,7 @@ export function runCommand(command: string[], env: NodeJS.ProcessEnv, stop?: Abo
     process.on("SIGTERM", forward).on("SIGHUP", forward).on("SIGINT", interrupt);
     let stopped: Promise<void> | undefined;
 
-    stop?.addEventListener("abort", () => {
+    onAbort(stop, () => {
       // Where the other processes can't be listed, only the command itself.
       stopped = child.pid === undefined ? undefined : stopTree(child.pid).catch(() => void child.kill());
     });

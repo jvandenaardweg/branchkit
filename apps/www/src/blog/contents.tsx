@@ -125,6 +125,7 @@ export function BarList({ id, label, className, says, children }: BarListProps) 
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} ref={button}>
         {says}
       </button>
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the links in it work with the keyboard */}
       <div className="list fades" id={id} hidden={!open} data-more={more} ref={list} onClick={() => setOpen(false)}>
         {children}
       </div>

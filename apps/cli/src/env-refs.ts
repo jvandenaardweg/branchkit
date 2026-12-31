@@ -538,7 +538,7 @@ interface RunEnv {
 }
 
 /** What a URL says, in the variables that Postgres' own programs and most drivers go by for what they are not told. */
-function libpqVariables(url: string): Record<string, string> {
+export function libpqVariables(url: string): Record<string, string> {
   const { hostname, password, pathname, port, username } = new URL(url);
 
   const said = {

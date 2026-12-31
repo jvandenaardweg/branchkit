@@ -23,7 +23,7 @@ import { useToast } from "./ui/toast";
 const SQL_THEME: PrismTheme = {
   plain: { color: "var(--foreground)" },
   styles: [
-    { types: ["keyword"], style: { color: "var(--purple)" } },
+    { types: ["keyword"], style: { color: "var(--purple-bright)" } },
     { types: ["string", "char", "variable"], style: { color: "var(--green)" } },
     { types: ["number", "boolean"], style: { color: "var(--amber-bright)" } },
     { types: ["comment"], style: { color: "var(--muted-foreground)", fontStyle: "italic" } },
@@ -370,9 +370,9 @@ function SqlBlock({ statements }: { statements: SqlStatement[] }) {
   const toast = useToast();
 
   const copy = async () => {
-    const ok = await copyText(code);
-
-    toast(ok ? { title: "SQL copied" } : { description: "Could not copy the SQL to the clipboard.", title: "Copy failed", type: "error" });
+    if (await copyText(code)) {
+      toast({ title: "SQL copied" });
+    }
   };
 
   return (

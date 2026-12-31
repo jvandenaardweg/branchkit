@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import { finished, pipeline } from "node:stream/promises";
 
-import { messageOf } from "@branchkit/core/errors";
+import { CodedError, messageOf } from "@branchkit/core/errors";
 import type { SnapshotSync } from "@branchkit/core/pg-ports";
 import { type Client, escapeLiteral, type QueryResultRow } from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
@@ -265,15 +265,15 @@ function copiedWhole({ altered, columns, fresh, key, total }: Changed): boolean 
 export function assertSyncable(tables: Table[], changed: Changed[]): void {
   for (const { columns, kind, name, triggers } of changed) {
     if (kind === "large objects") {
-      throw new Error("large objects changed");
+      throw new CodedError("large objects changed", { code: "SNAPSHOT_FAILED" });
     }
 
     if (triggers) {
-      throw new Error(`${name} has a trigger that always fires`);
+      throw new CodedError(`${name} has a trigger that always fires`, { code: "SNAPSHOT_FAILED" });
     }
 
     if (columns.length === 0) {
-      throw new Error(`${name} has no columns to copy`);
+      throw new CodedError(`${name} has no columns to copy`, { code: "SNAPSHOT_FAILED" });
     }
   }
 
@@ -281,7 +281,7 @@ export function assertSyncable(tables: Table[], changed: Changed[]): void {
   const copied = changed.reduce((sum, table) => sum + (copiedWhole(table) ? table.size : (table.size * table.fresh) / table.total), 0);
 
   if (copied > LARGE_BYTES && copied * 3 > total) {
-    throw new Error("more than a third of the data changed");
+    throw new CodedError("more than a third of the data changed", { code: "SNAPSHOT_FAILED" });
   }
 }
 
@@ -348,7 +348,7 @@ async function viewBase(base: Client, since: Point, readSchema: () => Promise<st
   const next = BigInt(now.next);
 
   if (isOutdated(since, now.database, next)) {
-    throw new Error("base was replaced");
+    throw new CodedError("base was replaced", { code: "SNAPSHOT_FAILED" });
   }
 
   const { rows: tables } = await base.query<Table>(tablesSql((xmin) => freshSql(xmin, since.xid, next)));
@@ -357,7 +357,7 @@ async function viewBase(base: Client, since: Point, readSchema: () => Promise<st
   const schema = await readSchema();
 
   if (schema !== since.schema) {
-    throw new Error("base's schema changed");
+    throw new CodedError("base's schema changed", { code: "SNAPSHOT_FAILED" });
   }
 
   return { isFresh: freshSql("t.xmin", since.xid, next), now: { database: now.database, schema, xid: BigInt(now.xid) }, tables };
@@ -369,7 +369,7 @@ async function updateOnce(base: Client, snapshot: Client, since: Point, readSche
 
   // Triggers and foreign keys stay quiet: base has done their work already. Refused, before anything slow, without a superuser.
   await snapshot.query("SET LOCAL session_replication_role = replica").catch(() => {
-    throw new Error("copying only the changed rows needs a superuser");
+    throw new CodedError("copying only the changed rows needs a superuser", { code: "SNAPSHOT_FAILED" });
   });
 
   await snapshot.query("SET LOCAL synchronous_commit = off");

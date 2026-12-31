@@ -174,6 +174,7 @@ export function readRow(
     return {
       pkColumns,
       // The key as Postgres writes it: `042` finds row 42.
+      // oxlint-disable-next-line branchkit/no-json-cast -- our own query made it
       row: found ? { base: old?.[1] ?? null, pk: namedKey(pkColumns, JSON.parse(found[0]) as string[]), worktree: now?.[1] ?? null } : null,
     };
   });
