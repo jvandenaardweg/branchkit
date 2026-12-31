@@ -141,6 +141,7 @@ suite("a branch that is given by name", () => {
     // A table that only the other branch has.
     await sql(own, "CREATE TABLE fresh (id int PRIMARY KEY)");
     expect(await table("fresh", "feature", ...atHotfix)).toEqual(await table("feature", "fresh", ...atHotfix));
+    expect((await cli(["diff", "--table", "nowhere", "feature", ...atHotfix])).err).toContain("has a table nowhere");
     expect((await cli(["diff", "nowhere", "feature", ...atHotfix])).err).toContain(`neither shop nor ${own} has a table nowhere`);
   }, 120_000);
 
