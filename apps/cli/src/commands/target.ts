@@ -46,7 +46,7 @@ export const holderOf = ({ named }: Named): string => named ?? "this worktree";
 
 /** A command about that same checkout, for who is where this one was typed. */
 export const sameBranch = (command: string, { named }: Named): string =>
-  `branchkit ${command}${named === undefined ? "" : ` ${command === "use-base" ? "--worktree " : ""}${quoted(named)}`}`;
+  `branchkit ${command}${named === undefined ? "" : ` ${quoted(named)}`}`;
 
 /** What to say of each database that a deleted branch left in this worktree, while that has none of its own. */
 export const leftOverLines = ({ leftOver = [] }: Checkout, target: Named = {}): string[] =>
@@ -95,6 +95,10 @@ export async function withTarget<T>(
 /** What to say of the branches that have a database. */
 const havingOne = (branches: string[]): string =>
   branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
+
+/** For a branch that has no database to `verb`. `branches`: those that have one. */
+export const noBranchDb = (name: string, verb: string, branches: string[]): RefusalError =>
+  new RefusalError(`branch "${name}" has no database to ${verb}\n${havingOne(branches)}`, { code: "NO_DATABASE" });
 
 /** A branch that a command was given by name. */
 export interface NamedBranch {
@@ -168,6 +172,21 @@ export async function findNamed(globals: Globals, name: string, makes = false): 
     : found;
 }
 
+/** `globals` for the folder of the branch `name`, or without a name for the one they are about. Refuses a branch that is in no folder. */
+export async function atBranch(globals: Globals, name: string | undefined, makes?: boolean): Promise<Globals & { place: RepoPlace }> {
+  if (name === undefined) {
+    return { ...globals, place: globals.place ?? (await locateRepo(folderOf(globals))) };
+  }
+
+  const { alone, named, place } = await findNamed(globals, name, makes);
+
+  if (alone !== null) {
+    throw notCheckedOut(named, `has the database ${alone}, but `);
+  }
+
+  return { ...globals, named, place };
+}
+
 /**
  * {@link withTarget} in the folder of the branch `name`, from any folder; without a name in this one. A branch that has a
  * database and no folder is for `onDb`, and refused without that.
@@ -179,21 +198,15 @@ export async function onBranch<T>(
   fn: (target: Target) => Promise<T>,
   { makes, onDb }: { makes?: boolean; onDb?: (context: CliContext, dbName: string) => Promise<T> } = {}
 ): Promise<T> {
-  if (name === undefined) {
-    return withTarget(globals, io, fn);
+  if (name === undefined || onDb === undefined) {
+    return withTarget(await atBranch(globals, name, makes), io, fn);
   }
 
   const { alone, named, place } = await findNamed(globals, name, makes);
 
-  if (alone === null) {
-    return withTarget({ ...globals, place }, io, fn, named);
-  }
-
-  if (onDb === undefined) {
-    throw notCheckedOut(named, `has the database ${alone}, but `);
-  }
-
-  return withContext({ ...globals, place }, progress(io), (context) => onDb(context, alone));
+  return alone === null
+    ? withTarget({ ...globals, place }, io, fn, named)
+    : withContext({ ...globals, place }, progress(io), (context) => onDb(context, alone));
 }
 
 /**
@@ -305,8 +318,12 @@ export async function envWarnings(target: Target, expected: string): Promise<str
 }
 
 /** The command that points the env files of a checkout to `expected`, the database it uses. */
+export const pointingTo = (expected: string, baseDbName: string, named: Named): string =>
+  `\`${sameBranch(expected === baseDbName ? "use-base" : "new", named)}\``;
+
+/** {@link pointingTo}, and what that does. */
 export const pointBack = (expected: string, baseDbName: string, named: Named = {}): string =>
-  `\`${sameBranch(expected === baseDbName ? "use-base" : "new", named)}\` points ${holderOf(named)} to ${expected}`;
+  `${pointingTo(expected, baseDbName, named)} points ${holderOf(named)} to ${expected}`;
 
 /** The database this checkout uses. While that is undecided it refuses with the question: off a terminal the reader is an agent, which puts it to its user, if there is one. */
 export async function decidedDb(target: Target, io: Io): Promise<string> {
@@ -432,5 +449,5 @@ export async function namedBranchDb(
 
   throw (await isBaseName(context, name))
     ? new RefusalError(`this checkout works on ${context.naming.baseDbName} itself. ${words.base}`, { code: "PRIMARY_CHECKOUT" })
-    : new RefusalError(`branch "${name}" has no database to ${words.verb}\n${havingOne(branches)}`, { code: "NO_DATABASE" });
+    : noBranchDb(name, words.verb, branches);
 }

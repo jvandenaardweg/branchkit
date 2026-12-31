@@ -1641,7 +1641,7 @@ suite("standalone CLI against a real Postgres", () => {
 
       expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
 
-      const { code, json } = await cli("promote", "--undo", "--yes", ...at);
+      const { code, json } = await cli("undo", "--yes", ...at);
 
       expect({ code, json }).toEqual({
         code: 0,
@@ -2052,7 +2052,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       expect(declined).toMatchObject({ code: 0, out: "" });
 
       expect(declined.err).toContain(
-        `This writes these changes to ${BASE}. \`branchkit merge --undo prices\` takes them back.\nMerge is experimental.\naborted`
+        `This writes these changes to ${BASE}. \`branchkit undo prices\` takes them back.\nMerge is experimental.\naborted`
       );
 
       expect(declined.err).not.toContain("--plan");
@@ -2114,12 +2114,12 @@ warning: ${stayBehind}`,
 
       const taken = [{ deleted: 1, inserted: 0, table: "item", updated: 2 }];
 
-      expect(await mergeIn(main, "--list")).toMatchObject({
+      expect(await cli("undo", "--list", "--worktree", main, "--url", uriFor(BASE))).toMatchObject({
         code: 0,
-        json: { merges: [{ from: branchDb, into: BASE, mergedAt: expect.any(String), tables: taken }] },
+        json: { promote: null, merges: [{ from: branchDb, into: BASE, mergedAt: expect.any(String), tables: taken }] },
       });
 
-      expect(await mergeIn(main, "--undo", "--yes")).toMatchObject({
+      expect(await cli("undo", "--yes", "--worktree", main, "--url", uriFor(BASE))).toMatchObject({
         code: 0,
         json: { from: branchDb, into: BASE, tables: [{ deleted: 0, inserted: 1, table: "item", updated: 2 }], undone: true },
       });
@@ -2241,7 +2241,7 @@ warning: ${stayBehind}`,
     it("brings what the base changed into a branch, with `sync` or as git would say it", async () => {
       const { err } = await mergeText(worktree, false, "main", "--take", "item:2=branch");
 
-      expect(err).toContain(`This writes these changes to ${branchDb}. \`branchkit sync --undo\` takes them back.\nSync is experimental.`);
+      expect(err).toContain(`This writes these changes to ${branchDb}. \`branchkit undo\` takes them back.\nSync is experimental.`);
       expect(err).not.toContain("branchkit promote");
       const result = await mergeIn(worktree, "main", "--take", "item:2=branch", "--yes");
 
@@ -2966,12 +2966,6 @@ warning: ${stayBehind}`,
 
   it("has run every command that docs/json-output.md gives the JSON of", () => {
     // These have a test elsewhere.
-    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual([
-      "describe",
-      "prune",
-      "update",
-      "changelog",
-      "uninstall",
-    ]);
+    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["describe", "prune", "update", "uninstall"]);
   });
 });

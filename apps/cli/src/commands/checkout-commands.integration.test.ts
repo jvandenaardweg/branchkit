@@ -209,6 +209,57 @@ suite("the commands of a checkout when something is off", () => {
     }, 60_000);
   });
 
+  describe("status --wait", () => {
+    it("waits for an app, and fails unless it is on the database of the branch", async () => {
+      const [waited] = await Promise.all([
+        inFeature(["status", "--wait", "20"]),
+        new Promise((resolve) => {
+          setTimeout(resolve, 600);
+        }).then(() => app(project.feature, own)),
+      ]);
+
+      expect(waited).toMatchObject({
+        code: 0,
+        err: expect.stringContaining("waiting up to 20s for an app"),
+        out: expect.stringMatching(new RegExp(`App +✓ node.* uses ${own}`)),
+      });
+
+      // On the base, that same app is not the one of this worktree.
+      expect(await cli(["status", "--wait", "0.3", "--worktree", project.repo])).toMatchObject({
+        code: 1,
+        out: expect.stringContaining("✗ none connected in 0.3s: start your app"),
+      });
+    }, 60_000);
+
+    it("says what to do for an app on another database, which only fails with --wait", async () => {
+      vi.stubEnv("PGAPPNAME", runTag(own));
+      await app(project.feature, "shop");
+      const line = `uses shop, not ${own}: run \`branchkit new\` and restart it, or start it with \`branchkit run <command>\``;
+
+      expect(await inFeature(["status"])).toMatchObject({ code: 0, out: expect.stringContaining(line) });
+      expect(await inFeature(["status", "--wait", "5"])).toMatchObject({ code: 1, out: expect.stringContaining(line) });
+      const { code, out } = await inFeature(["status", "--wait", "5", "--json"]);
+
+      expect({ code, json: JSON.parse(out) }).toMatchObject({
+        code: 1,
+        json: { apps: { state: "wrong", wrong: ["shop"] }, database: own },
+      });
+    }, 60_000);
+
+    it("does not wait where there is no database to be right about, or no folder that an app can run in", async () => {
+      const undecided = await cli(["status", "--wait", "60", "--worktree", project.hotfix]);
+
+      expect(undecided).toMatchObject({ code: 1, out: expect.stringContaining("Create one: branchkit new") });
+      expect(undecided.err).not.toContain("waiting");
+      git("worktree", "remove", "--force", project.feature);
+
+      expect(await cli(["status", "feature", "--wait", "60", "--worktree", project.repo])).toMatchObject({
+        code: 2,
+        err: expect.stringContaining(`feature has the database ${own}, but is not checked out in any folder`),
+      });
+    }, 60_000);
+  });
+
   it("env and check know a database of the user that is named like a branch's", async () => {
     await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
     appendFileSync(join(project.feature, ".env"), `TEST_DATABASE_URL=${uriFor("shop_dev_test")}\n`);
@@ -579,7 +630,7 @@ suite("the commands of a checkout when something is off", () => {
 
       expect(await cli(["new", "--from", "report", "--worktree", ours])).toMatchObject({ code: 2 });
 
-      for (const verb of ["reset", "rm", "sync"]) {
+      for (const verb of ["reset", "rm", "sync", "undo"]) {
         expect(await cli([verb, "shop_dev_report", "--yes", "--worktree", project.repo]), verb).toMatchObject({
           code: 2,
           err: "error: shop_dev_report belongs to another clone of this repository",
@@ -692,7 +743,7 @@ suite("the commands of a checkout when something is off", () => {
       const promoted = await inFeature(["promote"], true);
 
       expect(promoted.out).toMatch(
-        /^promoted shop_dev_feature into shop\n {2}the old shop is kept as (\S+)\n {2}To go back to it: branchkit promote --undo$/
+        /^promoted shop_dev_feature into shop\n {2}the old shop is kept as (\S+)\n {2}To go back to it: branchkit undo$/
       );
 
       const backup = (await dbNames()).find((name) => name.includes("_bak_"));

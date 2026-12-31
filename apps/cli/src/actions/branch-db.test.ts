@@ -334,6 +334,8 @@ describe("what is done to one that is there", () => {
     await chooseBase(context, await here(path));
     expect(await here(path)).toMatchObject({ state: "base" });
     await createBranchDb(context, await here(path));
+    await expect(chooseBase(context, await here(path))).rejects.toThrow("feat has its own database, shop_dev_feat");
+    git("-C", path, "checkout", "-q", "--detach");
     await expect(chooseBase(context, await here(path))).rejects.toThrow("this worktree has its own database, shop_dev_feat");
   });
 });

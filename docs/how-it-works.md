@@ -62,10 +62,10 @@ moment, and an app that can't handle that has to start again:
 |---|---|
 | `checkpoint save`, `checkpoint restore`, `reset` | The database of the branch. |
 | `new --from <branch>` | The database that it copies. |
-| `rm`, `uninstall` | The databases that it drops. |
-| `promote`, `promote --undo`, putting a backup back | Your dev database. |
+| `rm`, `uninstall` | The databases that they drop. |
+| `promote`, `undo` of a promote, putting a backup back | Your dev database. |
 
-`new`, `diff`, `merge`, `sync`, their `--undo` and `checkpoint rm` close none. `prune` leaves a database alone when something
+`new`, `diff`, `merge`, `sync`, the `undo` of those two and `checkpoint rm` close none. `prune` leaves a database alone when something
 is connected to it.
 
 ## The databases on your server
@@ -132,7 +132,7 @@ checks which database your running app really uses.
 | Capability | A hosted database | Other local tools | Branchkit |
 |---|---|---|---|
 | Shows whether a branch's migrations match main | Often compares the tables instead | Rarely | Yes, for Prisma and Drizzle |
-| Checks which database a running app uses | Rarely | Some check the env file, not the app | Yes, within [its limits](find-branches.md#what-check-cant-see) |
+| Checks which database a running app uses | Rarely | Some check the env file, not the app | Yes, within [its limits](find-branches.md#what-status-cant-see) |
 | A branch starts with your real data | Many copy it, others start empty or from a seed | Many copy it, others start from a seed | Yes, as it is now |
 | A database per branch, all at once | Yes | Many do, others swap one in at a time | Yes, one per worktree |
 | Your own migrations run unchanged | Yes | Yes, with most | Yes |

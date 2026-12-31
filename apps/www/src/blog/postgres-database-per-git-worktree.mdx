@@ -194,11 +194,13 @@ branchkit new
 Install the packages in the new folder, start the app on its own port, and open a page there. Then open a second terminal in the same folder, and ask Branchkit which database the app really uses:
 
 ```sh
-branchkit check
+branchkit status
 ```
 
+The line `App` has the answer:
+
 ```ansi
-\e[32m✓\e[0m shop_dev_add_sale is what this worktree really uses
+  \e[2mApp\e[0m          \e[32m✓\e[0m node (pid 13939) uses shop_dev_add_sale
 ```
 
 <Figure of="own-copies" title="Every branch has its own copy">
@@ -228,7 +230,7 @@ shop_dev_add_sale into shop_dev
   products  \e[33m2 changed\e[0m
 ```
 
-After your yes, it ends with `merged shop_dev_add_sale into shop_dev`. What was added to your dev database in the meantime stays there. If both sides changed the same price, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes the merge back.
+After your yes, it ends with `merged shop_dev_add_sale into shop_dev`. What was added to your dev database in the meantime stays there. If both sides changed the same price, you choose which one to keep. And if you change your mind, `branchkit undo` takes the merge back.
 
 Merging data is still experimental. A new row can stay behind, for example, when your dev database already used its id for another one. The [documentation about merging](/docs/merge) says what to do then.
 

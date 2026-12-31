@@ -330,9 +330,11 @@ export async function chooseBase(context: CliContext, checkout: Checkout): Promi
   const { baseDbName } = context.naming;
 
   if (checkout.state === "own") {
-    throw new RefusalError(`this worktree has its own database, ${checkout.dbName} — \`branchkit rm\` drops it first`, {
-      code: "HAS_OWN_DATABASE",
-    });
+    // By the name of the database: the branch can be another one than that of the folder the command runs in.
+    throw new RefusalError(
+      `${branch ?? "this worktree"} has its own database, ${checkout.dbName} — \`branchkit rm ${checkout.dbName}\` drops it first`,
+      { code: "HAS_OWN_DATABASE" }
+    );
   }
 
   // Not its state: that is not "primary" while the branch still has a record of a database that is gone.

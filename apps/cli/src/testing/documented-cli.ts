@@ -46,12 +46,26 @@ function parseShape(text: string): Shape {
 
 const page = readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "docs", "json-output.md"), "utf8");
 
-/** The block below the heading of a command, by its name with its arguments: `diff <table>`. One heading can name several commands. */
+/**
+ * The block below the heading of a command, by its name with its arguments: `diff <table>`. One heading can name several commands,
+ * and a command whose result depends on what it did has several headings: `undo` of a promote.
+ */
 export const documented = new Map(
   [...page.matchAll(/^#### (.+)\n\n```text\n(\{[^`]*\})\n```$/gm)].flatMap(([, names, shape]) =>
-    [...names.matchAll(/`([^`]+)`/g)].map(([, name]) => [name, parseShape(shape)] as const)
+    [...names.matchAll(/`([^`]+)`( of a \w+)?/g)].map(([, name, what = ""]) => [`${name}${what}`, parseShape(shape)] as const)
   )
 );
+
+/** What the commands and options of earlier versions print, which are not on that page any more. */
+const OLD_SHAPES = [
+  ...["merge", "sync"].flatMap((verb) => [
+    [`${verb} --undo`, documented.get("undo of a merge") as Shape] as const,
+    [`${verb} --list`, parseShape("{merges: [{from, into, mergedAt, tables}]}")] as const,
+  ]),
+  ["promote --undo", documented.get("undo of a promote") as Shape] as const,
+  ["check", parseShape("{state, database, wrong, clients, settings: [{key, file, database, branch}]}")] as const,
+  ["changelog", parseShape("{from, to, changes: [{version, date, breaking, sections}]}")] as const,
+];
 
 /** Where `value` has other keys than `shape`. */
 function mismatches(shape: Shape, value: unknown, path = ""): string[] {
@@ -102,7 +116,7 @@ function check(argv: string[], code: number, printed: string[]): void {
     : // Bare `branchkit` prints the list.
       (words.find((word) => VERBS.has(word)) ?? (words.length === 0 ? "ls" : undefined));
 
-  const shapes = [...documented].filter(([name]) => name === verb || name.startsWith(`${verb} `));
+  const shapes = [...documented, ...OLD_SHAPES].filter(([name]) => name === verb || name.startsWith(`${verb} `));
   const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
 
   if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {
@@ -120,7 +134,7 @@ function check(argv: string[], code: number, printed: string[]): void {
   }
 }
 
-const VERBS = new Set([...documented.keys()].map((name) => name.split(" ")[0]));
+const VERBS = new Set([...documented, ...OLD_SHAPES].map(([name]) => name.split(" ")[0]));
 /** A script has no use for what these print, so docs/json-output.md leaves it out. */
 const FOR_PEOPLE = new Set(["config", "feedback", "hook"]);
 /** Their stdout is not theirs, or not a result. */
