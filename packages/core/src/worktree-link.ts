@@ -58,6 +58,7 @@ export interface WorktreeIdentity {
 export interface WorktreeLink {
   worktreeBranch?: string;
   worktreeBranchId?: string;
+  worktreeClones?: string;
   worktreePath: string;
   worktreeRepo?: string;
   worktreeToken: string;
@@ -100,11 +101,42 @@ export function linkedRepo(meta: DbMeta, link: WorktreeLink): string | undefined
   return meta.worktreeRepo !== undefined && meta.worktreeRepo === link.worktreeRepo ? link.worktreeRepo : SEVERAL_REPOS;
 }
 
+/** The clones that have used a database, each as a `worktreeRepo`; null when that is not known. */
+export function clonesOf({ worktreeClones, worktreeRepo }: DbMeta): string[] | null {
+  if (worktreeRepo !== SEVERAL_REPOS) {
+    return worktreeRepo === undefined ? null : [worktreeRepo];
+  }
+
+  try {
+    const clones: unknown = JSON.parse(worktreeClones ?? "");
+
+    return Array.isArray(clones) ? clones.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `worktreeClones` of a database with `meta` once `link` is recorded on it. One that is not known stays that way. */
+function linkedClones(meta: DbMeta, link: WorktreeLink): string | undefined {
+  const known = clonesOf(meta);
+
+  if (known === null || link.worktreeRepo === undefined || linkedRepo(meta, link) !== SEVERAL_REPOS) {
+    return undefined;
+  }
+
+  return JSON.stringify([...new Set([...known, link.worktreeRepo])]);
+}
+
 /** What to record of `link` on a database with `meta`. An id that is not known now is kept while the branch is the same. */
 export function recordedLink(meta: DbMeta, link: WorktreeLink): WorktreeLink {
   const known = meta.worktreeBranch === link.worktreeBranch ? meta.worktreeBranchId : undefined;
 
-  return { ...link, worktreeBranchId: link.worktreeBranchId ?? known, worktreeRepo: linkedRepo(meta, link) };
+  return {
+    ...link,
+    worktreeBranchId: link.worktreeBranchId ?? known,
+    worktreeClones: linkedClones(meta, link),
+    worktreeRepo: linkedRepo(meta, link),
+  };
 }
 
 /** Whether `meta` already carries exactly this link. */

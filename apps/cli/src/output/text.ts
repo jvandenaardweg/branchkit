@@ -2,6 +2,7 @@
  * What everything printed has in common: how an age, a path and a name from a database are written, and where a line breaks.
  */
 import type { DbMeta } from "@branchkit/core/db-meta";
+import type { OtherUse } from "@branchkit/node/other-clones";
 
 import { painter, takeEnd, takeStart, textWidth } from "./text-width";
 
@@ -130,4 +131,15 @@ export function leftBehindText(dbName: string, { leftBehind }: Pick<DbMeta, "lef
   const isOne = leftBehind === "1";
 
   return `${leftBehind} ${isOne ? "row is" : "rows are"} only in ${dbName}: the last merge into ${base} left ${isOne ? "it" : "them"} behind`;
+}
+
+/** Who in another clone still works with `dbName`, for who is about to drop it; null when nobody does. */
+export function otherUseText(dbName: string, use: OtherUse | "unsure" | null, home: string): string | null {
+  if (use === null) {
+    return null;
+  }
+
+  return use === "unsure"
+    ? `another clone of this repository may still use ${dbName}`
+    : `another clone of this repository still uses ${dbName}: ${tilde(use.path, home)}${use.branch === null ? "" : ` (${use.branch})`}`;
 }

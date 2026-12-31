@@ -71,6 +71,8 @@ export interface DbMeta {
   worktreeBranch?: string;
   /** On a worktree DB: the id that branch carries, by which it is found after a rename (see branch-id.ts). */
   worktreeBranchId?: string;
+  /** On a worktree DB whose `worktreeRepo` is `SEVERAL_REPOS`: which clones have used it, as JSON. Not there when a version before it wrote that. */
+  worktreeClones?: string;
   /** On a worktree DB: its worktree's root directory when the link was last written. */
   worktreePath?: string;
   /**
@@ -123,6 +125,7 @@ const FIELDS = {
     "startPoint",
     "worktreeBranch",
     "worktreeBranchId",
+    "worktreeClones",
     "worktreePath",
     "worktreeRemovedAt",
     "worktreeRepo",

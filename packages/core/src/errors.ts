@@ -76,6 +76,7 @@ export const ERROR_CODES = [
   "UNREACHABLE_SERVER",
   "UPDATE_FAILED",
   "USAGE",
+  "USED_ELSEWHERE",
   "WRONG_CHECKOUT",
 ] as const;
 

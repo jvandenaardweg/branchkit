@@ -447,7 +447,12 @@ export function buildProgram(io: Io): Command {
   program
     .command("rm [branch]")
     .description("drop a branch's database and its checkpoints. Asks first. The branch itself stays")
-    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/rm")).runRm(globals, io, branch)));
+    .option("--even-if-used", "with --yes, also when another clone of the repo still uses it")
+    .action(
+      run<[string | undefined, { evenIfUsed?: boolean }]>(async (globals, branch, opts) =>
+        (await import("./commands/rm")).runRm(globals, io, branch, opts)
+      )
+    );
 
   program
     .command("prune")

@@ -17,6 +17,7 @@ import {
   matchWorktreeDb,
   recordedLink,
   type SeenDb,
+  clonesOf,
   SEVERAL_REPOS,
   type WorktreeIdentity,
   worktreeLinkFor,
@@ -168,6 +169,22 @@ describe("worktreeLinkFor / hasWorktreeLink", () => {
     expect(linkedRepo(link(undefined, T2), link("a"))).toBe(SEVERAL_REPOS);
     expect(linkedRepo(link(undefined, T2), link(undefined))).toBe(SEVERAL_REPOS);
     expect(linkedRepo(link(SEVERAL_REPOS), link("a"))).toBe(SEVERAL_REPOS);
+  });
+
+  it("records which clones have used a database, unless one of them is not known", () => {
+    const link = (repo: string | undefined, token = T1) => ({ worktreePath: "/w/x", worktreeRepo: repo, worktreeToken: token });
+    const two = recordedLink(link("b", T2), link("a"));
+
+    expect(clonesOf(link("a"))).toEqual(["a"]);
+    expect(recordedLink(link("a", T2), link("a")).worktreeClones).toBeUndefined();
+    expect(clonesOf(two)).toEqual(["b", "a"]);
+    expect(clonesOf(recordedLink(two, link("b", T2)))).toEqual(["b", "a"]);
+    expect(clonesOf(recordedLink(two, link("c", T2)))).toEqual(["b", "a", "c"]);
+    expect(clonesOf(link(undefined))).toBeNull();
+    // An older version, or someone by hand, wrote that there are several.
+    expect(clonesOf(recordedLink(link(SEVERAL_REPOS, T2), link("a")))).toBeNull();
+    expect(clonesOf({ ...two, worktreeClones: "{}" })).toBeNull();
+    expect(clonesOf(recordedLink(two, link(undefined)))).toBeNull();
   });
 });
 

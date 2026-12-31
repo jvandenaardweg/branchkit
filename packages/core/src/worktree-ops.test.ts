@@ -439,11 +439,12 @@ describe("linkWorktreeDb", () => {
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
     const { ctx } = makeCtx(pg, new NoneAdapter());
     const other = { ...LINK, worktreePath: "/other/feat", worktreeRepo: "repo_bbbbbbbbbbbb", worktreeToken: "wt_bbbbbbbbbbbb" };
+    const both = { worktreeClones: JSON.stringify([LINK.worktreeRepo, other.worktreeRepo]), worktreeRepo: "several" };
 
     await linkWorktreeDb(ctx, "app_dev_wt_x", other);
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", ...other, worktreeRepo: "several" });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", ...other, ...both });
     await createWorktreeDb(ctx, "app_dev_wt_x", other);
-    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, worktreeRepo: "several" });
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, ...both });
   });
 });
 
