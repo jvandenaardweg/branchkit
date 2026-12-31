@@ -17,6 +17,7 @@ import {
   matchWorktreeDb,
   recordedLink,
   type SeenDb,
+  clonesOf,
   SEVERAL_REPOS,
   type WorktreeIdentity,
   worktreeLinkFor,
@@ -38,7 +39,7 @@ function wt(branch: string | null, token: string | null = T1, path = "/w/feat"):
 }
 
 function db(name: string, meta: DbMeta = {}): SeenDb {
-  return { branchDeleted: false, meta, name, usedElsewhere: false };
+  return { branchDeleted: false, madeElsewhere: false, meta, name, usedElsewhere: false };
 }
 
 /** All that an old record can say. */
@@ -169,6 +170,26 @@ describe("worktreeLinkFor / hasWorktreeLink", () => {
     expect(linkedRepo(link(undefined, T2), link(undefined))).toBe(SEVERAL_REPOS);
     expect(linkedRepo(link(SEVERAL_REPOS), link("a"))).toBe(SEVERAL_REPOS);
   });
+
+  it("records which clones have used a database, each with its last worktree, unless one of them is not known", () => {
+    const link = (repo: string | undefined, token = T1) => ({ worktreePath: "/w/x", worktreeRepo: repo, worktreeToken: token });
+    const two = recordedLink(link("b", T2), link("a"));
+    const clones = (meta: DbMeta) => Object.fromEntries(clonesOf(meta) ?? []);
+
+    expect(clones(link("a"))).toEqual({ a: T1 });
+    expect(recordedLink(link("a", T2), link("a")).worktreeClones).toBeUndefined();
+    expect(clones(two)).toEqual({ a: T1, b: T2 });
+    expect(clones(recordedLink(two, link("b", "wt_c")))).toEqual({ a: T1, b: "wt_c" });
+    expect(clones(recordedLink(two, link("c", T2)))).toEqual({ a: T1, b: T2, c: T2 });
+    expect(clonesOf(link(undefined))).toBeNull();
+    // An older version, or someone by hand, wrote that there are several.
+    expect(clonesOf(recordedLink(link(SEVERAL_REPOS, T2), link("a")))).toBeNull();
+    expect(clonesOf({ ...two, worktreeClones: "null" })).toBeNull();
+    expect(clonesOf(recordedLink(two, link(undefined)))).toBeNull();
+    // A clone that was moved has another id, and is recorded again.
+    expect(hasWorktreeLink(two, link("a"))).toBe(true);
+    expect(hasWorktreeLink(two, link("moved"))).toBe(false);
+  });
 });
 
 describe("detachedDbNameFor", () => {
@@ -276,6 +297,22 @@ describe("matchWorktreeDb", () => {
     expect(() => matchWorktreeDb(wt("Feat", null), left, live, NAMING)).toThrow(refusal);
     // Named on the command line it is meant.
     expect(matchWorktreeDb(wt("x", null), left, live, NAMING, "Feat")).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+  });
+
+  it("gives what was made in another clone only to a branch of the same name", () => {
+    const theirs = [
+      {
+        ...db("app_dev_feat", { ...MADE, worktreeBranch: "feat", worktreeBranchId: "br_a", worktreeToken: "wt_cccccccccccc" }),
+        madeElsewhere: true,
+      },
+    ];
+
+    expect(matchWorktreeDb(wt("feat"), theirs, live, NAMING)).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+    expect(matchWorktreeDb(wt("x"), theirs, live, NAMING, "Feat")).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+
+    expect(() => matchWorktreeDb(wt("Feat"), theirs, live, NAMING)).toThrow(
+      'refusing to use "app_dev_feat": it was made for the branch feat of another clone'
+    );
   });
 
   it("never takes one that nothing says it made, whatever its name", () => {

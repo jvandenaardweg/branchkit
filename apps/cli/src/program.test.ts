@@ -135,7 +135,9 @@ describe("help", () => {
       /^branchkit checkpoint \[command\]\n[^]*\n {2}save <name> [^]*\n {2}rm <name> +drop a save\n\nWith every command\n/
     );
 
-    expect((await cli("rm", "--help")).out).toMatch(/^branchkit rm \[branch\]\n\nDrop [^]*stays\.\n\nWith every command\n/);
+    expect((await cli("protect", "--help")).out).toMatch(
+      /^branchkit protect \[branch\]\n\nKeep [^\n]*(?:\n[^\n]+)*\n\nWith every command\n/
+    );
   });
 
   it("explains a command after another one, under its other name too, and ignores what comes after it", async () => {
