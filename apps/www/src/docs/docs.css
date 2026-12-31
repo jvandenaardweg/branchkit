@@ -10,7 +10,7 @@
 .docs .graph a { padding-block: 5px; font-size: 15px; line-height: 1.2; } .docs .graph { --row: clamp(24px, (100dvh - var(--top) - 64px) / var(--n), 36px); }
 .doc-side { padding: 40px 14px 44px calc(var(--in) - 14px); }
 .doc-menu { position: sticky; top: 104px; max-height: calc(100dvh - 130px); }
-:is(.doc-menu, .all-pages) p { padding: 0 14px 6px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; color: var(--quiet); }
+:is(.doc-menu, .all-pages) .list-name { padding: 0 14px 6px; }
 :is(.doc-menu, .all-pages) li > a { display: flex; align-items: center; padding: 0 14px; border-radius: 4px; font-size: 16px; color: var(--quiet); text-decoration: none; }
 :is(.doc-menu, .all-pages) li > a[aria-current] { background: #232321; color: var(--ink); } @media (hover: hover) { :is(.doc-menu, .all-pages) li > a:hover { color: var(--ink); } }
 .doc-menu div + div { margin-top: 26px; } .doc-menu li > a { min-height: 36px; }

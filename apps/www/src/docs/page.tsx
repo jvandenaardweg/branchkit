@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { articlePath, dayOf, markdownPath } from "../blog/articles";
-import { BarList, showMarked, WithContents } from "../blog/contents";
+import { BarList, ListName, showMarked, WithContents } from "../blog/contents";
 import { CopyPage } from "../blog/copy-page";
 import { MARKDOWN } from "../blog/elements";
 import { GreenSquares } from "../blog/green-squares";
@@ -46,7 +46,7 @@ const PARTS = { ...MARKDOWN, figure: Drawing };
 const Pages = ({ page }: { page: DocPage }) =>
   MENU.map(({ name, pages }) => (
     <div key={name}>
-      <p>{name}</p>
+      <ListName>{name}</ListName>
       <ul>
         {pages.map((other) => (
           <li key={other.path}>
