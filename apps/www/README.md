@@ -77,7 +77,7 @@ number of each thing. No article has one now. Without it, both places have green
 image for link previews. They come from the article's slug, so there is nothing to draw (`green-squares.tsx`).
 
 `/blog/author` says who writes the articles and lists all of them, newest first. The author's name in every article links
-to it. Its text is `AUTHOR` in `articles.ts`, and its green squares come off the photo.
+to it. Its text is `AUTHOR` in `articles.ts`, and its green squares come off the photo and become the line behind it.
 
 Every page under `/blog` is also there in plain markdown, at its own address with `.md` behind it. Both
 versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button

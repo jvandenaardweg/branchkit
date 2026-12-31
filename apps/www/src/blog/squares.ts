@@ -154,58 +154,62 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
   return squares;
 }
 
-/** How they come off a photo: to the right, a little up, and fewer and smaller further away. The stylesheet picks one with `--pile`. */
+/**
+ * How they come off a photo and become the line that it lies on: high next to the photo, and one small square on the line at the end.
+ * The stylesheet picks one with `--pile`.
+ */
 const AROUND = {
-  photo: { step: 14, reach: 390, rise: 45, share: 0.88, seed: 3 },
-  "photo-small": { step: 12, reach: 290, rise: 34, share: 0.98, seed: 44 },
+  /** Its squares start above and below the photo, so they curve around it. */
+  photo: { step: 14, from: 0.05, reach: 520, high: 1.46, narrows: 2, seed: 105 },
+  "photo-small": { step: 12, from: 0.95, reach: 212, high: 1, narrows: 1.4, seed: 49 },
 };
 
 export type AroundPile = keyof typeof AROUND;
 interface AroundPlace {
   pile: AroundPile;
   width: number;
-  /** The photo is round. */
+  /** The photo is round, and its middle is on the line. */
   photo: Box;
-  /** The top of the line that the photo lies on, which is one pixel high. No square is on it. */
+  /** The top of the line, which is one pixel high. */
   line: number;
 }
 
 /** The squares at the top of the author's page. The photo decides where they are, so they are the same on every wider screen. */
 export function squaresAround({ pile, width, photo, line }: AroundPlace): Square[] {
-  const { step, reach, rise, share, seed } = AROUND[pile];
+  const { step, from, reach, high, narrows, seed } = AROUND[pile];
   const random = numbers(seed);
   const radius = (photo.right - photo.left) / 2;
-  const middle = { x: photo.left + radius, y: photo.top + radius };
-  const start = Math.round(middle.x + radius * 0.4);
-  const end = Math.min(reach, width - start - 10);
+  const center = photo.left + radius;
+  const start = Math.round(center + radius * from) + 0.5;
+  // Before the edge of the screen there is room for the line to come back.
+  const end = Math.min(reach, width - start - 72);
+  const middle = line + 0.5;
   const squares: Square[] = [];
 
-  for (let row = -16; row < 9; row++) {
-    const y = line + (row < 0 ? 0 : 1) + (row + 0.5) * step;
+  for (let x = start; x < start + end; x += step) {
+    const far = (x - start) / end;
+    const half = radius * high * (1 - far) ** narrows + 1;
 
-    for (let column = 0; column < Math.floor(reach / step); column++) {
+    for (let row = -8; row <= 8; row++) {
       const [chance, extra, bright, green] = [random(), random(), random(), random()];
-      const right = (column + 0.5) * step;
-      const far = right / end;
-      const off = Math.abs(y - middle.y + rise * far ** 1.25) / (radius * (1.06 + 0.25 * far));
+      const y = middle + row * step;
+      const off = Math.abs(y - middle) / half;
+      // On the line there is one in every column.
+      const near = row === 0 ? (1 - far) ** 0.8 : (1 - far) ** 0.9 * (1 - Math.min(1, off) ** 2.5);
+      // An odd number of pixels around the middle of one, so its edges are sharp.
+      const size = Math.max(3, Math.min(step - 1, 2 * Math.round((((2.6 + near * 11 + extra * 1.5) * step) / 14 - 1) / 2) + 1));
+      const space = Math.hypot(Math.max(0, Math.abs(x - center) - size / 2), Math.max(0, Math.abs(y - middle) - size / 2)) - radius;
 
-      if (far < 1 && off < 1 && y < photo.bottom - 12) {
-        const near = (1 - far) ** 1.25 * (1 - off ** 4);
-        // An even number of pixels around a whole one, so its edges are sharp.
-        const size = Math.max(4, Math.min(step - 2, 2 * Math.round(((1.5 + near * 11 + extra * 2) * step) / 28)));
-        const space = Math.hypot(Math.max(0, start + right - middle.x - size / 2), Math.max(0, Math.abs(y - middle.y) - size / 2)) - radius;
-
-        if (space >= 10 && chance < share * near ** 0.95) {
-          squares.push({
-            x: start + right,
-            y,
-            size,
-            color: bright < 0.08 ? BRIGHT : GREENS[Math.floor(green * GREENS.length)],
-            alpha: 0.3 + 0.65 * near,
-            // From the photo to the right.
-            at: far * 0.8 + extra * 0.2,
-          });
-        }
+      if (space >= 3 && (row === 0 || (off < 1 && chance < near ** 0.35))) {
+        squares.push({
+          x,
+          y,
+          size,
+          color: bright < 0.07 ? BRIGHT : GREENS[Math.floor(green * GREENS.length)],
+          alpha: row === 0 ? 0.5 + 0.45 * near : 0.34 + 0.6 * near,
+          // From the photo to the right.
+          at: far * 0.8 + extra * 0.2,
+        });
       }
     }
   }
