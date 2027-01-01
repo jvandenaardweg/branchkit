@@ -52,14 +52,6 @@ export const PAGES = {
     updated: "2026-12-30T08:23:00+01:00",
     article: ARTICLES.prismaReset,
   },
-  alembic: {
-    path: "/docs/alembic",
-    name: "Alembic",
-    title: "Use Branchkit with Alembic and Flask-Migrate",
-    description:
-      "Run an Alembic migration on the Postgres database of one git branch, undo it, bring it to your main branch, and join two heads.",
-    updated: "2027-01-01T15:00:00+01:00",
-  },
   settings: {
     path: "/docs/settings",
     name: "Settings",
@@ -82,7 +74,7 @@ export const PAGES = {
     title: "branchkit ls: see which database each git branch uses",
     description:
       "List the Postgres database of every git branch with its size, migrations and what the branch is about, and check which one your app really uses.",
-    updated: "2027-01-01T15:00:00+01:00",
+    updated: "2026-12-29T14:54:00+01:00",
   },
   checkpoints: {
     path: "/docs/checkpoints",
@@ -113,7 +105,7 @@ export const PAGES = {
     title: "branchkit promote: replace your dev database with a branch",
     description:
       "Replace your local dev database with the Postgres database of a git branch, see first what you would lose, and go back to the backup.",
-    updated: "2027-01-01T15:00:00+01:00",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   sharedIds: {
     path: "/docs/shared-ids",
@@ -160,13 +152,13 @@ export const PAGES = {
     title: "How Branchkit branches a local Postgres database",
     description:
       "How Branchkit copies a local Postgres database for every git branch, what it keeps on your server, how long a copy takes, and its limits.",
-    updated: "2027-01-01T15:00:00+01:00",
+    updated: "2026-12-29T14:00:00+01:00",
   },
 } satisfies Record<string, DocPage>;
 
 /** The menu next to the text, in the order to read them in. */
 export const MENU: { name: string; pages: DocPage[] }[] = [
-  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.orms, PAGES.alembic, PAGES.settings] },
+  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.orms, PAGES.settings] },
   {
     name: "Work on branches",
     pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.promote, PAGES.sharedIds, PAGES.cleanUp],

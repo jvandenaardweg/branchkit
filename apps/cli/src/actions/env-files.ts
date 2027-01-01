@@ -12,7 +12,6 @@ import { recordedBranchDbs } from "@branchkit/node/worktree-link";
 
 import { type CliContext, type EnvContext, isDerivedDb } from "../context";
 import {
-  envFor,
   type EnvRef,
   envSpot,
   envSpotProblem,
@@ -28,7 +27,6 @@ import {
   redirectEnvFiles,
   scanEnvFiles,
   type RedirectResult,
-  type RunEnv,
   spotDatabase,
 } from "../env-refs";
 import { type EnvSettings, injectionFor, SETTINGS_FILENAME } from "../settings";
@@ -99,28 +97,6 @@ export async function familyAt(context: EnvContext, uses?: string, worktreePath 
   );
 
   return { ...family, others };
-}
-
-/**
- * The variables that lead a command in `cwd`, a folder of the checkout at `worktreePath`, to `dbName`. `family`: when known. `command`: its
- * program, when that is known.
- */
-export async function envToReach(
-  context: EnvContext,
-  dbName: string,
-  { command, cwd, family, worktreePath = context.worktreePath }: { command?: string; cwd: string; family?: LookedAt; worktreePath?: string }
-): Promise<RunEnv> {
-  return envFor({
-    command,
-    cwd,
-    database: dbName,
-    environment: process.env,
-    family: family ?? (await familyAt(context, dbName, worktreePath)),
-    key: context.settings.at(worktreePath).envKey.value,
-    mainWorktreeRoot: context.mainWorktreeRoot,
-    url: context.connectionStringForDb(dbName),
-    worktreePath,
-  });
 }
 
 /** `family`, with the env files that `root` has by now. */

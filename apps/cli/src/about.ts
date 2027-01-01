@@ -58,15 +58,11 @@ function worksOf(rows: TreeDb[], { dbs, naming, work }: Known): Map<string, Bran
   );
 }
 
-/**
- * `20261201093000_add_price_to_products` as words. Prisma 8 has a time after the day: `20261201T0930_add_price`. Alembic has 12 digits of a
- * random number, and some projects put the day before that: `2026_12_01-27594b0185f6_add_price`.
- */
-const migrationText = (name: string): string =>
-  name.replace(/^(?:(?:\d+[_-]+)*[\da-f]{12}|\d+(?:T\d+)?)[_-]+/, "").replaceAll(/[_-]+/g, " ");
+/** `20261201093000_add_price_to_products` as words. Prisma 8 has a time after the day: `20261201T0930_add_price`. */
+const migrationText = (name: string): string => name.replace(/^\d+(?:T\d+)?[_-]+/, "").replaceAll(/[_-]+/g, " ");
 
-/** What stands for a migration whose name isn't known: a hash of what is in it, or of what it leads to, or the number that Alembic gave it. */
-const isHash = (name: string): boolean => /^(?:(?:sha256:)?[\da-f]{32,}|[\da-f]{12})$/i.test(name);
+/** What stands for a migration whose name isn't known: a hash of what is in it, or of what it leads to. */
+const isHash = (name: string): boolean => /^(?:sha256:)?[\da-f]{32,}$/i.test(name);
 
 /** A title without the tags that a team puts before it: `[WIP] Add a sale`. */
 const titleText = (title: string): string => title.replace(/^(?:\[[^\]]*\]\s*)+/, "") || title;

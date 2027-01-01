@@ -96,7 +96,7 @@ them.
 
 Branchkit can tell you [which branch is missing a migration](find-branches.md#see-which-branch-is-missing-a-migration). It
 knows Prisma 7 and 8, and Drizzle Kit 1.0 and the versions before it, also in a project that is moving from one to the other.
-It knows Alembic too. [Prisma and Drizzle](prisma-and-drizzle.md) and [Alembic](alembic.md) have the commands for each.
+[Prisma and Drizzle](prisma-and-drizzle.md) has the commands for each.
 
 ## When not to use Branchkit
 
@@ -131,7 +131,7 @@ checks which database your running app really uses.
 
 | Capability | A hosted database | Other local tools | Branchkit |
 |---|---|---|---|
-| Shows whether a branch's migrations match main | Often compares the tables instead | Rarely | Yes, for Prisma, Drizzle and Alembic |
+| Shows whether a branch's migrations match main | Often compares the tables instead | Rarely | Yes, for Prisma and Drizzle |
 | Checks which database a running app uses | Rarely | Some check the env file, not the app | Yes, within [its limits](find-branches.md#what-status-cant-see) |
 | A branch starts with your real data | Many copy it, others start empty or from a seed | Many copy it, others start from a seed | Yes, as it is now |
 | A database per branch, all at once | Yes | Many do, others swap one in at a time | Yes, one per worktree |

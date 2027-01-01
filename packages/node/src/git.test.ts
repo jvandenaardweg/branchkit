@@ -40,7 +40,6 @@ import {
   lastFetchAt,
   listStaleWorktrees,
   listTreeDirectories,
-  listTreeEntries,
   listWorktrees,
   originRemoteUrl,
   parseGithubOwner,
@@ -287,9 +286,6 @@ describe("listTreeDirectories", () => {
     }
 
     expect(await listTreeDirectories(repo, "other", MIGRATIONS)).toEqual([]);
-    // The same path, with its files: one list is not taken for the other.
-    expect(await listTreeEntries(repo, "main", MIGRATIONS)).toEqual(["20240101_init", '20240202_año "x"', "migration_lock.toml"]);
-    expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["20240101_init", '20240202_año "x"']);
   });
 
   it("lists them again only when the branch has moved, and keeps no more than one answer", async () => {

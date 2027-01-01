@@ -89,7 +89,6 @@ describe("PrismaMigrationAdapter.listMigrationsOnRef", () => {
     let readTreeFileCalled = false;
 
     const reader: RefTreeReader = {
-      listTreeEntries: () => Promise.resolve([]),
       listTreeDirectories: (repoDir, ref, treePath) => {
         expect(repoDir).toBe("/repo");
         expect(ref).toBe("origin/main");
@@ -155,12 +154,7 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
 
     expect(onDisk).toEqual(names);
     expect(await adapter.readMigrationSql(root, "0_init")).toBe("-- 0_init");
-
-    const reader: RefTreeReader = {
-      listTreeDirectories: async () => [...names, "0x_notes"],
-      listTreeEntries: async () => [],
-      readTreeFile: async () => null,
-    };
+    const reader: RefTreeReader = { listTreeDirectories: async () => [...names, "0x_notes"], readTreeFile: async () => null };
 
     expect(await adapter.listMigrationsOnRef(reader, "/repo", "origin/main")).toEqual(names);
     // Applied and merged, so a promote has nothing to hold back.
