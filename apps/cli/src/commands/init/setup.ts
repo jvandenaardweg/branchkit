@@ -16,6 +16,7 @@ import { familyAt, pointWorktreeAt } from "../../actions/env-files";
 import { type CloneSettings, loadSettings } from "../../checkout-settings";
 import {
   assertBaseUrl,
+  candidatePlace,
   type CliContext,
   type ConnectionCandidate,
   connectionCandidates,
@@ -25,8 +26,8 @@ import {
   locateRepo,
   mainBranch,
   migrationToolName,
+  namedCandidates,
   namingFor,
-  packageCandidates,
   type RepoPlace,
   savedBaseName,
   serverKey,
@@ -44,7 +45,7 @@ import {
   removeLeftover,
 } from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
-import { tilde } from "../../output/text";
+import { escaped, tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
 import { placeTree } from "../../project-tree";
 import {
@@ -102,6 +103,8 @@ export class Setup {
   changed = false;
   /** The base whose switch the user already said yes to in this run, as familyKey gives it. */
   switchAccepted: string | null = null;
+  /** Whether nobody chose the variable: then it is the one that the base's URL was found in. */
+  private envKeyOpen = false;
   /** What the change menu answered about remote hosts; null while it was not asked. */
   private allowRemoteChosen: boolean | null = null;
   private readonly globals: Globals;
@@ -157,6 +160,13 @@ export class Setup {
     return (this.draft.base as Base).name;
   }
 
+  /** `text`, and then where the base is from, for one that was found where only `init` looks: nobody named that variable. */
+  found(text: string): string[] {
+    const base = this.draft.base as Base;
+
+    return base.named ? [escaped(`${text} ${candidatePlace(base)}`)] : [];
+  }
+
   /** The server of that base, reached while it was checked. */
   private get server(): Server {
     return (this.draft.base as Base).server as Server;
@@ -202,11 +212,31 @@ export class Setup {
       pgBinDir: saved?.pgBinDir,
     });
 
-    const candidates = await connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
+    const candidates = await connectionCandidates(
+      { elsewhere: true, envKey: opts.envKey, url: globals.url },
+      place.mainWorktreeRoot,
+      settings
+    );
 
-    setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
+    setup.envKeyOpen = opts.envKey === undefined && envKey.source === "default";
+    setup.take(await findBase(candidates, (source) => setup.allowsRemote(source)));
 
     return setup;
+  }
+
+  /** Make `base` the one of this setup. Its URL goes back where it was found: an app reads that variable, whatever its name. */
+  take(base: Base | null): void {
+    this.draft.base = base;
+
+    if (this.envKeyOpen && base?.named?.isUrl) {
+      this.draft.envKey = base.named.key;
+    }
+  }
+
+  /** Make `key` the variable, as somebody here chose it: it stays, whatever base is taken after this. */
+  chooseEnvKey(key: string): void {
+    this.draft.envKey = key;
+    this.envKeyOpen = false;
   }
 
   /** The saved yes counts for the saved connection string only; one given in this run counts for whatever it then saves. */
@@ -269,9 +299,9 @@ export class Setup {
     return checkBase(base, this.allowsRemote(base.source));
   }
 
-  /** The databases that the project's packages name. With one it is found already, with more they are to choose from. */
-  inPackages(): Promise<ConnectionCandidate[]> {
-    return packageCandidates(this.mainWorktreeRoot, this.draft.envKey);
+  /** The databases that the project's env files name. With one it is found already, with more they are to choose from. */
+  named(): Promise<ConnectionCandidate[]> {
+    return namedCandidates(this.mainWorktreeRoot, this.draft.envKey, true);
   }
 
   envFileShown(): string {
@@ -385,7 +415,7 @@ export class Setup {
 
     return {
       base: base && {
-        file: base.file,
+        file: base.named ? candidatePlace(base) : base.file,
         name: base.name,
         problem: base.problem,
         server: serverLabel(base.url),

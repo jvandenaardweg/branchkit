@@ -7,6 +7,7 @@ import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
 import {
+  connectionsIn,
   databaseOf,
   envFiles,
   envFor,
@@ -196,6 +197,67 @@ it("finds a setting in the file of the setup, else in another one beside it", as
   expect(await inFile({ ".env": text, ".env.local": text })).toBe(".env.local");
   expect(await inFile({ ".env": text, ".env.local": "URL=1\n" })).toBe(".env");
   expect(await inFile({ ".env": `DIRECT_URL=${BASE}\n`, "apps/web/.env.local": text })).toBeUndefined();
+});
+
+describe("the connections that an env file has in full", () => {
+  const found = (...lines: string[]): Array<[key: string, url: string]> =>
+    connectionsIn(lines.join("\n")).map(({ key, url }) => [key, url]);
+
+  it("takes a Postgres URL under any name, as the file has it, and not one for tests or for another program", () => {
+    expect(
+      connectionsIn(
+        [
+          'POSTGRES_URL="postgresql://me:pw@localhost:5433/shop?sslmode=disable" # the app',
+          "export DIRECT_URL=postgres://localhost/shop",
+          "TEST_DATABASE_URL=postgres://localhost/shop_test",
+          "JDBC_URL=jdbc:postgresql://localhost/shop",
+          "REDIS_URL=redis://localhost:6379/0",
+          // Another variable, or a parameter, decides where these lead.
+          // eslint-disable-next-line no-template-curly-in-string
+          "APP_URL=postgres://${DB_HOST}/shop",
+          "SOCKET_URL=postgres://localhost/shop?host=/var/run/postgresql",
+        ].join("\n")
+      )
+    ).toEqual([
+      { isUrl: true, key: "POSTGRES_URL", url: "postgresql://me:pw@localhost:5433/shop?sslmode=disable" },
+      { isUrl: true, key: "DIRECT_URL", url: "postgres://localhost/shop" },
+    ]);
+  });
+
+  it("puts separate parts together, with what a part that is left out means to Postgres", () => {
+    expect(connectionsIn("DB_HOST=127.0.0.1\nDB_PORT=5433\nDB_DATABASE=shop\nDB_USERNAME=me\nDB_PASSWORD='p@ss/word'\n")).toEqual([
+      { isUrl: false, key: "DB_DATABASE", url: "postgres://me:p%40ss%2Fword@127.0.0.1:5433/shop" },
+    ]);
+
+    expect(found("PGDATABASE=shop", "PGUSER=me", "PGPASSWORD=")).toEqual([["PGDATABASE", "postgres://me@localhost:5432/shop"]]);
+    expect(found("POSTGRES_DB=shop", "POSTGRES_HOST=::1")).toEqual([["POSTGRES_DB", "postgres://[::1]:5432/shop"]]);
+    expect(found("DATABASE_NAME=shop", "DATABASE_HOST=[::1]")).toEqual([["DATABASE_NAME", "postgres://[::1]:5432/shop"]]);
+
+    // Each database with the parts that have its prefix.
+    expect(found("API_DB_NAME=api", "API_DB_PORT=5433", "JOBS_DB_NAME=jobs", "DB_HOST=elsewhere")).toEqual([
+      ["API_DB_NAME", "postgres://localhost:5433/api"],
+      ["JOBS_DB_NAME", "postgres://localhost:5432/jobs"],
+    ]);
+  });
+
+  it("takes no parts of another kind of database, of a test run, or that a URL can't say", () => {
+    expect(found("DB_CONNECTION=mysql", "DB_DATABASE=shop", "DB_PORT=3306")).toEqual([]);
+    expect(found("DB_CONNECTION=pgsql", "DB_DATABASE=shop")).toEqual([["DB_DATABASE", "postgres://localhost:5432/shop"]]);
+    expect(found("DATABASE_ENGINE=django.db.backends.postgresql", "DATABASE_NAME=shop")).toHaveLength(1);
+    expect(found("DB_DATABASE=database/shop.sqlite")).toEqual([]);
+    expect(found("TEST_DB_NAME=shop_test")).toEqual([]);
+    expect(found("DB_NAME=shop", "DB_HOST=/var/run/postgresql")).toEqual([]);
+    expect(found("DB_NAME=shop", "DB_PORT=tcp://db:5432")).toEqual([]);
+    // eslint-disable-next-line no-template-curly-in-string
+    expect(found("DB_NAME=${APP}_dev")).toEqual([]);
+  });
+
+  it("names a URL before the parts beside it", () => {
+    expect(found("DB_DATABASE=shop", "DB_URL=postgres://localhost/shop")).toEqual([
+      ["DB_URL", "postgres://localhost/shop"],
+      ["DB_DATABASE", "postgres://localhost:5432/shop"],
+    ]);
+  });
 });
 
 describe("redirecting a worktree's env files", () => {

@@ -13,6 +13,7 @@ import {
   connectionCandidates,
   connectionTargets,
   detectMigration,
+  elsewhereCandidates,
   isBranchNameOf,
   migrationToolName,
   serverAddress,
@@ -65,6 +66,33 @@ describe("the base's connection string", () => {
     }
 
     expect(assertBaseUrl("postgres://localhost/app?sslmode=disable", false)).toBe("app");
+  });
+});
+
+describe("the databases that env files name without the variable", () => {
+  it("is one for each database, the first that names it, and not one of a file for another run", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
+    const files = {
+      ".env":
+        "DATABASE_URL=postgres://localhost/app\nDB_NAME=app\nAPP_URL=postgres://127.0.0.1:5432/app\nBAD_URL=postgres://localhost:port/jobs\n",
+      ".env.production": "PROD_URL=postgres://localhost/live\n",
+      "apps/api/.env": "API_URL=postgres://localhost/api\n",
+    };
+
+    try {
+      for (const [file, text] of Object.entries(files)) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        writeFileSync(join(dir, file), text);
+      }
+
+      expect(await elsewhereCandidates(dir, "DATABASE_URL")).toEqual([
+        { file: ".env", named: { isUrl: true, key: "APP_URL" }, source: "dotenv", url: "postgres://127.0.0.1:5432/app" },
+        { file: "apps/api/.env", named: { isUrl: true, key: "API_URL" }, source: "dotenv", url: "postgres://localhost/api" },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 });
 
