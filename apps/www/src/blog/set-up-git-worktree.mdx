@@ -386,7 +386,7 @@ created shop_dev_fix_tax
   Restart your app, or start it with: branchkit run <command>
 ```
 
-The script goes first, because it copies `.env`. Without that file, Branchkit makes one with only the address of the database, and then your other settings are missing.
+The script goes first, because it copies `.env`. Without that file, Branchkit makes one with only the settings for the database, and then the rest of your settings are missing.
 
 Start the app, and open a page that reads from the database. Then ask Branchkit which database the app really uses, in a second terminal in the same folder:
 
@@ -397,7 +397,7 @@ branchkit status
 The line `App` has the answer:
 
 ```text
-  App          ✓ node (pid 67143) uses shop_dev_fix_tax
+  App          ✓ node (pid 76373) uses shop_dev_fix_tax
 ```
 
 With Postgres in Docker, Branchkit can’t see that while your other apps are connected too. The line then says what to do.
@@ -461,4 +461,4 @@ Set it up by hand if you rarely have more than one worktree, or if your app has 
   ]}
 />
 
-We tested this on 30 December 2026, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358, GitHub Copilot 1.0.129, Grok Build 2.0.31, OpenCode 2.7.0 and Branchkit 0.12.0, and on Linux with Codex 0.180.0. In Codex and Grok Build we only tested that the hook runs the script. What we say about the desktop apps, Antigravity, and how Claude Code and Codex clean up worktrees, comes from their documentation, and the field in OpenCode from its source code.
+We tested this on 30 December 2026 and 1 January 2027, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358, GitHub Copilot 1.0.129, Grok Build 2.0.31, OpenCode 2.7.0 and Branchkit 0.14.0, and on Linux with Codex 0.180.0. In Codex and Grok Build we only tested that the hook runs the script. What we say about the desktop apps, Antigravity, and how Claude Code and Codex clean up worktrees, comes from their documentation, and the field in OpenCode from its source code.

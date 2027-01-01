@@ -15,6 +15,7 @@ import { ALL, ARTICLES, AUTHOR, AUTHOR_PATH, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
 import { ArticlePage, AuthorPage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
+import * as prismaText from "./prisma-reset-keep-your-data.mdx";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -138,14 +139,16 @@ it("selects the commands when copying does not work, and says so", async () => {
 });
 
 it("copies one command of a window with several, without the prompt or the answer", async () => {
-  const [first, second, ...others] = $$(".copy", block("git worktree add -b add-sale"));
+  await show(<ArticlePage article={ARTICLES.prismaReset} text={prismaText} />);
 
-  expect(others).toHaveLength(2);
-  await expect.element(page.getByRole("button", { name: "Copy: cd ../shop-add-sale" })).toBeInTheDocument();
+  const [first, second, ...others] = $$(".copy", block("git checkout -b add-sale"));
+
+  expect(others).toEqual([]);
+  await expect.element(page.getByRole("button", { name: "Copy: git checkout -b add-sale" })).toBeInTheDocument();
   await userEvent.click(second);
   await expect.poll(() => second.classList.contains("copied")).toBe(true);
   expect(first.classList.contains("copied")).toBe(false);
-  expect(await navigator.clipboard.readText()).toBe("cp .env ../shop-add-sale/.env");
+  expect(await navigator.clipboard.readText()).toBe("branchkit new");
 });
 
 it("has nothing to copy on what a terminal prints", () => {
