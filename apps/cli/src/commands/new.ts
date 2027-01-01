@@ -150,7 +150,8 @@ export function runNew(
       : [
           `created ${made.database}`,
           ...described,
-          `  ${from === undefined ? copyOfText(naming.baseDbName, snapshot?.snapshotAt, Date.now()) : `a copy of ${from}`}`,
+          // A copy of another branch's database has no snapshot.
+          `  ${copyOfText(from ?? naming.baseDbName, snapshot?.snapshotAt, Date.now())}`,
           `  ${key} written to ${file}`,
           "  Restart your app, or start it with: branchkit run <command>",
         ];
