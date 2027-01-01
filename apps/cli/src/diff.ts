@@ -24,7 +24,7 @@ import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktre
 
 import type { CliContext } from "./context";
 import { findMigrationLogs, type MigrationLogs } from "./migration-logs";
-import { comparedSoFar, tableName } from "./output/diff-lines";
+import { comparedSoFar, notComparedOf, tableName } from "./output/diff-lines";
 
 interface SchemaComparison {
   base: string;
@@ -34,6 +34,8 @@ interface SchemaComparison {
   database: string;
   /** Applied in one of the two only; null when there is no migration history to compare. */
   migrations: { onlyInBase: string[]; onlyInBranch: string[] } | null;
+  /** The kinds of things that this comparison does not look at. */
+  notCompared: string[];
   schema: SchemaDiff;
 }
 
@@ -124,7 +126,7 @@ export async function compareSchemas(
 
   const found = findMigrationLogs(context, name, journals);
 
-  const [branch = null, compared, migrationLogs, { diff, tables }] = await Promise.all([
+  const [branch = null, compared, migrationLogs, { diff, tables, uncompared }] = await Promise.all([
     worktreePath === null ? notCheckedOut() : readWorktreeIdentity(worktreePath).then((identity) => identity.branch),
     found.then(({ histories: all }) => compareHistories(context, name, journals, all)),
     found,
@@ -144,7 +146,7 @@ export async function compareSchemas(
   const schema = { ...diff, tables: diff.tables.filter(({ ref }) => isData(ref)) };
 
   return {
-    comparison: { base: naming.baseDbName, branch, database: name, migrations, schema },
+    comparison: { base: naming.baseDbName, branch, database: name, migrations, notCompared: notComparedOf(uncompared), schema },
     logs,
     tables: tables.filter(isData),
     tools: { ...migrationLogs, dirs: journals },

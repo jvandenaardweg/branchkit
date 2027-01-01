@@ -66,10 +66,18 @@ export interface SchemaDiff {
   tables: TableSchemaDiff[];
 }
 
+/** What a database can have that no comparison looks at, and that is worth a word when it is there. */
+export interface Uncompared {
+  largeObjects: boolean;
+  materializedViews: boolean;
+}
+
 export interface SchemaDiffResult {
   diff: SchemaDiff;
   /** Every table either side has, differing or not. */
   tables: DataDiffTableRef[];
+  /** Which of those one of the two sides has. */
+  uncompared: Uncompared;
 }
 
 type Constraint = Pick<ConstraintDiff, "columns" | "definition">;
@@ -135,6 +143,16 @@ JOIN pg_namespace n ON n.oid = t.typnamespace
 WHERE ${USER_SCHEMA}
 GROUP BY n.nspname, t.typname
 ORDER BY n.nspname, t.typname`;
+
+const UNCOMPARED_SQL = `
+SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS large_objects,
+       EXISTS (SELECT FROM pg_matviews) AS materialized_views`;
+
+async function readUncompared(client: SqlClient): Promise<Uncompared> {
+  const { rows } = await client.query<{ large_objects: boolean; materialized_views: boolean }>(UNCOMPARED_SQL);
+
+  return { largeObjects: rows[0].large_objects, materializedViews: rows[0].materialized_views };
+}
 
 async function readSchema(client: SqlClient): Promise<SchemaShape> {
   // How Postgres writes a definition depends on the session, and a clone does not get the settings of the database it is made from.
@@ -256,8 +274,21 @@ function diffSchemas(base: SchemaShape, branch: SchemaShape): SchemaDiff {
 export async function computeSchemaDiff(connector: PgConnector, baseDb: string, branchDb: string): Promise<SchemaDiffResult> {
   assertSafeIdentifier("baseDbName", baseDb);
   assertSafeIdentifier("branchDbName", branchDb);
-  const [base, branch] = await Promise.all([connector.withClient(baseDb, readSchema), connector.withClient(branchDb, readSchema)]);
-  const tables = new Map([...base.tables, ...branch.tables]);
 
-  return { diff: diffSchemas(base, branch), tables: [...tables.values()].map((table) => table.ref) };
+  const read = async (client: SqlClient): Promise<{ has: Uncompared; shape: SchemaShape }> => ({
+    shape: await readSchema(client),
+    has: await readUncompared(client),
+  });
+
+  const [base, branch] = await Promise.all([connector.withClient(baseDb, read), connector.withClient(branchDb, read)]);
+  const tables = new Map([...base.shape.tables, ...branch.shape.tables]);
+
+  return {
+    diff: diffSchemas(base.shape, branch.shape),
+    tables: [...tables.values()].map((table) => table.ref),
+    uncompared: {
+      largeObjects: base.has.largeObjects || branch.has.largeObjects,
+      materializedViews: base.has.materializedViews || branch.has.materializedViews,
+    },
+  };
 }

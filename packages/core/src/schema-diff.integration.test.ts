@@ -66,7 +66,9 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
        CREATE UNIQUE INDEX ON orders (lower(note));
        ALTER TABLE users DROP old;
        CREATE TABLE lines (order_id bigint REFERENCES orders, n int, PRIMARY KEY (order_id, n));
-       ALTER TABLE _prisma_migrations ADD extra text`
+       ALTER TABLE _prisma_migrations ADD extra text;
+       CREATE MATERIALIZED VIEW order_count AS SELECT count(*) FROM orders;
+       SELECT lo_create(0)`
     );
 
     result = await computeSchemaDiff(connector, BASE, BRANCH);
@@ -118,6 +120,11 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
       constraints: [{ columns: ["order_id", "n"], definition: "PRIMARY KEY (order_id, n)" }, { columns: ["order_id"] }],
       indexes: [],
     });
+  });
+
+  it("says that one of the two has a materialized view and a large object, which it does not compare", async () => {
+    expect(result.uncompared).toEqual({ largeObjects: true, materializedViews: true });
+    expect((await computeSchemaDiff(connector, BASE, BASE)).uncompared).toEqual({ largeObjects: false, materializedViews: false });
   });
 
   it("does not mind another name or another order", () => {

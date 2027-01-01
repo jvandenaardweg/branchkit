@@ -13,7 +13,7 @@ import {
   type TableRowCounts,
 } from "@branchkit/core/data-diff";
 import { dataDiffSummaryLine, dataDiffTableName } from "@branchkit/core/promote-presentation";
-import type { ColumnShape, ConstraintDiff, SchemaChange, TableSchemaDiff } from "@branchkit/core/schema-diff";
+import type { ColumnShape, ConstraintDiff, SchemaChange, TableSchemaDiff, Uncompared } from "@branchkit/core/schema-diff";
 import type { DifferingRow } from "@branchkit/core/table-rows";
 import { diffArrays } from "diff";
 
@@ -175,8 +175,22 @@ export function otherLines({ migrations, schema }: Pick<BranchDiff, "migrations"
 }
 
 /** What a comparison leaves out, so that nobody takes it for the same. docs/compare-databases.md has the rest of the list. */
-export const NOT_COMPARED = ["views", "functions", "triggers", "sequences", "row level security"];
-export const NOT_COMPARED_LINE = `Not compared: ${NOT_COMPARED.join(", ")}`;
+const NOT_COMPARED = ["views", "functions", "triggers", "sequences", "row level security"];
+
+/** That, and what is only worth a word when one of the two databases has it. */
+export const notComparedOf = ({ largeObjects, materializedViews }: Uncompared): string[] => [
+  ...NOT_COMPARED,
+  ...(materializedViews ? ["materialized views"] : []),
+  ...(largeObjects ? ["large objects"] : []),
+];
+
+/** What these databases have of it is on a line of its own, so that the first one stays as short as it is everywhere. */
+export const notComparedLines = (kinds: string[]): string[] => {
+  const here = kinds.slice(NOT_COMPARED.length).join(", ");
+
+  return [`Not compared: ${kinds.slice(0, NOT_COMPARED.length).join(", ")}`, ...(here === "" ? [] : [`Also not compared: ${here}`])];
+};
+
 export const NO_DIFFERENCES = "No differences in tables, rows, enums or migrations.";
 
 /** Which tables differ. */
@@ -190,7 +204,7 @@ export function overviewLines(diff: BranchDiff, color: boolean, columns = Number
     ...(others.length > 0 ? ["", ...others] : []),
     ...(items.length + others.length === 0 ? ["", `  ${NO_DIFFERENCES}`] : []),
     "",
-    painter(color)("dim", NOT_COMPARED_LINE),
+    ...notComparedLines(diff.notCompared).map((line) => painter(color)("dim", line)),
   ];
 }
 

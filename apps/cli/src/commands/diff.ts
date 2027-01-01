@@ -10,7 +10,7 @@ import { askingGitOnce } from "@branchkit/node/exec-git";
 import { canMatchTables } from "../actions/merge";
 import { compareData, compareSchemas, findTable } from "../diff";
 import { type Globals, type Io, print } from "../io";
-import { diffCommand, NOT_COMPARED, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
+import { diffCommand, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
 import { quoted } from "../output/text";
 import { painter } from "../output/text-width";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, refuseUnnamed, type Target, withTarget } from "./target";
@@ -154,7 +154,7 @@ async function showDiff(globals: Globals, io: Io, target: Target, typed: string[
     const [item] = tableItems(diff);
     const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
 
-    show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
+    show(diff, [...overviewLines(diff, io.color, io.columns), ...more]);
     await noteSides(io, target, asked, data);
 
     return;

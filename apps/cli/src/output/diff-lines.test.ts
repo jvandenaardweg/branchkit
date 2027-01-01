@@ -4,7 +4,7 @@ import type { DifferingRow } from "@branchkit/core/table-rows";
 import { describe, expect, it } from "vitest";
 
 import type { BranchDiff } from "../diff";
-import { comparedSoFar, diffCommand, lostDataLine, overviewLines, rowLines, type TableItem, tableLines } from "./diff-lines";
+import { comparedSoFar, diffCommand, lostDataLine, notComparedOf, overviewLines, rowLines, type TableItem, tableLines } from "./diff-lines";
 import { textWidth } from "./text-width";
 
 const ref = (table: string) => ({ schema: "public", table });
@@ -50,6 +50,7 @@ const diffOf = (tables: TableDataDiff[], schema: Partial<SchemaDiff> = {}, migra
   data: { computedAt: "2026-12-23T00:00:00Z", tables, totals: rollupTotals(tables) },
   database: "shop_dev_coupons",
   migrations,
+  notCompared: notComparedOf({ largeObjects: false, materializedViews: false }),
   schema: { enums: [], tables: [], ...schema },
 });
 
@@ -160,6 +161,15 @@ describe("overviewLines", () => {
       notCompared,
     ]);
 
+    // With what these databases have and no comparison looks at.
+    const kinds = { largeObjects: true, materializedViews: true };
+
+    expect(overviewLines({ ...diffOf([]), notCompared: notComparedOf(kinds) }, false).slice(-2)).toEqual([
+      notCompared,
+      "Also not compared: materialized views, large objects",
+    ]);
+
+    expect(notComparedOf({ ...kinds, materializedViews: false }).slice(-2)).toEqual(["row level security", "large objects"]);
     expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");
     // Red is for data that is lost.
     expect(lostDataLine(diffOf([]), true)).toBe("Data: identical to base");

@@ -215,7 +215,8 @@ In `apps`:
 ```
 
 In `data`, `added` is only in this branch, and `removed` only in your dev database. With `counts: null` the table differs,
-but its rows can't be counted. `notCompared` names what it does not look at, such as views.
+but its rows can't be counted. `notCompared` names what it does not look at, such as views, and large objects when
+one of the two databases has them.
 
 #### `diff <table>`
 

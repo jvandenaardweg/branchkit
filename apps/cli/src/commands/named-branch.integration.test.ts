@@ -23,7 +23,14 @@ suite("a branch that is given by name", () => {
   const result = ({ code, out }: Ran): unknown => ({ code, out: JSON.parse(out.replaceAll(/"20\d\d-[\d:T.-]+Z"/g, "null")) as unknown });
 
   it("is the same as in the folder of that branch, for every command that takes one", async () => {
-    await sql(own, "INSERT INTO item VALUES (7)");
+    await sql(own, "INSERT INTO item VALUES (7); CREATE MATERIALIZED VIEW item_count AS SELECT count(*) FROM item; SELECT lo_create(0)");
+
+    // What this database has and a comparison does not look at is named too.
+    const notCompared = ["views", "functions", "triggers", "sequences", "row level security", "materialized views", "large objects"];
+    const lines = `Not compared: ${notCompared.slice(0, 5).join(", ")}\nAlso not compared: ${notCompared.slice(5).join(", ")}`;
+
+    expect((await here("diff", "feature")).out).toContain(`\n${lines}\n`);
+    expect(JSON.parse((await here("diff", "feature", "--json")).out)).toMatchObject({ notCompared });
 
     for (const argv of [["status"], ["check"], ["diff"], ["diff", "--table", "item"], ["new"], ["protect"], ["reset"], ["unprotect"]]) {
       const byName = await here(...argv, "feature", "--json", "--yes");

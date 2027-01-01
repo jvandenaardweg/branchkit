@@ -34,6 +34,7 @@ const diff: BranchDiff = {
   data: { computedAt: "2026-12-23T00:00:00Z", tables, totals: rollupTotals(tables) },
   database: "shop_dev_coupons",
   migrations: { onlyInBase: [], onlyInBranch: ["20260101000000_coupons"] },
+  notCompared: ["views", "functions", "triggers", "sequences", "row level security", "large objects"],
   schema: {
     enums: [],
     tables: [
@@ -323,7 +324,7 @@ describe("diffPage", () => {
         .join(" ")
         .replaceAll(/\s+/g, " ")
     ).toContain(
-      "No differences in tables, rows, enums or migrations. Not compared: views, functions, triggers, sequences, row level security"
+      "No differences in tables, rows, enums or migrations. Not compared: views, functions, triggers, sequences, row level security. Also not compared: large objects"
     );
   });
 
