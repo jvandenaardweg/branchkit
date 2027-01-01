@@ -32,6 +32,7 @@ const COMMANDS = {
   "docs-env-files": "branchkit run -- npm run dev",
   "docs-prisma-and-drizzle": "branchkit run -- npx prisma migrate dev",
   "docs-alembic": "branchkit run -- alembic upgrade head",
+  "docs-django": "branchkit run -- python manage.py migrate",
   "docs-settings": "branchkit init",
   "docs-switch-branches": "branchkit new",
   "docs-find-branches": "branchkit ls",

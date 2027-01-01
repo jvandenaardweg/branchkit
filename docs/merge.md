@@ -343,7 +343,7 @@ That happens when you merge the code of two branches in another order than you m
 command that runs it. You need `psql` for that.
 
 If you changed tables by hand, without a migration, `merge` can't compare the data. It stops, and says which tables. The same
-goes for a migration of [another tool than Prisma, Drizzle or Alembic](prisma-and-drizzle.md#another-migration-tool), because Branchkit
+goes for a migration of [another tool than Prisma, Drizzle, Alembic or Django](prisma-and-drizzle.md#another-migration-tool), because Branchkit
 can't read those.
 
 ### Copies of copies

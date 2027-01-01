@@ -44,13 +44,19 @@ export const alembicConfigs = (root: string, folder: string): string[] =>
     ? [`${folder}/${ALEMBIC_CONFIG}`]
     : [ALEMBIC_CONFIG, "pyproject.toml"].map((name) => posix.join(alembicDir(root, folder), name));
 
-/** The command that runs what a database lacks of the migrations in `folder`, which is Alembic's. */
-export function alembicCommand(root: string, folder: string): string {
+/** What starts Python for the code in `folder`. */
+function pythonRunner(root: string, folder: string): string {
   const files = new Set(upFrom(root, folder).flatMap((dir) => readdirSync(join(root, dir))));
-  const runner = PYTHON_RUNNERS.find(([lock]) => files.has(lock))?.[1] ?? "";
 
-  return `${runner}${isFlask(root, folder) ? "flask db upgrade" : "alembic upgrade head"}`;
+  return PYTHON_RUNNERS.find(([lock]) => files.has(lock))?.[1] ?? "";
 }
+
+/** The command that runs what a database lacks of the migrations in `folder`, which is Alembic's. */
+export const alembicCommand = (root: string, folder: string): string =>
+  `${pythonRunner(root, folder)}${isFlask(root, folder) ? "flask db upgrade" : "alembic upgrade head"}`;
+
+/** The same for Django, whose `manage.py` is in `folder`. */
+export const djangoCommand = (root: string, folder: string): string => `${pythonRunner(root, folder)}python manage.py migrate`;
 
 /** Where that command runs. Since 1.16, the config can also be in `pyproject.toml`. */
 function alembicDir(root: string, folder: string): string {
@@ -68,11 +74,18 @@ function alembicDir(root: string, folder: string): string {
   return nearestWith(root, above, ALEMBIC_CONFIG) ?? nearestWith(root, above, "pyproject.toml") ?? beside;
 }
 
+/** The tools whose command runs in a folder of its own. */
+export type MigrationTool = "alembic" | "django" | "drizzle" | "prisma";
+
 /**
  * Where a command of `tool` for the migrations in `folder` runs: in the nearest folder above it with a config of the tool, such as
  * `drizzle.config.ts`, and how many that has. Without any, in that of the package. Alembic never has to be told which config: it is always one.
  */
-export function commandDir(root: string, folder: string, tool: "alembic" | "drizzle" | "prisma"): { configs: number; dir: string } {
+export function commandDir(root: string, folder: string, tool: MigrationTool = "prisma"): { configs: number; dir: string } {
+  if (tool === "django") {
+    return { configs: 1, dir: folder };
+  }
+
   if (tool === "alembic") {
     return { configs: 1, dir: alembicDir(root, folder) };
   }

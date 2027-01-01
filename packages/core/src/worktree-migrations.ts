@@ -199,10 +199,18 @@ export async function readMigrationStatus(
   // The primary checkout first: what `mainOnDisk` and the others have is named as it is there.
   const journalDirs = mainWorktreePath === null ? [worktreePath] : [mainWorktreePath, worktreePath];
 
-  const [main, lacksUpgrade = false] = await Promise.all([
+  const [inCode, lacksUpgrade = false, beside] = await Promise.all([
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
     mainBranch ? mainBranch.lacksUpgrade : mainWorktreePath !== null && migrations.lacksUpgrade?.(mainWorktreePath),
+    database === null ? [] : (migrations.listWithoutFile?.(connector, naming.baseDbName, journalDirs).catch(() => null) ?? []),
   ]);
+
+  // Without it, what a package added on this branch can't be told from what the base has too.
+  if (beside === null) {
+    return UNKNOWN_ASSESSMENT;
+  }
+
+  const main = [...inCode, ...beside];
 
   const onto = { baseDbName: naming.baseDbName, lacksUpgrade, migrations: main };
 

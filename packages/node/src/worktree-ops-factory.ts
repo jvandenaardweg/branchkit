@@ -4,13 +4,11 @@
  * connector/tools/adapter differently (the two used to carry near-identical copies of
  * this assembly, drifting one option at a time).
  */
-import type { AlembicSettings } from "@branchkit/core/adapters/alembic";
 import type { OnEvent, PgConnector, SnapshotSync } from "@branchkit/core/pg-ports";
-import type { MigrationSettings } from "@branchkit/core/project-schema";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
-import { buildMigrationAdapter } from "./migration-factory";
+import { buildMigrationAdapter, type ProjectMigrations } from "./migration-factory";
 import { createDbLock, createPooledConnector, databaseSizeBytes, type DisposableConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunnerAt, type NodePgToolRunner } from "./pg-tool-runner";
 
@@ -57,7 +55,7 @@ export function createLazyPgToolRunner(connectionString: string, connector: PgCo
 
 export interface WorktreeOpsContextOptions {
   connectionString: string;
-  migration: AlembicSettings | MigrationSettings;
+  migration: ProjectMigrations;
   naming: NamingConfig;
   onEvent: OnEvent;
   /** See {@link WorktreeOpsContext.onSnapshotRebuildStart}. */

@@ -358,9 +358,12 @@ async function assessBase(
   const { ctx, mainWorktreeRoot, naming } = context;
   const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, naming.baseDbName, [mainWorktreeRoot]);
 
+  // For the base, those of a package are never one too many.
+  const beside = applied && (await ctx.migrations.listWithoutFile?.(ctx.connector, naming.baseDbName, [mainWorktreeRoot]));
+
   return assessMigrationStatus({
     applied,
-    mainOnDisk,
+    mainOnDisk: [...mainOnDisk, ...(beside ?? [])],
     // One that only origin has is for after a pull, unless a branch ran it here already.
     originMigrations: originMigrations?.filter((name) => applied?.includes(name)),
     worktreeOnDisk: mainOnDisk,

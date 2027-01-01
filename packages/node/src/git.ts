@@ -559,7 +559,7 @@ async function listTree(repoDir: string, ref: string, treePath: string, ...optio
   }
 
   try {
-    const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
+    const path = treePath.endsWith("/") || treePath === "." ? treePath : `${treePath}/`;
 
     const { stdout } = await execGit([
       ...repoArgs(repoDir),
@@ -576,7 +576,7 @@ async function listTree(repoDir: string, ref: string, treePath: string, ...optio
     const entries = stdout
       .split("\0")
       .filter(Boolean)
-      .map((entry) => basename(entry));
+      .map((entry) => (options.includes("-r") ? entry : basename(entry)));
 
     treeCache.set(key, { sha, value: entries });
 
@@ -595,6 +595,9 @@ export const listTreeDirectories = (repoDir: string, ref: string, treePath: stri
 
 /** The files and directories in `treePath` on a git ref. See {@link listTree}. */
 export const listTreeEntries = (repoDir: string, ref: string, treePath: string): Promise<string[]> => listTree(repoDir, ref, treePath);
+
+/** Every file below `treePath` on a git ref, as a path from the top of the repo. See {@link listTree}. */
+export const listTreeFiles = (repoDir: string, ref: string, treePath: string): Promise<string[]> => listTree(repoDir, ref, treePath, "-r");
 
 /**
  * Read a file's content at a specific git ref, without requiring that ref to be checked

@@ -90,6 +90,22 @@ describe("migrationFolders", () => {
     expect((await folders())?.unchecked).toEqual([]);
   });
 
+  it("names every project of Django, and leaves them out beside another tool when Django never ran", async () => {
+    for (const at of [".", "admin"]) {
+      add(`${at}/manage.py`, `${at}/shop/migrations/0001_initial.py`);
+      writeFileSync(join(repo, at, "manage.py"), "import django\n");
+      writeFileSync(join(repo, at, "shop/migrations/0001_initial.py"), "class Migration:\n");
+    }
+
+    add("flask/manage.py");
+    answer = () => Promise.reject(new Error("no connection"));
+    expect(await folders()).toEqual({ checked: ".", unchecked: ["admin"] });
+    add(`prisma/${PRISMA}`);
+    expect(await folders()).toEqual({ checked: "prisma/migrations", unchecked: [".", "admin"] });
+    answer = () => Promise.resolve([]);
+    expect(await folders()).toEqual({ checked: "prisma/migrations", unchecked: [] });
+  });
+
   it("knows a folder with a dot by its name alone", async () => {
     add(".db/drizzle/meta/_journal.json");
     expect(await folders()).toBeNull();

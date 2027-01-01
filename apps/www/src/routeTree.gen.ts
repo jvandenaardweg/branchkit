@@ -31,6 +31,7 @@ import { Route as DocsCheckpointsRouteImport } from './routes/docs_.checkpoints'
 import { Route as DocsCleanUpRouteImport } from './routes/docs_.clean-up'
 import { Route as DocsCommandsRouteImport } from './routes/docs_.commands'
 import { Route as DocsCompareDatabasesRouteImport } from './routes/docs_.compare-databases'
+import { Route as DocsDjangoRouteImport } from './routes/docs_.django'
 import { Route as DocsEnvFilesRouteImport } from './routes/docs_.env-files'
 import { Route as DocsFindBranchesRouteImport } from './routes/docs_.find-branches'
 import { Route as DocsHowItWorksRouteImport } from './routes/docs_.how-it-works'
@@ -158,6 +159,11 @@ const DocsCompareDatabasesRoute = DocsCompareDatabasesRouteImport.update({
   path: '/docs/compare-databases',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsDjangoRoute = DocsDjangoRouteImport.update({
+  id: '/docs_/django',
+  path: '/docs/django',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsEnvFilesRoute = DocsEnvFilesRouteImport.update({
   id: '/docs_/env-files',
   path: '/docs/env-files',
@@ -243,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/docs/clean-up': typeof DocsCleanUpRoute
   '/docs/commands': typeof DocsCommandsRoute
   '/docs/compare-databases': typeof DocsCompareDatabasesRoute
+  '/docs/django': typeof DocsDjangoRoute
   '/docs/env-files': typeof DocsEnvFilesRoute
   '/docs/find-branches': typeof DocsFindBranchesRoute
   '/docs/how-it-works': typeof DocsHowItWorksRoute
@@ -279,6 +286,7 @@ export interface FileRoutesByTo {
   '/docs/clean-up': typeof DocsCleanUpRoute
   '/docs/commands': typeof DocsCommandsRoute
   '/docs/compare-databases': typeof DocsCompareDatabasesRoute
+  '/docs/django': typeof DocsDjangoRoute
   '/docs/env-files': typeof DocsEnvFilesRoute
   '/docs/find-branches': typeof DocsFindBranchesRoute
   '/docs/how-it-works': typeof DocsHowItWorksRoute
@@ -316,6 +324,7 @@ export interface FileRoutesById {
   '/docs_/clean-up': typeof DocsCleanUpRoute
   '/docs_/commands': typeof DocsCommandsRoute
   '/docs_/compare-databases': typeof DocsCompareDatabasesRoute
+  '/docs_/django': typeof DocsDjangoRoute
   '/docs_/env-files': typeof DocsEnvFilesRoute
   '/docs_/find-branches': typeof DocsFindBranchesRoute
   '/docs_/how-it-works': typeof DocsHowItWorksRoute
@@ -354,6 +363,7 @@ export interface FileRouteTypes {
     | '/docs/clean-up'
     | '/docs/commands'
     | '/docs/compare-databases'
+    | '/docs/django'
     | '/docs/env-files'
     | '/docs/find-branches'
     | '/docs/how-it-works'
@@ -390,6 +400,7 @@ export interface FileRouteTypes {
     | '/docs/clean-up'
     | '/docs/commands'
     | '/docs/compare-databases'
+    | '/docs/django'
     | '/docs/env-files'
     | '/docs/find-branches'
     | '/docs/how-it-works'
@@ -426,6 +437,7 @@ export interface FileRouteTypes {
     | '/docs_/clean-up'
     | '/docs_/commands'
     | '/docs_/compare-databases'
+    | '/docs_/django'
     | '/docs_/env-files'
     | '/docs_/find-branches'
     | '/docs_/how-it-works'
@@ -463,6 +475,7 @@ export interface RootRouteChildren {
   DocsCleanUpRoute: typeof DocsCleanUpRoute
   DocsCommandsRoute: typeof DocsCommandsRoute
   DocsCompareDatabasesRoute: typeof DocsCompareDatabasesRoute
+  DocsDjangoRoute: typeof DocsDjangoRoute
   DocsEnvFilesRoute: typeof DocsEnvFilesRoute
   DocsFindBranchesRoute: typeof DocsFindBranchesRoute
   DocsHowItWorksRoute: typeof DocsHowItWorksRoute
@@ -633,6 +646,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsCompareDatabasesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs_/django': {
+      id: '/docs_/django'
+      path: '/docs/django'
+      fullPath: '/docs/django'
+      preLoaderRoute: typeof DocsDjangoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs_/env-files': {
       id: '/docs_/env-files'
       path: '/docs/env-files'
@@ -745,6 +765,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsCleanUpRoute: DocsCleanUpRoute,
   DocsCommandsRoute: DocsCommandsRoute,
   DocsCompareDatabasesRoute: DocsCompareDatabasesRoute,
+  DocsDjangoRoute: DocsDjangoRoute,
   DocsEnvFilesRoute: DocsEnvFilesRoute,
   DocsFindBranchesRoute: DocsFindBranchesRoute,
   DocsHowItWorksRoute: DocsHowItWorksRoute,

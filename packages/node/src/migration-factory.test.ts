@@ -1,4 +1,5 @@
 import { AlembicMigrationAdapter } from "@branchkit/core/adapters/alembic";
+import { DjangoMigrationAdapter } from "@branchkit/core/adapters/django";
 import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
@@ -70,6 +71,13 @@ describe("buildMigrationAdapter", () => {
 
     expect(adapter.migrateCommand).toBe("npx drizzle-kit push");
     expect(adapter.migrationsRelativePath).toBe("db/drizzle");
+  });
+
+  it("builds a DjangoMigrationAdapter with the command of the project", () => {
+    const adapter = buildMigrationAdapter({ command: "uv run python manage.py migrate", migrationsPath: "api", type: "django" });
+
+    expect(adapter).toBeInstanceOf(DjangoMigrationAdapter);
+    expect(adapter).toMatchObject({ migrateCommand: "uv run python manage.py migrate", migrationsRelativePath: "api" });
   });
 
   it("builds an AlembicMigrationAdapter with the command of the project", () => {

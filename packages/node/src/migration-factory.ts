@@ -1,5 +1,6 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { AlembicMigrationAdapter, type AlembicSettings } from "@branchkit/core/adapters/alembic";
+import { DjangoMigrationAdapter, type DjangoSettings } from "@branchkit/core/adapters/django";
 import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
@@ -11,11 +12,16 @@ import type { MigrationSettings } from "@branchkit/core/project-schema";
 export const prismaSchemaOf = (connectionString: string): string | undefined =>
   new URL(connectionString).searchParams.get("schema") || undefined;
 
+/** What the CLI can find. The desktop app only knows those of `MigrationSettings`. */
+export type ProjectMigrations = AlembicSettings | DjangoSettings | MigrationSettings;
+
 /** Build the migration adapter a project's config asks for, to read databases that are reached with `connectionString`. */
-export function buildMigrationAdapter(migration: AlembicSettings | MigrationSettings, connectionString?: string): MigrationAdapter {
+export function buildMigrationAdapter(migration: ProjectMigrations, connectionString?: string): MigrationAdapter {
   switch (migration.type) {
     case "alembic":
       return new AlembicMigrationAdapter(migration.migrationsPath, migration.command);
+    case "django":
+      return new DjangoMigrationAdapter(migration.migrationsPath, migration.command);
     case "prisma": {
       const schema = connectionString ? prismaSchemaOf(connectionString) : undefined;
 

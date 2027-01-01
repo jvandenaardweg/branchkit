@@ -214,6 +214,23 @@ suite("what the migration tools of a project ran", () => {
     ]);
   });
 
+  it("is one for all projects of Django, beside another tool, once it ran", async () => {
+    await prisma("prisma/migrations");
+    await ran([BASE, BRANCH], "public", "prisma/migrations");
+
+    for (const at of ["api", "admin"]) {
+      await writeFiles(main, { [`${at}/manage.py`]: "import django\n", [`${at}/shop/migrations/0001_initial.py`]: "class Migration:\n" });
+    }
+
+    expect(await find()).toMatchObject({ severalFolders: false });
+    await sql(BRANCH, "CREATE TABLE django_migrations (id serial, app text, name text)");
+
+    expect(await describeAll()).toEqual([
+      ["public._prisma_migrations", "prisma/migrations", undefined],
+      ["django_migrations", "admin", undefined],
+    ]);
+  });
+
   describe("with Alembic", () => {
     it("says nothing of a folder beside Prisma that is for the database of another program", async () => {
       await prisma("prisma/migrations");

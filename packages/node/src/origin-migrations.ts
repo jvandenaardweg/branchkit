@@ -1,10 +1,10 @@
 import type { MigrationAdapter, RefTreeReader } from "@branchkit/core/adapters/adapter";
 import type { PromoteRequest } from "@branchkit/core/worktree-ops";
 
-import { defaultBranchRef, findMainBranch, lastFetchAt, listTreeDirectories, listTreeEntries, readTreeFile } from "./git";
+import { defaultBranchRef, findMainBranch, lastFetchAt, listTreeDirectories, listTreeEntries, listTreeFiles, readTreeFile } from "./git";
 import { readWorktreeIdentity } from "./worktree-link";
 
-const reader: RefTreeReader = { listTreeDirectories, listTreeEntries, readTreeFile };
+const reader: RefTreeReader = { listTreeDirectories, listTreeEntries, listTreeFiles, readTreeFile };
 
 export interface OriginMigrations {
   /** Origin's default branch (e.g. "origin/main"), or null when unresolvable. */

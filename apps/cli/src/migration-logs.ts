@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { AlembicMigrationAdapter } from "@branchkit/core/adapters/alembic";
+import { DJANGO_MIGRATIONS_TABLE, DjangoMigrationAdapter, hasDjangoTable } from "@branchkit/core/adapters/django";
 import { type DrizzleLog, type DrizzleLogs, DrizzleMigrationAdapter, findDrizzleLogs } from "@branchkit/core/adapters/drizzle";
 import { PRISMA_MIGRATIONS_TABLE, PrismaMigrationAdapter, rankPrismaFolders, readPrismaLogs } from "@branchkit/core/adapters/prisma";
 import { findPrisma8Folder, Prisma8MigrationAdapter } from "@branchkit/core/adapters/prisma-8";
@@ -14,10 +15,11 @@ import type { DataDiffTableRef } from "@branchkit/core/data-diff";
 import { askGit } from "@branchkit/node/git";
 import type { MigrationHistory } from "@branchkit/node/merge/start-schema";
 import { prismaSchemaOf } from "@branchkit/node/migration-factory";
-import { alembicCommand, checkoutWith, commandDir, packageDir } from "@branchkit/node/package-dir";
+import { alembicCommand, checkoutWith, commandDir, djangoCommand, packageDir } from "@branchkit/node/package-dir";
 
 import type { CliContext } from "./context";
-import { foldersIn, type MigrationFolder, withoutUnusedAlembic } from "./migration-folders";
+import { foldersIn, type MigrationFolder, withoutUnused } from "./migration-folders";
+import { FOLDER_TOOLS, type FolderTool, toolOf } from "./migration-tools";
 
 export interface MigrationLogs extends DrizzleLogs {
   /** Every folder with migrations. */
@@ -114,6 +116,9 @@ const drizzleHistories = (logs: DrizzleLog[], folders: string[]): MigrationHisto
         table: tables.own[0],
       }));
 
+/** The first of the checkouts `dirs` that has `folder`. Git can have left it out of all of them. */
+const rootOf = (dirs: string[], folder: string): string => checkoutWith(dirs, folder) ?? dirs[0];
+
 /** What Alembic ran on `databases`: one for each of `folders` with a migration that ran there. With a single folder there is no doubt. */
 async function alembicHistories(
   { ctx: { connector } }: CliContext,
@@ -123,7 +128,7 @@ async function alembicHistories(
 ): Promise<Array<{ history: MigrationHistory; tables: DataDiffTableRef[] }>> {
   const found = await Promise.all(
     folders.map(async (folder) => {
-      const root = checkoutWith(dirs, folder) ?? dirs[0];
+      const root = rootOf(dirs, folder);
       const beside = folders.filter((path) => path !== folder);
       const adapter = new AlembicMigrationAdapter(folder, alembicCommand(root, folder), beside);
       const tables = (await Promise.all(databases.map((database) => adapter.findTables(connector, database, dirs)))).flat();
@@ -135,18 +140,27 @@ async function alembicHistories(
   return found.filter(({ tables }) => folders.length === 1 || tables.length > 0);
 }
 
-const checkedFolder = (migration: CliContext["migration"]): MigrationFolder[] => {
-  switch (migration.type) {
-    case "alembic":
-      return [{ path: migration.migrationsPath, tool: "alembic" }];
-    case "drizzle":
-      return [{ path: migration.migrationsPath, tool: "drizzle" }];
-    case "prisma":
-      return [{ path: migration.migrationsPath, tool: migration.version === 8 ? "prisma8" : "prisma7" }];
-    default:
-      return [];
+/**
+ * What Django ran on `databases`. All of it is in one table, and no other project in the repo can use another one in the same database. So the
+ * first of `folders` stands for all of them.
+ */
+async function djangoHistories(
+  { ctx: { connector } }: CliContext,
+  databases: string[],
+  [folder]: string[],
+  dirs: string[]
+): Promise<MigrationHistory[]> {
+  if (folder === undefined || !(await Promise.all(databases.map((database) => hasDjangoTable(connector, database)))).includes(true)) {
+    return [];
   }
-};
+
+  const command = djangoCommand(rootOf(dirs, folder), folder);
+
+  return [{ adapter: new DjangoMigrationAdapter(folder, command), table: DJANGO_MIGRATIONS_TABLE }];
+}
+
+const checkedFolder = (migration: CliContext["migration"]): MigrationFolder[] =>
+  migration.type === "none" ? [] : [{ path: migration.migrationsPath, tool: toolOf(migration) }];
 
 /** Whether the project came from Prisma 7 to Prisma 8, and `prisma7` is all that is left of that: then it still has a single history. */
 const isUpgraded = (migration: CliContext["migration"], prisma7: string[], dirs: string[]): boolean =>
@@ -158,14 +172,14 @@ const isUpgraded = (migration: CliContext["migration"], prisma7: string[], dirs:
 /** The folders with migrations in the checkouts `dirs`, and those of each tool. */
 async function readFolders({ ctx, migration }: CliContext, databases: string[], dirs: string[]) {
   // The one that is checked can be in none of them: git can ignore it.
-  const found = [...checkedFolder(migration), ...(await withoutUnusedAlembic({ ctx, migration }, await foldersIn(dirs), databases))];
+  const found = [...checkedFolder(migration), ...(await withoutUnused({ ctx, migration }, await foldersIn(dirs), databases))];
   const folders = [...new Map(found.map((folder) => [folder.path, folder])).values()];
 
-  const [prisma7, prisma8, drizzle, alembic] = (["prisma7", "prisma8", "drizzle", "alembic"] as const).map((tool) =>
-    folders.filter((folder) => folder.tool === tool).map(({ path }) => path)
-  );
+  const byTool = Object.fromEntries(
+    FOLDER_TOOLS.map((tool) => [tool, folders.filter((folder) => folder.tool === tool).map(({ path }) => path)])
+  ) as Record<FolderTool, string[]>;
 
-  return { alembic, drizzle, folders, prisma7, prisma8, severalFolders: folders.length > (isUpgraded(migration, prisma7, dirs) ? 2 : 1) };
+  return { ...byTool, folders, severalFolders: folders.length > (isUpgraded(migration, byTool.prisma7, dirs) ? 2 : 1) };
 }
 
 /** What was run on the base and on the database `name`. `dirs`: the checkouts to read migrations from. */
@@ -175,12 +189,13 @@ export async function findMigrationLogs(context: CliContext, name: string, dirs:
   // At the same time as the databases, as git takes a while in a big repo.
   const reading = readFolders(context, databases, dirs);
 
-  const [{ drizzle, folders, prisma7, prisma8, severalFolders }, { all, logs, unsure }, ranAlembic] = await Promise.all([
+  const [{ drizzle, folders, prisma7, prisma8, severalFolders }, { all, logs, unsure }, ranAlembic, ranDjango] = await Promise.all([
     reading,
     findDrizzleLogs(ctx.connector, databases, async () =>
       Promise.all((await reading).drizzle.map((folder) => new DrizzleMigrationAdapter(folder).readLocal(dirs)))
     ),
     reading.then((found) => alembicHistories(context, databases, found.alembic, dirs)),
+    reading.then((found) => djangoHistories(context, databases, found.django, dirs)),
   ]);
 
   // In a project without Drizzle, it is one of the project itself.
@@ -192,6 +207,7 @@ export async function findMigrationLogs(context: CliContext, name: string, dirs:
           ...(await prismaHistories(context, databases, { prisma7, prisma8 }, dirs)),
           ...drizzleHistories(all, drizzle),
           ...ranAlembic.map(({ history }) => history),
+          ...ranDjango,
         ]
       : [{ adapter: ctx.migrations }];
 

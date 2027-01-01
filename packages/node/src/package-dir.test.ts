@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { writeFiles } from "@branchkit/core/testing/write-files";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { alembicCommand, alembicConfigs, checkoutWith, commandDir, packageDir } from "./package-dir";
+import { alembicCommand, alembicConfigs, checkoutWith, commandDir, djangoCommand, packageDir } from "./package-dir";
 
 describe("the package of a migrations folder", () => {
   let root = "";
@@ -68,6 +68,9 @@ describe("the package of a migrations folder", () => {
 
     expect(alembicConfigs(root, "api/app/alembic")).toEqual(["api/alembic.ini", "api/pyproject.toml"]);
     expect(alembicConfigs(root, "site/migrations")).toEqual(["site/migrations/alembic.ini"]);
+
+    expect([djangoCommand(root, "api"), commandDir(root, "api", "django").dir]).toEqual(["uv run python manage.py migrate", "api"]);
+    expect([djangoCommand(root, "."), commandDir(root, ".", "django").dir]).toEqual(["python manage.py migrate", "."]);
   });
 
   it("is where the nearest package.json is, also of a folder that this checkout lacks", () => {

@@ -176,7 +176,7 @@ suite("a project with settings of its own", () => {
     expect((await cli(["promote", "--yes", "--worktree", feature])).err).toMatch(/checked: +b\/drizzle\n +not checked: +a\/drizzle/);
 
     commit({ migrations: "db" });
-    const why = "there are no Prisma, Drizzle or Alembic migrations for Postgres in db, which branchkit.json names as their folder";
+    const why = "there are no Prisma, Drizzle, Alembic or Django migrations for Postgres in db, which branchkit.json names as their folder";
 
     expect((await ok("ls", "--worktree", feature)).err).toContain(`warning: ${why}. Until that is right, promote and merge refuse`);
 

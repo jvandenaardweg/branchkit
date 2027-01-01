@@ -32,6 +32,8 @@ export interface RefTreeReader {
   listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   /** Also the files, for a tool that has no folder for each migration. */
   listTreeEntries(repoDir: string, ref: string, treePath: string): Promise<string[]>;
+  /** Every file below it, as a path from the top of the repo. */
+  listTreeFiles(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
 }
 
@@ -136,6 +138,11 @@ export interface MigrationAdapter {
    * to refuse the latter instead of failing open.
    */
   hasMigrationsSource(worktreeDir: string): Promise<boolean>;
+  /**
+   * What ran on `dbName` and is in none of the files in `journalDirs`. For a tool that notes the migrations of packages too, whose files
+   * are not in the repo: what the base has of those counts as what the main branch has. Throws when it can't be read.
+   */
+  listWithoutFile?(connector: PgConnector, dbName: string, journalDirs: readonly string[]): Promise<string[]>;
   /** The migration `name` in the first of the checkouts `dirs` that has it; null when none has. */
   locate?(dirs: readonly string[], name: string): Promise<LocatedMigration | null>;
   /**
@@ -154,7 +161,7 @@ export interface MigrationAdapter {
    */
   lacksUpgrade?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean>;
   /** Whose config says in which folder {@link migrateCommand} runs. That of Prisma when it is not there. */
-  readonly commandTool?: "alembic";
+  readonly commandTool?: "alembic" | "django";
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

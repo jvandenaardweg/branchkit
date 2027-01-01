@@ -135,4 +135,5 @@ other limits.
 - [Point your app to the right database](env-files.md): how your app finds the database of its branch.
 - [Prisma and Drizzle](prisma-and-drizzle.md): run a migration on a branch, undo it, and bring it to your main branch.
 - [Alembic](alembic.md): the same for a project in Python, also with Flask-Migrate.
+- [Django](django.md): the same for a project with a `manage.py`.
 - [Every command](commands.md) with its options, and [the JSON output](json-output.md) for scripts.

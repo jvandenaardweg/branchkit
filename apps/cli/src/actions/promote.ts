@@ -85,7 +85,7 @@ export async function planPromote(
   });
 
   if (!ctx.migrations.guardsPromote) {
-    notes.push("warning: no Prisma, Drizzle or Alembic migrations found, so nothing checks that its schema fits the main checkout");
+    notes.push("warning: no Prisma, Drizzle, Alembic or Django migrations found, so nothing checks that its schema fits the main checkout");
   }
 
   const question = `This REPLACES ${naming.baseDbName} with a copy of ${source} and disconnects its clients. ${naming.baseDbName} is backed up first.`;
