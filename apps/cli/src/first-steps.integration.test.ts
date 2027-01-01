@@ -295,8 +295,24 @@ suite("the first commands in a project", () => {
       expect((await at(repo, "status")).out).toContain(`! DATABASE_URL in .env leads to ${where}, which Branchkit leaves alone\n`);
       expect(await settings()).toEqual([{ branch: null, database: "shop_development", file: ".env", host: "db", key: "DATABASE_URL" }]);
 
+      // Another branch's database counts too. Not a name that only looks like one, such as a shadow database.
+      git(repo, "switch", "-q", "-c", "fix-tax");
+      expect((await at(repo, "new")).code).toBe(0);
+      git(repo, "switch", "-q", "add-sale");
+
+      const named = (variable: string, database: string): string =>
+        inContainer.replace("DATABASE_URL", variable).replace("shop_development", database);
+
+      write(join(repo, ".env"), `${inContainer}${named("TAX_URL", "shop_dev_fix_tax")}${named("SHADOW_DATABASE_URL", "shop_dev_shadow")}`);
+
       expect(JSON.parse((await at(repo, "new", "--json")).out).left).toEqual([
         { file: ".env", host: "db", key: "DATABASE_URL", overriddenIn: null, reason: `it leads to ${where}` },
+        { file: ".env", host: "db", key: "TAX_URL", overriddenIn: null, reason: 'it leads to shop_dev_fix_tax on the host "db"' },
+      ]);
+
+      expect(await settings()).toEqual([
+        { branch: null, database: "shop_development", file: ".env", host: "db", key: "DATABASE_URL" },
+        { branch: null, database: "shop_dev_fix_tax", file: ".env", host: "db", key: "TAX_URL" },
       ]);
     }, 60_000);
 

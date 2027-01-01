@@ -11,7 +11,7 @@ import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktre
 
 import { familyAt } from "./actions/env-files";
 import type { CliContext } from "./context";
-import { type EnvRef, isOtherMode, type LookedAt, scanEnvFiles } from "./env-refs";
+import { type EnvRef, inOtherContainers, isOtherMode, type LookedAt, scanEnvFiles } from "./env-refs";
 
 /** A setting that leads to another database of the project than the one this worktree uses. */
 export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> {
@@ -74,14 +74,10 @@ export async function otherSettings(context: CliContext, expected: string, famil
 
   const settingOf = ({ database, file, key }: EnvRef): OtherSetting => ({ branch: owners.get(database) ?? null, database, file, key });
 
-  const inContainers = [...scans.values()]
-    .flatMap((scan) => scan.inContainers)
-    .filter((ref) => ref.database !== expected && !isOtherMode(ref.file));
-
   return {
     here,
     onBase: onBase.map(settingOf),
-    settings: [...refs.map(settingOf), ...inContainers.map((ref) => ({ ...ref, branch: null }))],
+    settings: [...refs.map(settingOf), ...inOtherContainers(scans.values(), expected).map((ref) => ({ ...ref, branch: null }))],
   };
 }
 

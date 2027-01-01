@@ -428,10 +428,21 @@ describe("redirecting a worktree's env files", () => {
     const lines = [
       "COMPOSE_URL=postgres://me:pw@db:5432/shop",
       "COMPOSE_DSN=host=postgres port=5433 dbname=shop",
+      "DB_CONNECTION=pgsql",
       "DB_HOST=pgsql",
+      "DB_PORT=5432",
       "DB_DATABASE=shop",
       "MAC_URL=postgres://me@host.docker.internal/shop",
-      // Not these: a server with a name of its own, another port here, another database, one for tests, and the database it uses.
+      // Not a name of another kind of database: its variable says so, the kind beside it, or its port.
+      "MYSQL_DB_HOST=mysql",
+      "MYSQL_DB_NAME=shop",
+      "LEGACY_DB_CONNECTION=mysql",
+      "LEGACY_DB_HOST=legacy",
+      "LEGACY_DB_DATABASE=shop",
+      "OLD_DB_HOST=old",
+      "OLD_DB_PORT=3306",
+      "OLD_DB_NAME=shop",
+      // Nor these: a server with a name of its own, another port here, another database, one for tests, and the database it uses.
       "REMOTE_URL=postgres://db.example.com/shop",
       "OTHER_PORT_URL=postgres://localhost:6543/shop",
       "API_DB_PORT=6543",

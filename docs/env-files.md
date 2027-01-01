@@ -152,8 +152,8 @@ note: DATABASE_URL in .env was left alone: it leads to shop_dev on the host "db"
 ```
 
 A container that reads that line keeps using your dev database. To give it the database of this branch, change the name in
-that line yourself, here to `shop_dev_add_sale`. `branchkit status` shows the line for as long as it names another database
-than the one that this worktree uses.
+that line yourself, here to `shop_dev_add_sale`. `branchkit status` shows the line for as long as it names your dev database
+or the database of another branch.
 
 ### Files that it doesn't write
 

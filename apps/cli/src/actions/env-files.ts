@@ -20,6 +20,7 @@ import {
   findVariables,
   lookForEnvFiles,
   type LookedAt,
+  namedInContainers,
   onlyForTests,
   readEnvValue,
   redirectEnvFiles,
@@ -38,12 +39,13 @@ export const strays = (root: string, family: LookedAt): Array<{ database: string
 /**
  * Those of `names` that only have the name of a branch database: the user's own, such as a test database. With the server
  * at hand that is one that was not cloned by Branchkit, else one that no branch has. One that is not on the server can be a
- * branch database that was dropped, or, when it is in `tests` (see {@link onlyForTests}), one that a test run still makes.
+ * branch database that was dropped. Not when it is in `elsewhere`: a test run still makes it (see {@link onlyForTests}), or
+ * only a setting for a container names it, whose server can be another one.
  */
 export async function othersOf(
   { ctx, mainWorktreeRoot }: EnvContext,
   names: string[],
-  tests: ReadonlySet<string> = new Set()
+  elsewhere: ReadonlySet<string> = new Set()
 ): Promise<ReadonlySet<string>> {
   if (names.length === 0) {
     return new Set();
@@ -55,7 +57,7 @@ export async function othersOf(
   const isOther = (name: string): boolean => {
     const meta = metas?.get(name);
 
-    return !known.has(name) && (metas === undefined || (meta === undefined ? tests.has(name) : !isDerivedDb(meta)));
+    return !known.has(name) && (metas === undefined || (meta === undefined ? elsewhere.has(name) : !isDerivedDb(meta)));
   };
 
   return new Set(names.filter(isOther));
@@ -69,12 +71,15 @@ export async function familyAt(context: EnvContext, uses?: string, worktreePath 
   const { mainWorktreeRoot, naming } = context;
   const files = await lookForEnvFiles(worktreePath, mainWorktreeRoot);
   const family = { ...familyOf(context.connectionStringForDb(naming.baseDbName), naming), files };
-  const found = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family));
+  const roots = [...new Set([worktreePath, mainWorktreeRoot])];
+  const found = roots.flatMap((root) => strays(root, family));
+  const here = new Set([naming.baseDbName, ...found.map(({ database }) => database)]);
+  const inContainers = roots.flatMap((root) => namedInContainers(root, family)).filter((database) => !here.has(database));
 
   const others = await othersOf(
     context,
-    found.flatMap(({ database }) => (database === uses ? [] : [database])),
-    onlyForTests(found, envSpot(worktreePath, injectionAt(context, worktreePath)))
+    [...found.map(({ database }) => database), ...inContainers].filter((database) => database !== uses),
+    new Set([...onlyForTests(found, envSpot(worktreePath, injectionAt(context, worktreePath))), ...inContainers])
   );
 
   return { ...family, others };

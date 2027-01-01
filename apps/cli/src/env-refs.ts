@@ -389,6 +389,25 @@ function groupOf(key: string): string | null {
     : key.toUpperCase().replace(/(?:NAME|DATABASE|DB)$/, "");
 }
 
+/** What the settings say of the database whose variables start with `group`, by its part: `HOST`, `PORT`, its kind. Not what is empty. */
+function partsOf(group: string, settings: Iterable<readonly [string, string]>): Map<string, string> {
+  const parts = new Map<string, string>();
+
+  for (const [key, value] of settings) {
+    const part = partOf(key, group);
+
+    if (part !== undefined && value !== "") {
+      parts.set(part, value);
+    }
+  }
+
+  return parts;
+}
+
+/** Whether those parts say that it is another kind of database than Postgres, as `DB_CONNECTION=mysql` does. */
+const isOtherKind = (parts: ReadonlyMap<string, string>): boolean =>
+  KIND_PARTS.some((name) => !/pg|postgres/i.test(parts.get(name) ?? "pg"));
+
 /** Whether a line names a Postgres database by itself, as `DB_DATABASE=shop` does. */
 const namesAlone = ({ key, value }: Pick<Entry, "key" | "value">): boolean => groupOf(key) !== null && /^[^\s/:@$=]+$/.test(value);
 
@@ -424,18 +443,12 @@ function urlOf({ database, host = "localhost", password, port = "5432", user }: 
  * kind of database, leave something to a variable, or have what no URL says.
  */
 function urlOfParts(group: string, database: string, entries: Entry[]): string | null {
-  const parts = new Map<string, string>();
+  const parts = partsOf(
+    group,
+    entries.map(({ key, value }) => [key, value])
+  );
 
-  for (const { key, value } of entries) {
-    const part = partOf(key, group);
-
-    if (part !== undefined && value !== "") {
-      parts.set(part, value);
-    }
-  }
-
-  const unsaid =
-    KIND_PARTS.some((name) => !/pg|postgres/i.test(parts.get(name) ?? "pg")) || [...parts.values()].some((value) => value.includes("$"));
+  const unsaid = isOtherKind(parts) || [...parts.values()].some((value) => value.includes("$"));
 
   return unsaid
     ? null
@@ -569,6 +582,17 @@ interface FileScan {
   refs: EnvRef[];
 }
 
+/**
+ * Whether a bare name in `key` is of a Postgres database, as far as the settings say. Another kind of database has a host beside
+ * its name too: its variable, a kind beside it or a port that is not Postgres' says so.
+ */
+function isPostgresName(key: string, siblings: ReadonlyMap<string, string>, family: Family): boolean {
+  const group = groupOf(key);
+  const parts = group === null ? null : partsOf(group, siblings);
+
+  return parts !== null && !isOtherKind(parts) && [undefined, "5432", String(family.port)].includes(parts.get("PORT"));
+}
+
 function scanText(file: string, text: string, family: Family): FileScan {
   const entries = parseEntries(text);
   const keys = new Map(entries.map((entry) => [entry.key, entry.value]));
@@ -580,8 +604,10 @@ function scanText(file: string, text: string, family: Family): FileScan {
   });
 
   return {
-    inContainers: leads.flatMap(({ entry: { key }, lead: { database, host, isHere } }) =>
-      !isHere && isContainersHost(host) && !FOR_TESTS.test(key) ? [{ database, file, host, key }] : []
+    inContainers: leads.flatMap(({ entry: { key, value }, lead: { database, host, isHere } }) =>
+      !isHere && isContainersHost(host) && !FOR_TESTS.test(key) && (isConnection(value) || isPostgresName(key, keys, family))
+        ? [{ database, file, host, key }]
+        : []
     ),
     keys,
     refs: leads.flatMap(({ entry, lead }) => (lead.isHere ? [{ ...entry, database: lead.database, file }] : [])),
@@ -604,6 +630,10 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 /** Every setting of a checkout that leads to one of the project's databases. */
 export const findEnvRefs = (root: string, family: LookedAt): EnvRef[] =>
   [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
+
+/** The databases that the settings for a container's host name in the env files of `root`. */
+export const namedInContainers = (root: string, family: LookedAt): string[] =>
+  [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.inContainers.map(({ database }) => database));
 
 /**
  * The databases that only the settings for tests name: `.env.test`, or a variable like `TEST_DATABASE_URL`. `spot`: where a
@@ -931,14 +961,24 @@ export function redirectEnvFiles(opts: {
     }
   }
 
-  for (const { database: named, file, host, key } of [...scans.values()].flatMap((scan) => scan.inContainers)) {
-    if (named !== database && !isOtherMode(file)) {
-      left.push({ file, host, key, overriddenIn: null, reason: `it leads to ${named} on the host "${host}"` });
-    }
-  }
-
-  return { changed: [...changed].map(([file, keys]) => ({ file, keys: [...keys] })), left };
+  return {
+    changed: [...changed].map(([file, keys]) => ({ file, keys: [...keys] })),
+    left: [...left, ...inOtherContainers(scans.values(), database).map(leftAlone)],
+  };
 }
+
+/** The settings for a container's host that lead to another database than `database`. Not in a file for another mode. */
+export const inOtherContainers = (scans: Iterable<FileScan>, database: string): ContainerRef[] =>
+  [...scans].flatMap((scan) => scan.inContainers).filter((ref) => ref.database !== database && !isOtherMode(ref.file));
+
+/** Such a setting as one that was left: it is never changed. */
+const leftAlone = ({ database, file, host, key }: ContainerRef): RedirectResult["left"][number] => ({
+  file,
+  host,
+  key,
+  overriddenIn: null,
+  reason: `it leads to ${database} on the host "${host}"`,
+});
 
 /** The files a command started in `cwd` can read, nearest directory first; within one, the file that wins in most loaders first. */
 function filesFrom(root: string, cwd: string, files: string[]): string[] {
