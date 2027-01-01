@@ -430,6 +430,27 @@ suite("prune against a real Postgres", () => {
     await sql('ALTER DATABASE "shop_snapshot_next" IS_TEMPLATE false');
   }, 90_000);
 
+  it("leaves an unfinished copy alone while something is connected to it", async () => {
+    await worktree("first");
+    await sql('CREATE DATABASE "shop_snapshot_next"');
+
+    const looking = new Client({ connectionString: uriFor("shop_snapshot_next") });
+
+    await looking.connect();
+
+    try {
+      const result = await prune("--yes");
+
+      expect(result).toMatchObject({ code: 0, dropped: [], failed: [] });
+      expect(result.skipped).toEqual([{ message: "something is connected to it", name: "shop_snapshot_next", reason: "in-use" }]);
+      expect((await looking.query("SELECT 1 AS still")).rows).toEqual([{ still: 1 }]);
+    } finally {
+      await looking.end();
+    }
+
+    expect(await snapshots()).toEqual(["shop_snapshot", "shop_snapshot_next"]);
+  }, 90_000);
+
   it("drops only the databases that are named", async () => {
     for (const branch of ["a", "b"]) {
       removeWorktree(await worktree(branch));

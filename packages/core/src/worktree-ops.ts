@@ -1172,13 +1172,22 @@ export async function listUnfinishedCopies({
 
   const left = staging.filter(({ name }) => existing.has(name));
   const inUse = await Promise.all(left.map(({ lockOf }) => isLocked?.(lockKeyOf(lockOf))));
+  const free = left.filter((_, index) => !inUse[index]).map(({ name }) => name);
 
-  return left.filter((_, index) => !inUse[index]).map(({ name }) => name);
+  if (free.length === 0) {
+    return [];
+  }
+
+  // A copy that was finished between the two looks gave up its lock, and has its own name by now.
+  const still = await databasesExist(connector, free);
+
+  return free.filter((name) => still.has(name));
 }
 
 /**
  * Drop the unfinished copy called `name`, under the lock that its name goes with: a copy that is being made right now is waited
  * for, and is no unfinished one after that. Resolves to whether it dropped one, which is never what has no staging name.
+ * Not forced: while something is connected to it, Postgres refuses ({@link isObjectInUse}).
  */
 export async function dropUnfinishedCopy(ctx: WorktreeOpsContext, name: string): Promise<boolean> {
   const staging = stagingLocks(ctx.naming, stagingTargets(ctx.naming)).find((candidate) => candidate.name === name);
@@ -1192,7 +1201,7 @@ export async function dropUnfinishedCopy(ctx: WorktreeOpsContext, name: string):
       return false;
     }
 
-    await dropDatabase(ctx.connector, name);
+    await dropDatabase(ctx.connector, name, false);
 
     return true;
   });

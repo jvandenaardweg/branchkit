@@ -67,6 +67,19 @@ describe("listUnfinishedCopies", () => {
     expect(new Set(asked)).toEqual(new Set(["branchkit:app_snap", "branchkit:app_snap_next_bak"]));
   });
 
+  it("leaves out one whose copy was finished between the look at the names and the look at the lock", async () => {
+    const { ctx, pg } = setup(["app_snap_next", "app_snap_next_bak"]);
+
+    const isLocked: WorktreeOpsContext["isLocked"] = () => {
+      // The copy is put in place under its own name, and gives up its lock.
+      pg.dbs.delete("app_snap_next");
+
+      return Promise.resolve(false);
+    };
+
+    expect(await listUnfinishedCopies({ ...ctx, isLocked })).toEqual(["app_snap_next_bak"]);
+  });
+
   it("has none where a staging name is one of the project's own: nothing is copied there", async () => {
     // The base itself has the name.
     const { ctx } = setup(["app_snap_next"], { baseDbName: "app_snap_next" });
@@ -92,10 +105,8 @@ describe("dropUnfinishedCopy", () => {
 
     expect(dropped).toEqual(["app_snap_next", "app_snap_next_bak"]);
 
-    expect(drops()).toEqual([
-      'DROP DATABASE IF EXISTS "app_snap_next" WITH (FORCE);',
-      'DROP DATABASE IF EXISTS "app_snap_next_bak" WITH (FORCE);',
-    ]);
+    // Not forced: what is connected to one stays connected.
+    expect(drops()).toEqual(['DROP DATABASE IF EXISTS "app_snap_next";', 'DROP DATABASE IF EXISTS "app_snap_next_bak";']);
 
     expect(locks).toEqual(["branchkit:app_snap", "branchkit:app_snap", "branchkit:app_snap_next_bak"]);
     expect([...pg.dbs].toSorted()).toEqual(["app_dev", "app_dev_wt_x", "app_snap"]);
@@ -105,7 +116,7 @@ describe("dropUnfinishedCopy", () => {
     const { ctx, drops } = setup(STAGING);
 
     expect(await dropUnfinishedCopy(ctx, "app_snap_next_base")).toBe(true);
-    expect(drops()).toEqual(['DROP DATABASE IF EXISTS "app_snap_next_base" WITH (FORCE);']);
+    expect(drops()).toEqual(['DROP DATABASE IF EXISTS "app_snap_next_base";']);
   });
 
   it("looks again once it has the lock: the copy it waited for gave the database its own name", async () => {

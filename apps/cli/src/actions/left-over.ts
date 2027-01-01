@@ -132,6 +132,12 @@ function changedSince(before: Found, db: DbWithMeta, now: Found): Skipped | null
     : { message: "it changed after it was listed", name: db.name, reason: "changed" };
 }
 
+/** What a drop of `name` that failed with `error` comes to: left alone while something is connected to it, failed for the rest. */
+export const notDropped = (error: unknown, name: string): { dropped: null; failed: Failed[]; skipped: Skipped | null } =>
+  isObjectInUse(error)
+    ? { dropped: null, failed: [], skipped: { message: "something is connected to it", name, reason: "in-use" } }
+    : { dropped: null, failed: [{ error: messageOf(error), code: codeOf(error), name }], skipped: null };
+
 /** Drop `db` of `found` with its checkpoints, if it is still one to drop. Never throws: what could not be done is in the result. */
 export async function dropLeftOver(
   context: CliContext,
@@ -153,9 +159,7 @@ export async function dropLeftOver(
       return { dropped: null, failed: [], skipped: isMissing(db.name) };
     }
   } catch (error) {
-    return isObjectInUse(error)
-      ? { dropped: null, failed: [], skipped: { message: "something is connected to it", name: db.name, reason: "in-use" } }
-      : { dropped: null, failed: [{ error: messageOf(error), code: codeOf(error), name: db.name }], skipped: null };
+    return notDropped(error, db.name);
   }
 
   const checkpoints: string[] = [];
