@@ -198,7 +198,10 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   const there = findBeside(mainWorktreeRoot, spot, await lookedAgain(family, mainWorktreeRoot), ({ database }) => database === dbName);
 
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
-    redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
+    // One for a container is in there already.
+    if (!redirect.left.some((left) => left.file === file && left.key === key)) {
+      redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
+    }
   } else if (there === undefined) {
     assertEnvWritable(context, mainWorktreeRoot);
     await injectConnection(injection, mainWorktreeRoot, context.connectionStringForDb(dbName));
