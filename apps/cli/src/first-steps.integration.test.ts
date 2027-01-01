@@ -230,7 +230,16 @@ suite("the first commands in a project", () => {
       expect(code).toBe(0);
       expect(out).toMatch(/^The base is shop_development, found by DB_DATABASE in \.env\nSaved for this repo in /);
       expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "DATABASE_URL" }, url: uriFor("shop_development") });
-      expect(await at(path, "new")).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
+      const made = await at(path, "new");
+
+      expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
+
+      // An app that reads the parts finds all of them in the worktree's one file, with its own database.
+      const beside = parts("shop_development").replace(/DB_DATABASE=.+\n/, "");
+
+      expect(made.err).toContain(`.env: DB_DATABASE, DB_CONNECTION, DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD → ${SALE}`);
+      expect(read(path, ".env")).toBe(`${url(SALE)}DB_DATABASE=${SALE}\n${beside}`);
+      expect(existsSync(join(path, ".env.local"))).toBe(false);
 
       // Once it is saved, there is nothing left to find.
       expect((await at(repo, "init", "--yes", "--no-snapshot")).out).not.toContain("The base is");

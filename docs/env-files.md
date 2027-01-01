@@ -111,6 +111,27 @@ variable](settings.md#when-your-app-reads-another-variable). Passwords, paramete
 A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
 But [`run` overrides `.env.test`](#tests-with-their-own-database).
 
+### When your app reads separate settings
+
+Some apps don't read a URL. They read the name of the database, the host and the login from a setting each, such as
+`DB_DATABASE`, `DB_HOST` and `DB_PASSWORD`. A new worktree has none of those. So `new` writes the name of this branch's
+database there, and copies the other ones from the folder you cloned:
+
+```bash
+branchkit new
+```
+
+```text
+.env: DB_DATABASE, DB_CONNECTION, DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD → shop_dev_add_login
+created shop_dev_add_login
+  a copy of shop_dev as of just now
+  DATABASE_URL written to ~/code/shop-add-login/.env
+  Restart your app, or start it with: branchkit run <command>
+```
+
+It copies each line as it is, with its quotes. A setting that the worktree has already stays as it is. Nothing else comes
+along, such as the key of another service.
+
 ### Files that it doesn't write
 
 Two kinds of files stay as they are:
@@ -127,7 +148,8 @@ Git ignores env files, so a new worktree has none. `new` writes the URL to the f
 
 1. The file that you chose in `branchkit init`, or that [`branchkit.json`](settings.md#share-the-settings-with-your-team)
    names.
-2. `.env`, when that is the only env file with the variable in the folder you cloned, and git ignores it.
+2. `.env`, when that is the only env file with the variable in the folder you cloned, and git ignores it. A `.env` that
+   names your dev database in a setting of its own, such as `DB_DATABASE`, counts too.
 3. The worktree's own `.env.development.local`, `.env.local` or `.envrc`.
 4. A new `.env.local`.
 

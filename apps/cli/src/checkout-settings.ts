@@ -7,6 +7,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
+import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { askGit, findMainBranch } from "@branchkit/node/git";
 
 import type { RepoPlace } from "./context";
@@ -157,6 +158,8 @@ export async function loadSettings(
     return known;
   };
 
+  const base = (saved && dbNameFromConnectionString(saved.url)) ?? undefined;
+
   return {
     at: (worktreePath) => {
       const here = resolve(saved, readProjectFile(worktreePath, settingsFile) ?? onMain);
@@ -166,7 +169,7 @@ export async function loadSettings(
         ? here
         : {
             ...here,
-            injection: injectionFor(detectEnvFile(worktreePath, mainWorktreeRoot, here.envKey.value, isSafe), here.envKey.value),
+            injection: injectionFor(detectEnvFile(worktreePath, mainWorktreeRoot, here.envKey.value, isSafe, base), here.envKey.value),
           };
     },
     main: resolve(saved, onMain),

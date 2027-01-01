@@ -310,7 +310,7 @@ export class Setup {
 
   /** The env file that a worktree gets when none is chosen. */
   envFileFound(): string {
-    return detectEnvFile(this.worktreePath, this.mainWorktreeRoot, this.draft.envKey);
+    return detectEnvFile(this.worktreePath, this.mainWorktreeRoot, this.draft.envKey, undefined, this.draft.base?.name);
   }
 
   async envProblem(): Promise<string | null> {

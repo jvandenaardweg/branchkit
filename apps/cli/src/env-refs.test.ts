@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   connectionsIn,
   databaseOf,
+  detectEnvFile,
   envFiles,
   envFor,
   envSpotProblem,
@@ -298,6 +299,48 @@ describe("redirecting a worktree's env files", () => {
     expect(read(root, "apps/web/.env")).toBe(own);
   });
 
+  it("writes the host, port and login beside a database's name that only the primary checkout has", async () => {
+    const parts = "DB_CONNECTION=pgsql\nDB_HOST=localhost\nDB_PORT=5432 # ours\nDB_USERNAME=me\nDB_PASSWORD=\n";
+    const main = checkout({ ".env": `APP_NAME=Shop\n${parts}DB_DATABASE=shop\nREDIS_HOST=cache\nURL=${BASE}\n` });
+    const root = checkout({ ".env.local": "DB_HOST=127.0.0.1\n" });
+
+    expect(await redirect(root, main)).toEqual({
+      changed: [{ file: ".env.local", keys: ["DB_DATABASE", "DB_CONNECTION", "DB_PORT", "DB_USERNAME", "DB_PASSWORD", "URL"] }],
+      left: [],
+    });
+
+    // The worktree's own host stays, and a URL takes nothing along: it says all of it.
+    expect(read(root, ".env.local")).toBe(
+      `DB_HOST=127.0.0.1\nDB_DATABASE=${BRANCH}\nDB_CONNECTION=pgsql\nDB_PORT=5432 # ours\nDB_USERNAME=me\nDB_PASSWORD=\nURL=${BASE.replace(/shop$/, BRANCH)}\n`
+    );
+
+    expect(await redirect(root, main)).toEqual({ changed: [], left: [] });
+  });
+
+  it("keeps the quotes of a part, and gives a shell its own", async () => {
+    const main = checkout({ ".env": `DB_HOST=localhost\r\nDB_PASSWORD="p w#'1"\r\nDB_DATABASE=shop\r\n` });
+    const there = { database: BRANCH, family, mainWorktreeRoot: main };
+    const [dotenv, shell] = [checkout({}), checkout({})];
+
+    await redirectWith({ ...there, injection: ANY_FILE, worktreePath: dotenv });
+    expect(read(dotenv, ".env.local")).toBe(`DB_DATABASE=${BRANCH}\nDB_HOST=localhost\nDB_PASSWORD="p w#'1"\n`);
+
+    await redirectWith({ ...there, injection: injectionFor(".envrc", "DATABASE_URL"), worktreePath: shell });
+    expect(read(shell, ".envrc")).toBe(`export DB_DATABASE=${BRANCH}\nexport DB_HOST=localhost\nexport DB_PASSWORD='p w#'\\''1'\n`);
+  });
+
+  it("takes only the parts with the same start of their name, in a package too", async () => {
+    const main = checkout({ "apps/api/.env": "PGHOST=localhost\nPGUSER=me\nPGDATABASE=shop\nLEGACY_DB_HOST=old\n" });
+    const root = checkout({ "apps/api/index.js": "" });
+
+    expect(await redirect(root, main)).toEqual({
+      changed: [{ file: "apps/api/.env", keys: ["PGDATABASE", "PGHOST", "PGUSER"] }],
+      left: [],
+    });
+
+    expect(read(root, "apps/api/.env")).toBe(`PGDATABASE=${BRANCH}\nPGHOST=localhost\nPGUSER=me\n`);
+  });
+
   it("writes the file at the root, where the setup already said whether git ignores it", async () => {
     const main = checkout({ ".env": `URL=${BASE}\n` });
     const root = checkout({ ".gitignore": "" });
@@ -407,6 +450,28 @@ describe("redirecting a worktree's env files", () => {
 
     expect(await redirect(checkout({}), main)).toEqual({ changed: [], left: [] });
     expect(await redirect(checkout({ ".env.test": `URL=${BASE}\n` }, ".env.test"))).toEqual({ changed: [], left: [] });
+  });
+});
+
+describe("the env file for a worktree when nobody chose one", () => {
+  const url = `DATABASE_URL=${BASE}\n`;
+  const detect = (root: string, main: string, base?: string): string => detectEnvFile(root, main, "DATABASE_URL", undefined, base);
+
+  it("is .env when the primary checkout has the variable there and nowhere else, and git ignores it", () => {
+    expect(detect(checkout({}), checkout({ ".env": url }))).toBe(".env");
+    expect(detect(checkout({}), checkout({ ".env": url, ".env.local": url }))).toBe(".env.local");
+    expect(detect(checkout({ ".envrc": `export ${url}` }), checkout({ ".env": url }))).toBe(".envrc");
+    expect(detect(checkout({ ".gitignore": "" }), checkout({ ".env": url }))).toBe(".env.local");
+  });
+
+  it("is .env too when that only has the base's name there, as a separate part", () => {
+    const parts = checkout({ ".env": "DB_HOST=localhost\nDB_DATABASE=shop\n" });
+
+    expect(detect(checkout({}), parts, "shop")).toBe(".env");
+    expect(detect(checkout({}), parts, "other")).toBe(".env.local");
+    expect(detect(checkout({}), parts)).toBe(".env.local");
+    expect(detect(checkout({}), checkout({ ".env": "DB_HOST=localhost\nAPP_NAME=shop\n" }), "shop")).toBe(".env.local");
+    expect(detect(checkout({}), checkout({ ".env": "DB_DATABASE=shop\n", ".env.local": "DB_DATABASE=shop\n" }), "shop")).toBe(".env.local");
   });
 });
 
