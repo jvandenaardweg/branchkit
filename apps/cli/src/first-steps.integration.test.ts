@@ -208,11 +208,11 @@ suite("the first commands in a project", () => {
   });
 
   describe("without the variable in an env file", () => {
-    /** The settings of `db`, as a project has them that gives each part a variable. */
-    function parts(db: string): string {
+    /** The settings of `db`, as a project has them that gives each part a variable. `name`: its line with the name. */
+    function parts(db: string, name = `DB_DATABASE=${db}\n`): string {
       const { hostname, password, port, username } = new URL(uriFor(db));
 
-      return `DB_CONNECTION=pgsql\nDB_HOST=${hostname}\nDB_PORT=${port}\nDB_DATABASE=${db}\nDB_USERNAME=${username}\nDB_PASSWORD=${password}\n`;
+      return `DB_CONNECTION=pgsql\nDB_HOST=${hostname}\nDB_PORT=${port}\n${name}DB_USERNAME=${username}\nDB_PASSWORD=${password}\n`;
     }
 
     it("init finds the base in separate parts, says so, and a worktree gets its database", async () => {
@@ -230,10 +230,32 @@ suite("the first commands in a project", () => {
       expect(code).toBe(0);
       expect(out).toMatch(/^The base is shop_development, found by DB_DATABASE in \.env\nSaved for this repo in /);
       expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "DATABASE_URL" }, url: uriFor("shop_development") });
-      expect(await at(path, "new")).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
+      const made = await at(path, "new");
+
+      expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
+
+      // An app that reads the parts finds all of them in the worktree's one file, with its own database.
+      expect(made.err).toContain(`.env: DB_DATABASE, DB_CONNECTION, DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD → ${SALE}`);
+      expect(read(path, ".env")).toBe(`${url(SALE)}DB_DATABASE=${SALE}\n${parts("shop_development", "")}`);
+      expect(existsSync(join(path, ".env.local"))).toBe(false);
 
       // Once it is saved, there is nothing left to find.
       expect((await at(repo, "init", "--yes", "--no-snapshot")).out).not.toContain("The base is");
+    }, 60_000);
+
+    it("a worktree gets the parts where the app reads them, also after a branch in the primary checkout", async () => {
+      write(join(repo, ".env"), parts("shop_development"));
+      expect((await at(repo, "init", "--yes", "--no-snapshot")).code).toBe(0);
+
+      // A branch there gets the variable in `.env.local`, and has its own database's name in `.env`.
+      git(repo, "switch", "-q", "-c", "fix-tax");
+      expect((await at(repo, "new")).code).toBe(0);
+      expect(read(repo, ".env.local")).toBe(url("shop_dev_fix_tax"));
+      const path = worktree();
+
+      expect((await at(path, "new")).code).toBe(0);
+      expect(read(path, ".env.local")).toBe(url(SALE));
+      expect(read(path, ".env")).toBe(`DB_DATABASE=${SALE}\n${parts("shop_development", "")}`);
     }, 60_000);
 
     it("init takes a URL under another name, and has each worktree get it under that name", async () => {

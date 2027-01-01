@@ -56,7 +56,8 @@ safe commands are [those that can't lose anything](ai-agents.md#what-claude-code
 
 `init` looks for `DATABASE_URL` first. When your env files don't have it, `init` takes the Postgres URL that they have under
 another name, such as `POSTGRES_URL`, and uses that variable from then on. It also finds your dev database in separate
-settings, such as `DB_HOST`, `DB_PORT` and `DB_DATABASE`.
+settings, such as `DB_HOST`, `DB_PORT` and `DB_DATABASE`. A new worktree then [gets those
+settings too](env-files.md#when-your-app-reads-separate-settings).
 
 When your env files have `DATABASE_URL` and your app reads another variable, tell Branchkit once. Press `e` in `init` and
 change the variable, or name it:
