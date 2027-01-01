@@ -245,6 +245,21 @@ suite("the first commands in a project", () => {
       expect((await at(repo, "init", "--yes", "--no-snapshot")).out).not.toContain("The base is");
     }, 60_000);
 
+    it("a worktree gets the parts where the app reads them, also after a branch in the primary checkout", async () => {
+      write(join(repo, ".env"), parts("shop_development"));
+      expect((await at(repo, "init", "--yes", "--no-snapshot")).code).toBe(0);
+
+      // A branch there gets the variable in `.env.local`, and has its own database's name in `.env`.
+      git(repo, "switch", "-q", "-c", "fix-tax");
+      expect((await at(repo, "new")).code).toBe(0);
+      expect(read(repo, ".env.local")).toBe(url("shop_dev_fix_tax"));
+      const path = worktree();
+
+      expect((await at(path, "new")).code).toBe(0);
+      expect(read(path, ".env.local")).toBe(url(SALE));
+      expect(read(path, ".env")).toBe(`DB_DATABASE=${SALE}\n${parts("shop_development").replace(/DB_DATABASE=.+\n/, "")}`);
+    }, 60_000);
+
     it("init takes a URL under another name, and has each worktree get it under that name", async () => {
       write(join(repo, ".env"), `${url("shop_development", "POSTGRES_URL")}${url("shop_test", "TEST_DATABASE_URL")}`);
 

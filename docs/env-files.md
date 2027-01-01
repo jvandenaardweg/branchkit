@@ -115,7 +115,7 @@ But [`run` overrides `.env.test`](#tests-with-their-own-database).
 
 Some apps don't read a URL. They read the name of the database, the host and the login from a setting each, such as
 `DB_DATABASE`, `DB_HOST` and `DB_PASSWORD`. A new worktree has none of those. So `new` writes the name of this branch's
-database there, and copies the other ones from the folder you cloned:
+database there, and copies the other ones from the env files of the folder you cloned:
 
 ```bash
 branchkit new
@@ -129,8 +129,12 @@ created shop_dev_add_login
   Restart your app, or start it with: branchkit run <command>
 ```
 
-It copies each line as it is, with its quotes. A setting that the worktree has already stays as it is. Nothing else comes
-along, such as the key of another service.
+It copies each line as it is, with its quotes, and a variable that such a line uses. A setting that the worktree has already
+stays as it is. Nothing else comes along, such as the key of another service.
+
+What is in your `.env` goes in the worktree's `.env`, because your app looks for it there. These lines hold your password, so
+`new` copies them only to a file that git ignores. Nothing is copied from or to an `.envrc`: there it writes only the name of
+the database.
 
 ### Files that it doesn't write
 
@@ -148,8 +152,8 @@ Git ignores env files, so a new worktree has none. `new` writes the URL to the f
 
 1. The file that you chose in `branchkit init`, or that [`branchkit.json`](settings.md#share-the-settings-with-your-team)
    names.
-2. `.env`, when that is the only env file with the variable in the folder you cloned, and git ignores it. A `.env` that
-   names your dev database in a setting of its own, such as `DB_DATABASE`, counts too.
+2. `.env`, when that is the only env file with the variable in the folder you cloned, and git ignores it. When no env file
+   there has the variable, a `.env` counts that names a database in a setting of its own, such as `DB_DATABASE`.
 3. The worktree's own `.env.development.local`, `.env.local` or `.envrc`.
 4. A new `.env.local`.
 

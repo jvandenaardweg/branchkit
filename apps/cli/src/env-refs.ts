@@ -123,24 +123,49 @@ export function databaseOf(key: string, value: string, siblings: ReadonlyMap<str
   return value;
 }
 
-/** A setting as an env file has it. `text`: its value with the quotes and the comment of its line, which say how a loader reads it. */
-interface Written {
+/** A line for an env file. `text`: what is after its `=`, with the quotes and the comment, which say how a loader reads it. */
+interface Line {
   key: string;
   text: string;
-  value: string;
 }
 
 /**
- * The settings in the `text` of an env file that say how to reach the database that `ref` only names: its host, port and login,
- * and what kind of database it is. None for a URL, which says those itself.
+ * The lines that say how to reach the database that `ref` of the primary checkout at `main` only names: its host, port and
+ * login, what kind of database it is, and a variable that one of those is made from. None for a URL, which says those itself,
+ * nor from an `.envrc`, which a shell reads. `files`: the env files of the folder of `ref`. They are read as a loader reads them,
+ * so a later file wins, and so does a later line.
  */
-function partsBeside(ref: EnvRef, text: string): Written[] {
+function partsBeside(ref: EnvRef, main: string, files: string[]): Line[] {
   const group = PG_URL.test(ref.value) ? null : groupOf(ref.key);
-  const lines = text.split("\n");
+  const loaded = LOADED.flatMap((name) => files.filter((file) => basename(file) === name));
+  const read = (loaded.includes(ref.file) ? loaded : [ref.file]).filter((file) => group !== null && basename(file) !== ".envrc");
 
-  return parseEntries(text)
-    .filter(({ key }) => key.toUpperCase().match(PART_KEY)?.[1] === group)
-    .map(({ key, line, value }) => ({ key, text: lines[line].slice(lines[line].indexOf("=") + 1).trim(), value }));
+  const lines = new Map(
+    read.flatMap((file) => {
+      const text = readText(join(main, file));
+      const written = text.split("\n");
+
+      return parseEntries(text).map(
+        ({ key, line, value }) => [key, { key, text: written[line].slice(written[line].indexOf("=") + 1).trim(), value }] as const
+      );
+    })
+  );
+
+  const taken = new Map([...lines].filter(([key]) => key.toUpperCase().match(PART_KEY)?.[1] === group));
+
+  // A `Map` also gives what is added on the way, so this follows a variable that is made from another one in turn.
+  for (const { value } of taken.values()) {
+    for (const [, name] of value.matchAll(/\$\{?([A-Za-z_]\w*)/g)) {
+      const made = lines.get(name);
+
+      if (made !== undefined) {
+        taken.set(name, made);
+      }
+    }
+  }
+
+  // In the order of the files: some loaders only know a variable that is set above the line that uses it.
+  return [...lines.values()].filter(({ key }) => taken.has(key));
 }
 
 /** `value` leading to `database` instead, everything else in it (credentials, parameters) kept. */
@@ -189,6 +214,10 @@ function groupOf(key: string): string | null {
     ? null
     : key.toUpperCase().replace(/(?:NAME|DATABASE|DB)$/, "");
 }
+
+/** Whether a line names a Postgres database by itself, as `DB_DATABASE=shop` does. Not one for tests. */
+const namesAlone = ({ key, value }: Pick<Entry, "key" | "value">): boolean =>
+  groupOf(key) !== null && !FOR_TESTS.test(key) && /^[^\s/:@$]+$/.test(value);
 
 /** A connection string that env files have in full. */
 interface NamedConnection {
@@ -244,14 +273,13 @@ function urlOfParts(group: string, database: string, entries: Entry[]): string |
  * another variable decides.
  */
 export function connectionsIn(root: string, files: string[]): NamedConnection[] {
-  const read = [".env", ...OVER_DOTENV.toReversed()].flatMap((name) => files.filter((file) => basename(file) === name));
+  const read = LOADED.flatMap((name) => files.filter((file) => basename(file) === name));
   const lines = read.flatMap((file) => parseEntries(readText(join(root, file))).map((entry) => ({ ...entry, file })));
   const entries = [...new Map(lines.map((entry) => [entry.key, entry])).values()].filter(({ key }) => !FOR_TESTS.test(key));
   const urls = entries.filter(({ value }) => /^postgres(?:ql)?:\/\//i.test(value) && namesDatabase(value) && !value.includes("$"));
 
-  const parts = entries.flatMap(({ file, key, value }) => {
-    const group = groupOf(key);
-    const url = group === null || !/^[^\s/:@$]+$/.test(value) ? null : urlOfParts(group, value, entries);
+  const parts = entries.filter(namesAlone).flatMap(({ file, key, value }) => {
+    const url = urlOfParts(groupOf(key) as string, value, entries);
 
     return url === null ? [] : [{ file, isUrl: false, key, url }];
   });
@@ -395,7 +423,7 @@ export function findVariables(environment: Record<string, string | undefined>, f
 }
 
 /** True for a file that only applies to a test or production run. */
-export const isOtherMode = (file: string): boolean => /^\.env\.(?:test|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
+export const isOtherMode = (file: string): boolean => /^\.env\.(?:test|testing|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
 
 /** Whether `file` can take a connection string in the worktree at `root`, without a chance that it is committed. That can be gone. */
 export const isSafeFile = (root: string, file: string): boolean =>
@@ -403,20 +431,21 @@ export const isSafeFile = (root: string, file: string): boolean =>
 
 /** What wins over `.env` in most loaders. */
 const OVER_DOTENV = [".envrc", ".env.development.local", ".env.local", ".env.development"];
+/** The env files of one folder that a loader reads for the app, in its order: a later one wins. */
+const LOADED = [".env", ...OVER_DOTENV.toReversed()];
 
 /**
  * The env file that `key` goes in at `root` when nobody chose one. That is `.env` when the primary checkout has it there and
  * in no other file: plain dotenv, which Prisma 7 and Drizzle projects use, reads nothing else. A worktree that has it in
- * another file already goes on with that. `isSafe`: {@link isSafeFile}, for a caller that asks more often. `base`: the name of
- * the base, when that is known. A file of the primary checkout that has it as a separate part, such as `DB_DATABASE`, counts as
- * one with `key`: an app that reads the parts reads that file.
+ * another file already goes on with that. `isSafe`: {@link isSafeFile}, for a caller that asks more often. A primary checkout
+ * that has `key` in no file reads separate settings, such as `DB_DATABASE`: then the file with the database's name counts.
  */
-export function detectEnvFile(root: string, mainWorktreeRoot: string, key: string, isSafe = isSafeFile, base?: string): string {
+export function detectEnvFile(root: string, mainWorktreeRoot: string, key: string, isSafe = isSafeFile): string {
   const has = (dir: string, file: string): boolean => readEnvValue(join(dir, file), key) !== null;
+  const inParts = !LOADED.some((file) => has(mainWorktreeRoot, file));
 
   const names = (file: string): boolean =>
-    has(mainWorktreeRoot, file) ||
-    parseEntries(readText(join(mainWorktreeRoot, file))).some((entry) => entry.value === base && NAME_KEY.test(entry.key));
+    inParts ? parseEntries(readText(join(mainWorktreeRoot, file))).some(namesAlone) : has(mainWorktreeRoot, file);
 
   const isInDotenv = names(".env") && !OVER_DOTENV.some((file) => names(file) || has(root, file)) && isSafe(root, ".env");
 
@@ -535,8 +564,8 @@ export interface RedirectResult {
 
 /** A setting that is overridden in another env file of the worktree. */
 interface Override {
-  /** What is written with it. */
-  beside: Written[];
+  /** What is written with it, where the file can take that. */
+  beside: Line[];
   dir: string;
   /** Why its own file can't be changed; null when the worktree has no such file. */
   reason: string | null;
@@ -546,19 +575,44 @@ interface Override {
 /**
  * The settings that only the primary checkout at `main` has, in the folders that the worktree at `root` has too. `scans`: what
  * the worktree's own env files say. The name of a database reaches nothing alone: its host, port and login come along, where the
- * worktree has none.
+ * worktree has none. What a file for tests or another mode sets is not the app's, in either checkout.
  */
 function onlyInPrimary(root: string, main: string, family: LookedAt, scans: ReadonlyMap<string, FileScan>): Override[] {
-  const isSet = (dir: string, key: string): boolean => [...scans].some(([file, scan]) => dirname(file) === dir && scan.keys.has(key));
+  const files = (family.files.get(main) as string[]).filter((file) => !isOtherMode(file) && existsSync(join(root, dirname(file))));
 
-  return (family.files.get(main) as string[]).flatMap((file) => {
+  const isSet = (dir: string, key: string): boolean =>
+    [...scans].some(([file, scan]) => dirname(file) === dir && !isOtherMode(file) && scan.keys.has(key));
+
+  return files.flatMap((file) => {
     const dir = dirname(file);
-    const text = isOtherMode(file) || !existsSync(join(root, dir)) ? "" : readText(join(main, file));
+    const inDir = files.filter((other) => dirname(other) === dir);
 
-    return scanText(file, text, family)
+    return scanText(file, readText(join(main, file)), family)
       .refs.filter((ref) => !isSet(dir, ref.key))
-      .map((ref) => ({ beside: partsBeside(ref, text).filter(({ key }) => !isSet(dir, key)), dir, reason: null, ref }));
+      .map((ref) => ({ beside: partsBeside(ref, main, inDir).filter(({ key }) => !isSet(dir, key)), dir, reason: null, ref }));
   });
+}
+
+/**
+ * Where an override goes in the worktree at `root`. One that only the primary checkout has goes in the same file, for the same
+ * reason as in `detectEnvFile`: `isSame`. At the root that is only a setting apart from a connection string, which an app reads
+ * where it is. A connection string goes where the setup says.
+ */
+function overrideTarget(root: string, { dir, reason, ref }: Override, injection: EnvSettings) {
+  const isSame = reason === null && basename(ref.file) === ".env" && (dir !== "." || !PG_URL.test(ref.value)) && isSafeFile(root, ref.file);
+
+  return { isSame, ...(isSame ? { format: "dotenv" as const, targetFile: ref.file } : overrideFile(root, dir, injection)) };
+}
+
+/**
+ * The lines that override `ref` in `file` of the worktree at `root`: its own, and those beside it. Those hold a password and are
+ * as a dotenv loader reads them, so they are not for a file that git can commit, nor for a shell. What the file sets already stays.
+ */
+function overriding({ beside, ref }: Override, database: string, root: string, file: string, format: "dotenv" | "shell"): Line[] {
+  const own = new Set(parseEntries(readText(join(root, file))).map(({ key }) => key));
+  const copied = format === "dotenv" && beside.length > 0 && isIgnored(root, file) ? beside.filter(({ key }) => !own.has(key)) : [];
+
+  return [{ key: ref.key, text: redirected(ref.value, database) }, ...copied];
 }
 
 /**
@@ -609,10 +663,9 @@ export function redirectEnvFiles(opts: {
 
   overrides.push(...(mainWorktreeRoot === root ? [] : onlyInPrimary(root, mainWorktreeRoot, family, scans)));
 
-  for (const { beside, dir, reason, ref } of overrides) {
-    // One that only the primary checkout has: in the same file, for the same reason as in `detectEnvFile`.
-    const isInDotenv = dir !== "." && reason === null && basename(ref.file) === ".env" && isSafeFile(root, ref.file);
-    const { format, targetFile } = isInDotenv ? { format: "dotenv" as const, targetFile: ref.file } : overrideFile(root, dir, injection);
+  for (const override of overrides) {
+    const { dir, reason, ref } = override;
+    const { format, isSame, targetFile } = overrideTarget(root, override, injection);
     const there = spotDatabase(root, { file: targetFile, key: ref.key }, family);
 
     if (there === null && readEnvValue(join(root, targetFile), ref.key) !== null) {
@@ -621,15 +674,12 @@ export function redirectEnvFiles(opts: {
     }
 
     const writable =
-      isInDotenv || (envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile)));
+      isSame || (envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile)));
 
     const done = there === database;
 
-    const value = redirected(ref.value, database);
-
-    for (const line of writable && !done ? [{ key: ref.key, text: value, value }, ...beside] : []) {
-      // A shell gets its own quotes, from `setEnvKey`. Any other loader reads the line as it is in the primary checkout.
-      setEnvKey(join(root, targetFile), line.key, format === "shell" ? line.value : line.text, format);
+    for (const line of writable && !done ? overriding(override, database, root, targetFile, format) : []) {
+      setEnvKey(join(root, targetFile), line.key, line.text, format);
       note(targetFile, line.key);
     }
 
