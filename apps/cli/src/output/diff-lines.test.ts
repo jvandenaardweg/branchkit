@@ -50,7 +50,7 @@ const diffOf = (tables: TableDataDiff[], schema: Partial<SchemaDiff> = {}, migra
   data: { computedAt: "2026-12-23T00:00:00Z", tables, totals: rollupTotals(tables) },
   database: "shop_dev_coupons",
   migrations,
-  notCompared: notComparedOf({ largeObjects: false, materializedViews: false }),
+  notCompared: notComparedOf([]),
   schema: { enums: [], tables: [], ...schema },
 });
 
@@ -162,14 +162,13 @@ describe("overviewLines", () => {
     ]);
 
     // With what these databases have and no comparison looks at.
-    const kinds = { largeObjects: true, materializedViews: true };
+    const here = notComparedOf(["large objects", "materialized views"]);
 
-    expect(overviewLines({ ...diffOf([]), notCompared: notComparedOf(kinds) }, false).slice(-2)).toEqual([
+    expect(overviewLines({ ...diffOf([]), notCompared: here }, false).slice(-2)).toEqual([
       notCompared,
-      "Also not compared: materialized views, large objects",
+      "Also not compared: large objects, materialized views",
     ]);
 
-    expect(notComparedOf({ ...kinds, materializedViews: false }).slice(-2)).toEqual(["row level security", "large objects"]);
     expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");
     // Red is for data that is lost.
     expect(lostDataLine(diffOf([]), true)).toBe("Data: identical to base");

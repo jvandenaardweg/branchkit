@@ -67,17 +67,14 @@ export interface SchemaDiff {
 }
 
 /** What a database can have that no comparison looks at, and that is worth a word when it is there. */
-export interface Uncompared {
-  largeObjects: boolean;
-  materializedViews: boolean;
-}
+export type Uncompared = "large objects" | "materialized views";
 
 export interface SchemaDiffResult {
   diff: SchemaDiff;
   /** Every table either side has, differing or not. */
   tables: DataDiffTableRef[];
-  /** Which of those one of the two sides has. */
-  uncompared: Uncompared;
+  /** Which of those one of the two sides has, in the order of the alphabet. */
+  uncompared: Uncompared[];
 }
 
 type Constraint = Pick<ConstraintDiff, "columns" | "definition">;
@@ -144,14 +141,15 @@ WHERE ${USER_SCHEMA}
 GROUP BY n.nspname, t.typname
 ORDER BY n.nspname, t.typname`;
 
+// A row for each kind that is there.
 const UNCOMPARED_SQL = `
-SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS large_objects,
-       EXISTS (SELECT FROM pg_matviews) AS materialized_views`;
+SELECT 'large objects' AS kind WHERE EXISTS (SELECT FROM pg_largeobject_metadata)
+UNION ALL SELECT 'materialized views' WHERE EXISTS (SELECT FROM pg_matviews)`;
 
-async function readUncompared(client: SqlClient): Promise<Uncompared> {
-  const { rows } = await client.query<{ large_objects: boolean; materialized_views: boolean }>(UNCOMPARED_SQL);
+async function readUncompared(client: SqlClient): Promise<Uncompared[]> {
+  const { rows } = await client.query<{ kind: Uncompared }>(UNCOMPARED_SQL);
 
-  return { largeObjects: rows[0].large_objects, materializedViews: rows[0].materialized_views };
+  return rows.map(({ kind }) => kind);
 }
 
 async function readSchema(client: SqlClient): Promise<SchemaShape> {
@@ -275,7 +273,7 @@ export async function computeSchemaDiff(connector: PgConnector, baseDb: string, 
   assertSafeIdentifier("baseDbName", baseDb);
   assertSafeIdentifier("branchDbName", branchDb);
 
-  const read = async (client: SqlClient): Promise<{ has: Uncompared; shape: SchemaShape }> => ({
+  const read = async (client: SqlClient): Promise<{ has: Uncompared[]; shape: SchemaShape }> => ({
     shape: await readSchema(client),
     has: await readUncompared(client),
   });
@@ -286,9 +284,6 @@ export async function computeSchemaDiff(connector: PgConnector, baseDb: string, 
   return {
     diff: diffSchemas(base.shape, branch.shape),
     tables: [...tables.values()].map((table) => table.ref),
-    uncompared: {
-      largeObjects: base.has.largeObjects || branch.has.largeObjects,
-      materializedViews: base.has.materializedViews || branch.has.materializedViews,
-    },
+    uncompared: [...new Set([...base.has, ...branch.has])].sort(),
   };
 }

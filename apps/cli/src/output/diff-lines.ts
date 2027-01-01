@@ -178,11 +178,7 @@ export function otherLines({ migrations, schema }: Pick<BranchDiff, "migrations"
 const NOT_COMPARED = ["views", "functions", "triggers", "sequences", "row level security"];
 
 /** That, and what is only worth a word when one of the two databases has it. */
-export const notComparedOf = ({ largeObjects, materializedViews }: Uncompared): string[] => [
-  ...NOT_COMPARED,
-  ...(materializedViews ? ["materialized views"] : []),
-  ...(largeObjects ? ["large objects"] : []),
-];
+export const notComparedOf = (here: Uncompared[]): string[] => [...NOT_COMPARED, ...here];
 
 /** What these databases have of it is on a line of its own, so that the first one stays as short as it is everywhere. */
 export const notComparedLines = (kinds: string[]): string[] => {

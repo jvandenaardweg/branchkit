@@ -123,8 +123,8 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
   });
 
   it("says that one of the two has a materialized view and a large object, which it does not compare", async () => {
-    expect(result.uncompared).toEqual({ largeObjects: true, materializedViews: true });
-    expect((await computeSchemaDiff(connector, BASE, BASE)).uncompared).toEqual({ largeObjects: false, materializedViews: false });
+    expect(result.uncompared).toEqual(["large objects", "materialized views"]);
+    expect((await computeSchemaDiff(connector, BASE, BASE)).uncompared).toEqual([]);
   });
 
   it("does not mind another name or another order", () => {

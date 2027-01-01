@@ -26,7 +26,7 @@ suite("a branch that is given by name", () => {
     await sql(own, "INSERT INTO item VALUES (7); CREATE MATERIALIZED VIEW item_count AS SELECT count(*) FROM item; SELECT lo_create(0)");
 
     // What this database has and a comparison does not look at is named too.
-    const notCompared = ["views", "functions", "triggers", "sequences", "row level security", "materialized views", "large objects"];
+    const notCompared = ["views", "functions", "triggers", "sequences", "row level security", "large objects", "materialized views"];
     const lines = `Not compared: ${notCompared.slice(0, 5).join(", ")}\nAlso not compared: ${notCompared.slice(5).join(", ")}`;
 
     expect((await here("diff", "feature")).out).toContain(`\n${lines}\n`);

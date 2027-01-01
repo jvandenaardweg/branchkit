@@ -143,14 +143,14 @@ async function showDiff(globals: Globals, io: Io, target: Target, typed: string[
   const { ctx, naming } = target;
   const asked = await whatIsAsked(target, typed, table);
   const { branchArg, dbName, schemas, words } = asked;
-  const { comparison, logs, tables } = schemas;
+  const { comparison, logs, notCompared, tables } = schemas;
   const [wanted, ...pk] = words;
   const columns = io.columns ?? DIFF_COLUMNS;
   const show = (json: object, lines: string[]): void => print(globals, io, json, lines.join("\n"));
 
   if (wanted === undefined) {
     const { data } = await compareData(target, dbName, { without: logs });
-    const diff = { ...comparison, data };
+    const diff = { ...comparison, data, notCompared };
     const [item] = tableItems(diff);
     const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
 

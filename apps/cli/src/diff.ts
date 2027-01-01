@@ -34,14 +34,14 @@ interface SchemaComparison {
   database: string;
   /** Applied in one of the two only; null when there is no migration history to compare. */
   migrations: { onlyInBase: string[]; onlyInBranch: string[] } | null;
-  /** The kinds of things that this comparison does not look at. */
-  notCompared: string[];
   schema: SchemaDiff;
 }
 
 export interface BranchDiff extends SchemaComparison {
   /** The tables that differ, in rows or in columns. */
   data: DataDiff;
+  /** The kinds of things that it does not look at. */
+  notCompared: string[];
 }
 
 /** A migration that one of two databases lacks. */
@@ -113,6 +113,8 @@ export async function compareSchemas(
 ): Promise<{
   comparison: SchemaComparison;
   logs: DataDiffTableRef[];
+  /** For the overview, not for one table: the kinds of things that no comparison looks at. */
+  notCompared: string[];
   tables: DataDiffTableRef[];
   tools: MigrationLogs & { dirs: string[] };
 }> {
@@ -146,8 +148,9 @@ export async function compareSchemas(
   const schema = { ...diff, tables: diff.tables.filter(({ ref }) => isData(ref)) };
 
   return {
-    comparison: { base: naming.baseDbName, branch, database: name, migrations, notCompared: notComparedOf(uncompared), schema },
+    comparison: { base: naming.baseDbName, branch, database: name, migrations, schema },
     logs,
+    notCompared: notComparedOf(uncompared),
     tables: tables.filter(isData),
     tools: { ...migrationLogs, dirs: journals },
   };
@@ -198,10 +201,10 @@ export async function compareWithBase(
   options?: CompareOptions
 ): Promise<{ detail: DataDiffDetail; diff: BranchDiff }> {
   // Not at the same time: a failure of this one would leave the long one running.
-  const { comparison, logs } = await compareSchemas(context, name, worktreePath);
+  const { comparison, logs, notCompared } = await compareSchemas(context, name, worktreePath);
   const { data, detail } = await compareData(context, name, { ...options, without: logs });
 
-  return { detail, diff: { ...comparison, data } };
+  return { detail, diff: { ...comparison, data, notCompared } };
 }
 
 /** The table a user means by `typed`: with or without its schema, and in any case when that leaves one. */
