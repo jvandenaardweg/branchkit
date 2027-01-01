@@ -52,6 +52,14 @@ export const PAGES = {
     updated: "2026-12-30T08:23:00+01:00",
     article: ARTICLES.prismaReset,
   },
+  alembic: {
+    path: "/docs/alembic",
+    name: "Alembic",
+    title: "Use Branchkit with Alembic and Flask-Migrate",
+    description:
+      "Run an Alembic migration on the Postgres database of one git branch, undo it, bring it to your main branch, and join two heads.",
+    updated: "2027-01-01T15:00:00+01:00",
+  },
   settings: {
     path: "/docs/settings",
     name: "Settings",
@@ -158,7 +166,7 @@ export const PAGES = {
 
 /** The menu next to the text, in the order to read them in. */
 export const MENU: { name: string; pages: DocPage[] }[] = [
-  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.orms, PAGES.settings] },
+  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.orms, PAGES.alembic, PAGES.settings] },
   {
     name: "Work on branches",
     pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.promote, PAGES.sharedIds, PAGES.cleanUp],

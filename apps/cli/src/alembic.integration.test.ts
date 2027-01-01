@@ -1,3 +1,4 @@
+import { chmodSync, rmSync, writeFileSync } from "node:fs";
 /**
  * A project with Alembic, from its first branch to a merge and a promote, against a real Postgres of its own (testcontainers). Alembic
  * itself is a stand-in, as it needs Python. Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
@@ -6,7 +7,6 @@ import { createRequire } from "node:module";
 import { delimiter, join } from "node:path";
 
 import { writeFiles } from "@branchkit/core/testing/write-files";
-import { chmodSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useShop } from "./testing/shop";
@@ -17,8 +17,7 @@ const suite = major === null ? describe.skip : describe;
 
 const [BASE, BRANCH] = ["shop_development", "shop_dev_add_sale"];
 
-const SALE =
-  "ALTER TABLE product ADD COLUMN sale int; UPDATE alembic_version SET version_num = 'bb'";
+const SALE = "ALTER TABLE product ADD COLUMN sale int; UPDATE alembic_version SET version_num = 'bb'";
 
 /** Runs the second migration on the database that the variables of the project lead to, and on no other. */
 const ALEMBIC = `#!${process.execPath}
@@ -40,8 +39,7 @@ suite("a project with Alembic, against a real Postgres", () => {
   it("holds a promote back until the code is merged, and runs the migration on what the branch began with for a merge", async () => {
     const { repo, tmp } = shop;
 
-    const git = (...args: string[]): string =>
-      shop.git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args);
+    const git = (...args: string[]): string => shop.git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args);
 
     const run = async (...argv: string[]) => {
       const { code, err, out } = await cli([...argv, "--json", "--worktree", repo]);
@@ -67,7 +65,7 @@ suite("a project with Alembic, against a real Postgres", () => {
     await sql(
       `CREATE TABLE product (id serial PRIMARY KEY, name text, price int); INSERT INTO product (name, price) VALUES ('lamp', 10), ('rug', 30);
        CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY); INSERT INTO alembic_version VALUES ('aa')`,
-      BASE,
+      BASE
     );
 
     git("switch", "-q", "-c", "add-sale");
@@ -104,13 +102,16 @@ suite("a project with Alembic, against a real Postgres", () => {
 
     expect(await run("merge", "--yes")).toMatchObject({
       code: 2,
-      err: expect.stringMatching(
-        /lacks migrations .*bb_add_sale\n.*`branchkit run -- alembic upgrade head` in .*repo\/api/,
-      ),
+      err: expect.stringMatching(/lacks migrations .*bb_add_sale\n.*`branchkit run -- alembic upgrade head` in .*repo\/api/),
     });
 
     git("branch", "-f", "main", "add-sale");
     await sql(SALE, BASE);
+    // The migrations run in this package, whose own setting would lead them elsewhere.
+    await writeFiles(repo, { "api/.env": `POSTGRES_URL=${uriFor("elsewhere")}\n`, "branchkit.json": '{ "envKey": "POSTGRES_URL" }' });
+    expect(await run("merge", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("POSTGRES_URL in api/.env leads them") });
+    rmSync(join(repo, "branchkit.json"));
+    rmSync(join(repo, "api/.env"));
 
     expect(await run("merge", "--yes")).toMatchObject({
       code: 0,

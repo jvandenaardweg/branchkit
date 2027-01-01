@@ -63,14 +63,9 @@ const migrationsCache = new Map<string, StatValidated<AlembicMigration | null>>(
 
 /** The strings in the value that the module `text` gives to `variable`: one, a list over several lines, or none for `None`. */
 function stringsOf(text: string, variable: string): string[] {
-  const value =
-    new RegExp(String.raw`^${variable}\s*(?::[^=\n]*)?=\s*(\([^)]*\)|\[[^\]]*\]|[^\n]*)`, "m").exec(
-      text,
-    )?.[1] ?? "";
+  const value = new RegExp(String.raw`^${variable}\s*(?::[^=\n]*)?=\s*(\([^)]*\)|\[[^\]]*\]|[^\n]*)`, "m").exec(text)?.[1] ?? "";
 
-  const found = [...value.replaceAll(/#.*$/gm, "").matchAll(/(["'])(.*?)\1/g)].map(
-    (match) => match[2],
-  );
+  const found = [...value.replaceAll(/#.*$/gm, "").matchAll(/(["'])(.*?)\1/g)].map((match) => match[2]);
 
   return /^[([]/.test(value) ? found : found.slice(0, 1);
 }
@@ -95,9 +90,7 @@ function parseMigration(name: string, text: string): AlembicMigration | null {
 
 /** The names of the migrations among `files`. */
 const namesIn = (files: string[]): string[] =>
-  files
-    .filter((file) => file.endsWith(".py") && file !== "__init__.py" && isSafeMigrationName(file))
-    .map((file) => file.slice(0, -3));
+  files.filter((file) => file.endsWith(".py") && file !== "__init__.py" && isSafeMigrationName(file)).map((file) => file.slice(0, -3));
 
 const byRevision = (graph: AlembicMigration[]): Map<string, AlembicMigration> =>
   // The first with a revision counts: that of the checkout that was asked for first.
@@ -121,7 +114,7 @@ function leadingTo(graph: AlembicMigration[], revisions: string[]): AlembicMigra
 
       stack.push(
         { isReady: true, revision: at.revision },
-        ...migration.parents.toReversed().map((revision) => ({ isReady: false, revision })),
+        ...migration.parents.toReversed().map((revision) => ({ isReady: false, revision }))
       );
     }
   }
@@ -133,9 +126,7 @@ function leadingTo(graph: AlembicMigration[], revisions: string[]): AlembicMigra
 const inOrder = (graph: AlembicMigration[]): AlembicMigration[] =>
   leadingTo(
     graph,
-    graph
-      .toSorted((one, other) => one.madeAt.localeCompare(other.madeAt))
-      .map(({ revision }) => revision),
+    graph.toSorted((one, other) => one.madeAt.localeCompare(other.madeAt)).map(({ revision }) => revision)
   );
 
 /** Whether a folder with `entries` is Alembic's, with a place for migrations in it. */
@@ -144,24 +135,17 @@ const isAlembicDir = (_name: string, entries: DirEntry[]): boolean =>
   entries.some(({ isDirectory, name }) => isDirectory && name === "versions");
 
 /** Search a repo for Alembic's folder (`alembic`, `migrations` of Flask-Migrate, `backend/app/alembic`, …); null when it has none. */
-export const findAlembicPath = (
-  repoDir: string,
-  list: ListDirEntries = readDirEntries,
-  isListed = false,
-): Promise<string | null> => findRepoDir(repoDir, list, isAlembicDir, isListed);
+export const findAlembicPath = (repoDir: string, list: ListDirEntries = readDirEntries, isListed = false): Promise<string | null> =>
+  findRepoDir(repoDir, list, isAlembicDir, isListed);
 
 const readTables = (connector: PgConnector, dbName: string): Promise<VersionTable[]> =>
   connector.withClient(dbName, async (client) => {
-    const { rows } = await client.query<
-      Record<"name" | "schema" | "table", string> & { isDefault: boolean }
-    >(TABLES_QUERY);
+    const { rows } = await client.query<Record<"name" | "schema" | "table", string> & { isDefault: boolean }>(TABLES_QUERY);
 
     const tables: VersionTable[] = [];
 
     for (const { isDefault, name, schema, table } of rows) {
-      const { rows: versions } = await client.query<{ version_num: string }>(
-        `SELECT version_num FROM ${name} ORDER BY version_num;`,
-      );
+      const { rows: versions } = await client.query<{ version_num: string }>(`SELECT version_num FROM ${name} ORDER BY version_num;`);
 
       tables.push({
         isDefault,
@@ -182,44 +166,26 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
   private readonly beside: readonly string[];
 
   /** `beside`: the other folders of Alembic in the project, each with a table of its own. */
-  constructor(
-    migrationsPath: string,
-    command = "alembic upgrade head",
-    beside: readonly string[] = [],
-  ) {
+  constructor(migrationsPath: string, command = "alembic upgrade head", beside: readonly string[] = []) {
     this.beside = beside;
     this.migrationsRelativePath = migrationsPath;
     this.migrateCommand = command;
   }
 
-  private async readGraph(
-    worktreeDir: string,
-    folder = this.migrationsRelativePath,
-  ): Promise<AlembicMigration[]> {
+  private async readGraph(worktreeDir: string, folder = this.migrationsRelativePath): Promise<AlembicMigration[]> {
     const dir = join(worktreeDir, folder, "versions");
 
-    const names = namesIn(
-      (await readDirEntries(dir)).flatMap(({ isDirectory, name }) => (isDirectory ? [] : [name])),
-    );
+    const names = namesIn((await readDirEntries(dir)).flatMap(({ isDirectory, name }) => (isDirectory ? [] : [name])));
 
     const migrations = await Promise.all(
-      names.map((name) =>
-        readFileCached(migrationsCache, join(dir, `${name}.py`), (text) =>
-          parseMigration(name, text),
-        ),
-      ),
+      names.map((name) => readFileCached(migrationsCache, join(dir, `${name}.py`), (text) => parseMigration(name, text)))
     );
 
     return migrations.filter((migration) => migration !== null);
   }
 
-  private async readGraphs(
-    dirs: readonly string[],
-    folders = [this.migrationsRelativePath],
-  ): Promise<AlembicMigration[]> {
-    return (
-      await Promise.all(folders.flatMap((folder) => dirs.map((dir) => this.readGraph(dir, folder))))
-    ).flat();
+  private async readGraphs(dirs: readonly string[], folders = [this.migrationsRelativePath]): Promise<AlembicMigration[]> {
+    return (await Promise.all(folders.flatMap((folder) => dirs.map((dir) => this.readGraph(dir, folder))))).flat();
   }
 
   /** The names of `graph`, as the checkout at `nameDir` has them: somebody can have given a file another one. */
@@ -229,10 +195,7 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
     return inOrder(graph).map(({ name, revision }) => there.get(revision)?.name ?? name);
   }
 
-  async listOnDiskMigrations(
-    worktreeDir: string,
-    nameDir: string = worktreeDir,
-  ): Promise<string[]> {
+  async listOnDiskMigrations(worktreeDir: string, nameDir: string = worktreeDir): Promise<string[]> {
     return this.namesOf(await this.readGraph(worktreeDir), nameDir);
   }
 
@@ -240,35 +203,23 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
     return (await this.readGraph(worktreeDir)).length > 0;
   }
 
-  async listMigrationsOnRef(
-    reader: RefTreeReader,
-    repoDir: string,
-    ref: string,
-  ): Promise<string[]> {
+  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
     const path = `${this.migrationsRelativePath}/versions`;
 
-    const [entries, local] = await Promise.all([
-      reader.listTreeEntries(repoDir, ref, path),
-      this.readGraph(repoDir),
-    ]);
+    const [entries, local] = await Promise.all([reader.listTreeEntries(repoDir, ref, path), this.readGraph(repoDir)]);
 
     // Reading a file from a ref starts a git process, so only those that this checkout lacks are read from there.
     const known = new Map(local.map((migration) => [migration.name, migration]));
 
     const migrations = await Promise.all(
       namesIn(entries).map(
-        async (name) =>
-          known.get(name) ??
-          parseMigration(
-            name,
-            (await reader.readTreeFile(repoDir, ref, `${path}/${name}.py`)) ?? "",
-          ),
-      ),
+        async (name) => known.get(name) ?? parseMigration(name, (await reader.readTreeFile(repoDir, ref, `${path}/${name}.py`)) ?? "")
+      )
     );
 
     return this.namesOf(
       migrations.filter((migration) => migration !== null),
-      repoDir,
+      repoDir
     );
   }
 
@@ -284,24 +235,15 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
   async locate(dirs: readonly string[], name: string): Promise<LocatedMigration | null> {
     const found = (await this.readGraphs(dirs)).find((migration) => migration.name === name);
 
-    return found === undefined
-      ? null
-      : { folder: this.migrationsRelativePath, madeAt: found.madeAt, sql: null };
+    return found === undefined ? null : { folder: this.migrationsRelativePath, madeAt: found.madeAt, sql: null };
   }
 
   /**
    * The tables of `dbName` with a revision of this folder, in one of the checkouts `dirs`: where a project gave Alembic's another name,
    * that is what tells it.
    */
-  async findTables(
-    connector: PgConnector,
-    dbName: string,
-    dirs: readonly string[],
-  ): Promise<DataDiffTableRef[]> {
-    const [tables, graph] = await Promise.all([
-      readTables(connector, dbName),
-      this.readGraphs(dirs),
-    ]);
+  async findTables(connector: PgConnector, dbName: string, dirs: readonly string[]): Promise<DataDiffTableRef[]> {
+    const [tables, graph] = await Promise.all([readTables(connector, dbName), this.readGraphs(dirs)]);
 
     const known = byRevision(graph);
 
@@ -313,11 +255,7 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
    * made again after it ran, its revision is listed by itself: then the database never counts as in sync. What it came after isn't known
    * then, so it is taken to come after all that the first checkout has.
    */
-  async listAppliedMigrations(
-    connector: PgConnector,
-    dbName: string,
-    journalDirs: readonly string[] = [],
-  ): Promise<string[] | null> {
+  async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
     const [tables, graph, others] = await Promise.all([
       readTables(connector, dbName).catch(() => null),
       this.readGraphs(journalDirs),
@@ -334,22 +272,13 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
 
     const log =
       tables.find(({ revisions }) => revisions.some(isKnown)) ??
-      tables.find(
-        ({ isDefault, revisions }) =>
-          isDefault && !revisions.some((revision) => ofOthers.has(revision)),
-      );
+      tables.find(({ isDefault, revisions }) => isDefault && !revisions.some((revision) => ofOthers.has(revision)));
 
     const revisions = log?.revisions ?? [];
     const lost = revisions.filter((revision) => !isKnown(revision));
 
-    const before =
-      lost.length > 0 && journalDirs.length > 0
-        ? (await this.readGraph(journalDirs[0])).map(({ revision }) => revision)
-        : [];
+    const before = lost.length > 0 && journalDirs.length > 0 ? (await this.readGraph(journalDirs[0])).map(({ revision }) => revision) : [];
 
-    return [
-      ...inOrder(leadingTo(graph, [...before, ...revisions])).map(({ name }) => name),
-      ...lost,
-    ];
+    return [...inOrder(leadingTo(graph, [...before, ...revisions])).map(({ name }) => name), ...lost];
   }
 }

@@ -40,8 +40,8 @@ interface StartMigrations {
   connector: PgConnector;
   /** The checkouts to look for migrations in. A tool's own command runs in the first one, in the package with its config. */
   dirs: string[];
-  /** The variables that lead a command in the first of `dirs` to a database. */
-  envOf?(database: string): Promise<Record<string, string>>;
+  /** The variables that lead a command in the folder `cwd`, which is in the first of `dirs`, to a database. */
+  envOf?(database: string, cwd: string): Promise<Record<string, string>>;
   /** None in a project without migrations. */
   histories: MigrationHistory[];
   logs?: CatalogOptions["logs"];
@@ -288,11 +288,13 @@ export async function migrateStart(
 
     await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
 
+    const cwd = cwdOf(adapter, dirs[0]);
+
     await runMigrateCommand({
       command: adapter.migrateCommand as string,
       connectionString: connectionStringForDb(connectionString, start.dbName),
-      cwd: cwdOf(adapter, dirs[0]),
-      env: await envOf?.(start.dbName),
+      cwd,
+      env: await envOf?.(start.dbName, cwd),
       onEvent,
     });
 

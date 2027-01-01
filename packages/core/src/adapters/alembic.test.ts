@@ -11,11 +11,7 @@ import type { RefTreeReader } from "./adapter";
 import { AlembicMigrationAdapter, findAlembicPath } from "./alembic";
 
 /** A migration as Alembic writes it. `parent` is the Python of `down_revision`. */
-const text = (
-  revision: string,
-  parent: string,
-  { dependsOn = "None", made = "2027-01-01 09:55:08.357608" } = {},
-): string => `"""a change
+const text = (revision: string, parent: string, { dependsOn = "None", made = "2027-01-01 09:55:08.357608" } = {}): string => `"""a change
 
 Revision ID: ${revision}
 Revises: ${parent}
@@ -56,18 +52,12 @@ async function repo(files: Record<string, string>, folder = "alembic"): Promise<
   roots.push(root);
   await writeFiles(root, { [`${folder}/env.py`]: "", [`${folder}/script.py.mako`]: "" });
 
-  await writeFiles(
-    root,
-    Object.fromEntries(
-      Object.entries(files).map(([name, content]) => [`${folder}/versions/${name}.py`, content]),
-    ),
-  );
+  await writeFiles(root, Object.fromEntries(Object.entries(files).map(([name, content]) => [`${folder}/versions/${name}.py`, content])));
 
   return root;
 }
 
-const only = (...names: string[]): Record<string, string> =>
-  Object.fromEntries(names.map((name) => [name, FILES[name]]));
+const only = (...names: string[]): Record<string, string> => Object.fromEntries(names.map((name) => [name, FILES[name]]));
 
 /** A database with these tables, the one that Alembic makes by itself first. */
 function connect(tables: Record<string, string[]>): PgConnector {
@@ -98,9 +88,7 @@ afterEach(async () => {
 
 describe("findAlembicPath", () => {
   it("finds the folder with the template and the migrations, also in a monorepo", async () => {
-    expect(await findAlembicPath(await repo(FILES, "backend/app/alembic"))).toBe(
-      "backend/app/alembic",
-    );
+    expect(await findAlembicPath(await repo(FILES, "backend/app/alembic"))).toBe("backend/app/alembic");
 
     const root = await repo({});
 
@@ -133,13 +121,7 @@ describe("the migrations of a checkout", () => {
       no_date: 'revision = "ee"\ndown_revision = "00"\n',
     });
 
-    expect(await adapter.listOnDiskMigrations(root)).toEqual([
-      INIT,
-      SALE,
-      TAX,
-      "00_early",
-      "no_date",
-    ]);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, SALE, TAX, "00_early", "no_date"]);
   });
 
   it("do not include other files", async () => {
@@ -158,10 +140,7 @@ describe("the migrations of a checkout", () => {
   });
 
   it("have the names that the other checkout gives them", async () => {
-    const [root, other] = [
-      await repo({ renamed: FILES[INIT], [SALE]: FILES[SALE] }),
-      await repo(only(INIT)),
-    ];
+    const [root, other] = [await repo({ renamed: FILES[INIT], [SALE]: FILES[SALE] }), await repo(only(INIT))];
 
     expect(await adapter.listOnDiskMigrations(root, other)).toEqual([INIT, SALE]);
   });
@@ -187,11 +166,7 @@ describe("the migrations on a ref", () => {
     const reader: RefTreeReader = {
       listTreeDirectories: () => Promise.resolve([]),
       listTreeEntries: (_repo, _ref, path) =>
-        Promise.resolve(
-          path === "alembic/versions"
-            ? [`${INIT}.py`, `${SALE}.py`, "gone.py", "__init__.py", "notes.md"]
-            : [],
-        ),
+        Promise.resolve(path === "alembic/versions" ? [`${INIT}.py`, `${SALE}.py`, "gone.py", "__init__.py", "notes.md"] : []),
       readTreeFile: (_repo, _ref, path) => {
         read.push(path);
 
@@ -205,8 +180,7 @@ describe("the migrations on a ref", () => {
 });
 
 describe("the migrations that a database ran", () => {
-  const applied = async (tables: Record<string, string[]>, ...dirs: string[]) =>
-    adapter.listAppliedMigrations(connect(tables), "db", dirs);
+  const applied = async (tables: Record<string, string[]>, ...dirs: string[]) => adapter.listAppliedMigrations(connect(tables), "db", dirs);
 
   it("are all that lead to where it is", async () => {
     const root = await repo(FILES);
@@ -221,19 +195,13 @@ describe("the migrations that a database ran", () => {
   it("can be thousands in one line", async () => {
     const names = Array.from({ length: 3000 }, (_, index) => `m${index}`);
 
-    const root = await repo(
-      Object.fromEntries(
-        names.map((name, index) => [name, text(name, index === 0 ? "None" : `'m${index - 1}'`)]),
-      ),
-    );
+    const root = await repo(Object.fromEntries(names.map((name, index) => [name, text(name, index === 0 ? "None" : `'m${index - 1}'`)])));
 
     expect(await applied({ [VERSIONS]: ["m2999"] }, root)).toEqual(names);
   });
 
   it("are known by the files of every checkout", async () => {
-    expect(
-      await applied({ [VERSIONS]: ["bb"] }, await repo(only(INIT)), await repo(only(SALE))),
-    ).toEqual([INIT, SALE]);
+    expect(await applied({ [VERSIONS]: ["bb"] }, await repo(only(INIT)), await repo(only(SALE)))).toEqual([INIT, SALE]);
   });
 
   it("have one without a file by its revision, after all that the first checkout has", async () => {
@@ -257,9 +225,7 @@ describe("the migrations that a database ran", () => {
 
     expect(await applied(tables, root)).toEqual([INIT, SALE]);
 
-    expect(await adapter.findTables(connect(tables), "db", [root])).toMatchObject([
-      { schema: "audit", table: "migrated" },
-    ]);
+    expect(await adapter.findTables(connect(tables), "db", [root])).toMatchObject([{ schema: "audit", table: "migrated" }]);
 
     expect(await applied({ "public.numbers": ["1"] }, root)).toEqual([]);
   });
@@ -270,13 +236,9 @@ describe("the migrations that a database ran", () => {
     await writeFiles(root, { "other/versions/zz.py": text("zz", "None") });
     const beside = new AlembicMigrationAdapter("alembic", undefined, ["other"]);
 
-    expect(
-      await beside.listAppliedMigrations(connect({ [VERSIONS]: ["zz"] }), "db", [root]),
-    ).toEqual([]);
+    expect(await beside.listAppliedMigrations(connect({ [VERSIONS]: ["zz"] }), "db", [root])).toEqual([]);
 
-    expect(
-      await beside.listAppliedMigrations(connect({ [VERSIONS]: ["gone"] }), "db", [root]),
-    ).toEqual([INIT, "gone"]);
+    expect(await beside.listAppliedMigrations(connect({ [VERSIONS]: ["gone"] }), "db", [root])).toEqual([INIT, "gone"]);
   });
 
   it("are unknown when the database can't be read", async () => {

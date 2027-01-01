@@ -93,10 +93,7 @@ const treeFileCache = new Map<string, ShaCacheEntry<string | null>>();
 const dirtyCountCache = new Map<string, CacheEntry<number>>();
 
 /** Per worktreePath HEAD commit info, on the short {@link WORKTREE_INFO_TTL_MS}. */
-const lastCommitCache = new Map<
-  string,
-  CacheEntry<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">>
->();
+const lastCommitCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">>>();
 
 /** Per repoDir FETCH_HEAD mtime, on the short {@link WORKTREE_INFO_TTL_MS} (a fetch can happen any time). */
 const lastFetchAtCache = new Map<string, CacheEntry<number | null>>();
@@ -105,10 +102,7 @@ const lastFetchAtCache = new Map<string, CacheEntry<number | null>>();
 // event cannot be mapped back to worktree paths); the repo-keyed lastFetchAt is
 // invalidated per repoDir by the callers instead.
 /** What a fetch can stale-date: the default-branch ref and ahead/behind counts. */
-const FETCH_STALED_CACHES: ReadonlyArray<{ clear(): void }> = [
-  defaultBranchRefCache,
-  aheadBehindCache,
-];
+const FETCH_STALED_CACHES: ReadonlyArray<{ clear(): void }> = [defaultBranchRefCache, aheadBehindCache];
 
 /** What any external git op (fetch, checkout, commit, branch move, worktree add/remove) can stale-date. */
 const REPO_STATE_CACHES: ReadonlyArray<{ clear(): void }> = [
@@ -133,11 +127,7 @@ function clearAll(caches: ReadonlyArray<{ clear(): void }>): void {
   }
 }
 
-function cacheGet<T>(
-  map: Map<string, CacheEntry<T>>,
-  key: string,
-  ttlMs: number = GIT_CACHE_TTL_MS,
-): CacheEntry<T> | undefined {
+function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string, ttlMs: number = GIT_CACHE_TTL_MS): CacheEntry<T> | undefined {
   const entry = map.get(key);
 
   if (entry && Date.now() - entry.at < ttlMs) {
@@ -198,10 +188,7 @@ const inflightFetches = new Map<string, Promise<FetchOriginResult>>();
  * failing fast (callers bound that with {@link FetchOriginOptions.timeoutMs}).
  * Exported for unit tests.
  */
-export function buildFetchEnv(
-  base: NodeJS.ProcessEnv,
-  userSshCommandConfigured: boolean,
-): NodeJS.ProcessEnv {
+export function buildFetchEnv(base: NodeJS.ProcessEnv, userSshCommandConfigured: boolean): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0" };
 
   if (!(userSshCommandConfigured || base.GIT_SSH_COMMAND || base.GIT_SSH)) {
@@ -221,10 +208,7 @@ export function buildFetchEnv(
  *
  * Not `async` so coalesced callers get the identical promise back.
  */
-export function fetchOrigin(
-  repoDir: string,
-  opts: FetchOriginOptions = {},
-): Promise<FetchOriginResult> {
+export function fetchOrigin(repoDir: string, opts: FetchOriginOptions = {}): Promise<FetchOriginResult> {
   const inflight = inflightFetches.get(repoDir);
 
   if (inflight) {
@@ -240,20 +224,14 @@ export function fetchOrigin(
   return run;
 }
 
-async function runFetchOrigin(
-  repoDir: string,
-  opts: FetchOriginOptions,
-): Promise<FetchOriginResult> {
+async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promise<FetchOriginResult> {
   const args = [...repoArgs(repoDir)];
   const options: NonNullable<Parameters<typeof execGit>[1]> = { changes: true };
 
   if (opts.nonInteractive) {
     args.push("-c", "credential.interactive=false");
 
-    options.env = buildFetchEnv(
-      process.env,
-      Boolean(await askGit(repoDir, "config", "--get", "core.sshCommand")),
-    );
+    options.env = buildFetchEnv(process.env, Boolean(await askGit(repoDir, "config", "--get", "core.sshCommand")));
   }
 
   args.push("fetch", "origin");
@@ -490,9 +468,7 @@ export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
     }));
 }
 
-async function lastCommit(
-  worktreePath: string,
-): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">> {
+async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">> {
   const cached = cacheGet(lastCommitCache, worktreePath, WORKTREE_INFO_TTL_MS);
 
   if (cached) {
@@ -502,14 +478,7 @@ async function lastCommit(
   let value: Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">;
 
   try {
-    const { stdout } = await execGit([
-      "-C",
-      worktreePath,
-      "show",
-      "-s",
-      "--format=%ct%x00%s",
-      "HEAD",
-    ]);
+    const { stdout } = await execGit(["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
 
     const [timestamp, subject] = stdout.trim().split("\0");
 
@@ -547,11 +516,8 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
  * The branch whose work the base database has, and the ref with it: origin's default one, else the HEAD of a bare
  * repository or the name this machine or git itself gives a first branch. Null when there is no telling.
  */
-export async function findMainBranch(
-  repoDir: string,
-): Promise<{ name: string; ref: string } | null> {
-  const isThere = async (ref: string): Promise<boolean> =>
-    (await resolveRefSha(repoDir, ref)) !== null;
+export async function findMainBranch(repoDir: string): Promise<{ name: string; ref: string } | null> {
+  const isThere = async (ref: string): Promise<boolean> => (await resolveRefSha(repoDir, ref)) !== null;
 
   const origin = await defaultBranchRef(repoDir);
 
@@ -584,8 +550,7 @@ export async function findMainBranch(
  * this IS the change detector for the ref-tree caches below — one cheap rev-parse per
  * poll tick replaces an ls-tree/show whose output only changes when the ref moves.
  */
-const resolveRefSha = (repoDir: string, ref: string): Promise<string | null> =>
-  askGit(repoDir, "rev-parse", "--verify", `${ref}^{commit}`);
+const resolveRefSha = (repoDir: string, ref: string): Promise<string | null> => askGit(repoDir, "rev-parse", "--verify", `${ref}^{commit}`);
 
 /**
  * List directory entry basenames inside `treePath` on a specific git ref, without
@@ -600,12 +565,7 @@ const resolveRefSha = (repoDir: string, ref: string): Promise<string | null> =>
  * yields empty output with a zero exit (no throw); a genuine git failure (bad ref,
  * repo lock, corrupt index) throws and is logged rather than silently masked.
  */
-async function listTree(
-  repoDir: string,
-  ref: string,
-  treePath: string,
-  ...options: string[]
-): Promise<string[]> {
+async function listTree(repoDir: string, ref: string, treePath: string, ...options: string[]): Promise<string[]> {
   const sha = await resolveRefSha(repoDir, ref);
   const key = [repoDir, treePath, ...options].join("\0");
   const cached = treeCache.get(key);
@@ -646,18 +606,11 @@ async function listTree(
 }
 
 /** The directories in `treePath` on a git ref. See {@link listTree}. */
-export const listTreeDirectories = (
-  repoDir: string,
-  ref: string,
-  treePath: string,
-): Promise<string[]> => listTree(repoDir, ref, treePath, "-d");
+export const listTreeDirectories = (repoDir: string, ref: string, treePath: string): Promise<string[]> =>
+  listTree(repoDir, ref, treePath, "-d");
 
 /** The files and directories in `treePath` on a git ref. See {@link listTree}. */
-export const listTreeEntries = (
-  repoDir: string,
-  ref: string,
-  treePath: string,
-): Promise<string[]> => listTree(repoDir, ref, treePath);
+export const listTreeEntries = (repoDir: string, ref: string, treePath: string): Promise<string[]> => listTree(repoDir, ref, treePath);
 
 /**
  * Read a file's content at a specific git ref, without requiring that ref to be checked
@@ -667,11 +620,7 @@ export const listTreeEntries = (
  * Cached per resolved commit SHA like {@link listTreeDirectories} (missing-path nulls
  * included — a path absent at a SHA stays absent).
  */
-export async function readTreeFile(
-  repoDir: string,
-  ref: string,
-  filePath: string,
-): Promise<string | null> {
+export async function readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null> {
   const sha = await resolveRefSha(repoDir, ref);
   const key = `${repoDir}\0${filePath}`;
   const cached = treeFileCache.get(key);
@@ -695,28 +644,15 @@ export async function readTreeFile(
   return value;
 }
 
-async function revListCounts(
-  worktreePath: string,
-  base: string,
-): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
-  const { stdout } = await execGit([
-    "-C",
-    worktreePath,
-    "rev-list",
-    "--left-right",
-    "--count",
-    `${base}...HEAD`,
-  ]);
+async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
+  const { stdout } = await execGit(["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
 
   const [behind, ahead] = stdout.split("\t").map(Number);
 
   return { ahead, behind };
 }
 
-async function aheadBehind(
-  worktreePath: string,
-  baseRef: string | null,
-): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
+async function aheadBehind(worktreePath: string, baseRef: string | null): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   // Counts ride the short worktree-info TTL (like dirtyCount/lastCommit): a rev-list
   // walk per worktree per 8s tick is steady background CPU for a signal that only
   // changes when someone commits or fetches — ≤30s of lag is the accepted tradeoff,
@@ -738,7 +674,7 @@ async function aheadBehind(
 async function computeAheadBehind(
   worktreePath: string,
   baseRef: string | null,
-  cacheKey: string,
+  cacheKey: string
 ): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   // The winning candidate is cached separately (which ref exists doesn't change tick
   // to tick). If the cached winner starts failing (ref deleted), fall through to the
@@ -755,11 +691,7 @@ async function computeAheadBehind(
 
   // Prefer the repo's actual default branch so non-main/master mainlines (develop,
   // trunk, …) still get a divergence count; fall back to the common names.
-  const candidates = [
-    ...new Set(
-      [baseRef, "main", "origin/main", "master", "origin/master"].filter(Boolean) as string[],
-    ),
-  ];
+  const candidates = [...new Set([baseRef, "main", "origin/main", "master", "origin/master"].filter(Boolean) as string[])];
 
   for (const base of candidates) {
     try {
@@ -788,13 +720,7 @@ async function dirtyCount(worktreePath: string): Promise<number> {
   try {
     // --no-optional-locks: the 8s poll must not write .git/index.lock (or contend with
     // the user's own git commands). Git-level flag, so it must precede the subcommand.
-    const { stdout } = await execGit([
-      "-C",
-      worktreePath,
-      "--no-optional-locks",
-      "status",
-      "--porcelain",
-    ]);
+    const { stdout } = await execGit(["-C", worktreePath, "--no-optional-locks", "status", "--porcelain"]);
 
     value = stdout.split("\n").filter((line) => line.trim()).length;
   } catch {
@@ -811,10 +737,7 @@ async function dirtyCount(worktreePath: string): Promise<number> {
  * `baseRef` is the repo's default branch from {@link defaultBranchRef} (null falls
  * back to the common main/master names).
  */
-export async function getWorktreeGitInfo(
-  worktreePath: string,
-  baseRef: string | null = null,
-): Promise<WorktreeGitInfo> {
+export async function getWorktreeGitInfo(worktreePath: string, baseRef: string | null = null): Promise<WorktreeGitInfo> {
   const [commit, divergence, dirty] = await Promise.all([
     lastCommit(worktreePath),
     aheadBehind(worktreePath, baseRef),
@@ -834,10 +757,7 @@ export async function getBranchForPath(worktreePath: string): Promise<string | n
 
 /** Prune git's records for worktrees whose directory no longer exists. */
 export async function pruneWorktrees(repoDir: string): Promise<string[]> {
-  const { stderr, stdout } = await execGit(
-    [...repoArgs(repoDir), "worktree", "prune", "--verbose"],
-    { changes: true },
-  );
+  const { stderr, stdout } = await execGit([...repoArgs(repoDir), "worktree", "prune", "--verbose"], { changes: true });
 
   // Newer versions of git say it on stderr, older ones on stdout.
   return `${stdout}${stderr}`
@@ -856,7 +776,5 @@ export async function pruneWorktrees(repoDir: string): Promise<string[]> {
 export async function listStaleWorktrees(repoDir: string): Promise<StaleWorktree[]> {
   const records = await readPorcelainWorktrees(repoDir);
 
-  return records
-    .filter((record) => record.prunable)
-    .map(({ branch, path, reason }) => ({ branch, path, reason }));
+  return records.filter((record) => record.prunable).map(({ branch, path, reason }) => ({ branch, path, reason }));
 }
