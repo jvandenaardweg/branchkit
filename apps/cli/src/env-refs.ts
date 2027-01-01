@@ -38,6 +38,14 @@ export interface EnvRef extends Entry {
   file: string;
 }
 
+/**
+ * A setting that names one of the project's databases on a host that a container knows a server by, such as `db` in Docker
+ * Compose. That can be the project's server or another one, so it is never changed, and it is said.
+ */
+interface ContainerRef extends Pick<EnvRef, "database" | "file" | "key"> {
+  host: string;
+}
+
 /** Which settings count as "this project": its server, and its base and branch databases. */
 export interface Family {
   host: string;
@@ -63,6 +71,12 @@ export const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]",
 export const normalHost = (host: string): string =>
   host === "" || LOOPBACK_HOSTS.has(host.toLowerCase()) ? "localhost" : host.toLowerCase().replace(/^\[(.+)\]$/, "$1");
 
+/** A host of one word, as a service of Docker Compose has: from this machine that server is usually at localhost. */
+export const isServiceName = (host: string): boolean => /^[a-z][\w-]*$/i.test(host) && !LOOPBACK_HOSTS.has(host.toLowerCase());
+
+/** A host that a container knows a server by: a service, or the machine that runs the containers. */
+const isContainersHost = (host: string): boolean => isServiceName(host) || /^host\.(?:docker|containers)\.internal$/i.test(host);
+
 /** The base, or any branch database: a copied or older env file can name another branch's. */
 export const isProjectDb = (naming: NamingConfig, database: string): boolean =>
   database === naming.baseDbName || database.startsWith(naming.devDbPrefix);
@@ -82,8 +96,15 @@ function safeDecode(text: string): string {
   }
 }
 
-/** The project database a URL leads to, or null. */
-function urlDatabase(value: string, family: Family): string | null {
+/** Where a setting leads: the database that it names, and the host that it names it on. `isHere`: that is the project's server. */
+interface Lead {
+  database: string;
+  host: string;
+  isHere: boolean;
+}
+
+/** Where a URL leads, or null for none. */
+function urlLead(value: string, family: Family): Lead | null {
   const match = value.match(PG_URL);
 
   // Host/port/dbname parameters override the URL itself, differently per client: not ours to judge.
@@ -92,10 +113,11 @@ function urlDatabase(value: string, family: Family): string | null {
   }
 
   const at = match[2].match(/^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/);
-  const database = safeDecode(match[3]);
-  const sameServer = at !== null && normalHost(safeDecode(at[1])) === family.host && (Number(at[2]) || 5432) === family.port;
+  // Several servers, or a port that is no number, are nobody's host.
+  const host = safeDecode(at?.[1] ?? match[2]);
+  const isHere = at !== null && normalHost(host) === family.host && (Number(at[2]) || 5432) === family.port;
 
-  return sameServer && isFamilyDb(family, database) ? database : null;
+  return { database: safeDecode(match[3]), host, isHere };
 }
 
 /**
@@ -183,10 +205,10 @@ function namesDatabase(value: string): boolean {
 }
 
 /**
- * The project database that a connection string of keywords leads to, or null. What it leaves out is what libpq takes from
- * the variables beside it, and then this machine and 5432, as in a URL.
+ * Where a connection string of keywords leads, or null for none. What it leaves out is what libpq takes from the variables
+ * beside it, and then this machine and 5432, as in a URL.
  */
-function keywordDatabase(value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
+function keywordLead(value: string, siblings: ReadonlyMap<string, string>, family: Family): Lead | null {
   const keywords = keywordsOf(value);
 
   if (keywords === null) {
@@ -194,9 +216,37 @@ function keywordDatabase(value: string, siblings: ReadonlyMap<string, string>, f
   }
 
   const { database = "", host = "", port = "5432" } = reachOf(keywords, (variable) => siblings.get(variable));
-  const sameServer = normalHost(host) === family.host && port === String(family.port);
 
-  return sameServer && isFamilyDb(family, database) ? database : null;
+  return { database, host, isHere: normalHost(host) === family.host && port === String(family.port) };
+}
+
+/**
+ * Where a bare name leads, or null in a variable that holds no database name: to the host and the port in the variables beside
+ * it that start as it does. `host`: the one of those that is not the project's.
+ */
+function nameLead(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): Lead | null {
+  const prefix = key.match(NAME_KEY)?.[1].toUpperCase();
+
+  if (prefix === undefined) {
+    return null;
+  }
+
+  const elsewhere = [...siblings].flatMap(([name, text]) => {
+    const part = name.toUpperCase().match(/^(.*?)(?:PG|POSTGRES_|PG_|DB_|DATABASE_)(HOST|PORT)$/);
+    const isHost = part?.[2] === "HOST";
+    const isOurs = part?.[1] !== prefix || (isHost ? normalHost(text) === family.host : Number(text) === family.port);
+
+    return isOurs ? [] : [isHost ? text : ""];
+  });
+
+  return { database: value, host: elsewhere.find(Boolean) ?? "", isHere: elsewhere.length === 0 };
+}
+
+/** Where `key=value` leads when it names one of the project's databases: in a URL, in keywords, or as a bare name. Null for any other. */
+function leadOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): Lead | null {
+  const lead = urlLead(value, family) ?? keywordLead(value, siblings, family) ?? nameLead(key, value, siblings, family);
+
+  return lead !== null && isFamilyDb(family, lead.database) ? lead : null;
 }
 
 /**
@@ -204,22 +254,9 @@ function keywordDatabase(value: string, siblings: ReadonlyMap<string, string>, f
  * that holds a database name, and only while the host and port beside it are ours.
  */
 export function databaseOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
-  const fromUrl = urlDatabase(value, family) ?? keywordDatabase(value, siblings, family);
-  const prefix = key.match(NAME_KEY)?.[1].toUpperCase();
+  const lead = leadOf(key, value, siblings, family);
 
-  if (fromUrl !== null || prefix === undefined || !isFamilyDb(family, value)) {
-    return fromUrl;
-  }
-
-  for (const [name, sibling] of siblings) {
-    const part = name.toUpperCase().match(/^(.*?)(?:PG|POSTGRES_|PG_|DB_|DATABASE_)(HOST|PORT)$/);
-
-    if (part?.[1] === prefix && (part[2] === "HOST" ? normalHost(sibling) !== family.host : Number(sibling) !== family.port)) {
-      return null;
-    }
-  }
-
-  return value;
+  return lead?.isHere ? lead.database : null;
 }
 
 /** A line for an env file. `text`: what is after its `=`, with the quotes and the comment, which say how a loader reads it. */
@@ -355,6 +392,25 @@ function groupOf(key: string): string | null {
     : key.toUpperCase().replace(/(?:NAME|DATABASE|DB)$/, "");
 }
 
+/** What the settings say of the database whose variables start with `group`, by its part: `HOST`, `PORT`, its kind. Not what is empty. */
+function partsOf(group: string, settings: Iterable<readonly [string, string]>): Map<string, string> {
+  const parts = new Map<string, string>();
+
+  for (const [key, value] of settings) {
+    const part = partOf(key, group);
+
+    if (part !== undefined && value !== "") {
+      parts.set(part, value);
+    }
+  }
+
+  return parts;
+}
+
+/** Whether those parts say that it is another kind of database than Postgres, as `DB_CONNECTION=mysql` does. */
+const isOtherKind = (parts: ReadonlyMap<string, string>): boolean =>
+  KIND_PARTS.some((name) => !/pg|postgres/i.test(parts.get(name) ?? "pg"));
+
 /** Whether a line names a Postgres database by itself, as `DB_DATABASE=shop` does. */
 const namesAlone = ({ key, value }: Pick<Entry, "key" | "value">): boolean => groupOf(key) !== null && /^[^\s/:@$=]+$/.test(value);
 
@@ -390,18 +446,12 @@ function urlOf({ database, host = "localhost", password, port = "5432", user }: 
  * kind of database, leave something to a variable, or have what no URL says.
  */
 function urlOfParts(group: string, database: string, entries: Entry[]): string | null {
-  const parts = new Map<string, string>();
+  const parts = partsOf(
+    group,
+    entries.map(({ key, value }) => [key, value])
+  );
 
-  for (const { key, value } of entries) {
-    const part = partOf(key, group);
-
-    if (part !== undefined && value !== "") {
-      parts.set(part, value);
-    }
-  }
-
-  const unsaid =
-    KIND_PARTS.some((name) => !/pg|postgres/i.test(parts.get(name) ?? "pg")) || [...parts.values()].some((value) => value.includes("$"));
+  const unsaid = isOtherKind(parts) || [...parts.values()].some((value) => value.includes("$"));
 
   return unsaid
     ? null
@@ -529,22 +579,43 @@ export const readEnvValue = (path: string, key: string): string | null =>
   parseEntries(readText(path)).findLast((entry) => entry.key === key)?.value || null;
 
 interface FileScan {
+  inContainers: ContainerRef[];
   /** Every key the file sets, whatever it points at. */
   keys: Map<string, string>;
   refs: EnvRef[];
+}
+
+/**
+ * Whether a bare name in `key` is of a Postgres database, as far as the settings say: its variable, a kind beside it or a port
+ * that is not Postgres' can say another kind. Only a setting for a container's host is asked this, as another kind of database
+ * has such a host too. Beside the project's own host and port, a bare name counts as it is.
+ */
+function isPostgresName(key: string, siblings: ReadonlyMap<string, string>, family: Family): boolean {
+  const group = groupOf(key);
+  const parts = group === null ? null : partsOf(group, siblings);
+
+  return parts !== null && !isOtherKind(parts) && [undefined, "5432", String(family.port)].includes(parts.get("PORT"));
 }
 
 function scanText(file: string, text: string, family: Family): FileScan {
   const entries = parseEntries(text);
   const keys = new Map(entries.map((entry) => [entry.key, entry.value]));
 
-  const refs = entries.flatMap((entry) => {
-    const database = databaseOf(entry.key, entry.value, keys, family);
+  const leads = entries.flatMap((entry) => {
+    const lead = leadOf(entry.key, entry.value, keys, family);
 
-    return database === null ? [] : [{ ...entry, database, file }];
+    return lead === null ? [] : [{ entry, lead }];
   });
 
-  return { keys, refs };
+  return {
+    inContainers: leads.flatMap(({ entry: { key, value }, lead: { database, host, isHere } }) =>
+      !isHere && isContainersHost(host) && !FOR_TESTS.test(key) && (isConnection(value) || isPostgresName(key, keys, family))
+        ? [{ database, file, host, key }]
+        : []
+    ),
+    keys,
+    refs: leads.flatMap(({ entry, lead }) => (lead.isHere ? [{ ...entry, database: lead.database, file }] : [])),
+  };
 }
 
 /** What the env files of `root`, which `family` has to know, say. */
@@ -559,6 +630,10 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 
   return value === undefined ? null : databaseOf(spot.key, value, keys, family);
 }
+
+/** Whether `spot` is a setting for a container's host in the worktree at `root`, whichever of the project's databases it names. */
+export const isForContainer = (root: string, spot: EnvSpot, family: Family): boolean =>
+  scanText(spot.file, readText(join(root, spot.file)), family).inContainers.some(({ key }) => key === spot.key);
 
 /** Every setting of a checkout that leads to one of the project's databases. */
 export const findEnvRefs = (root: string, family: LookedAt): EnvRef[] =>
@@ -733,8 +808,11 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
 export interface RedirectResult {
   /** Settings changed, or overridden in another file, by file. */
   changed: Array<{ file: string; keys: string[] }>;
-  /** Settings left as they are in a file that may not be changed; `overriddenIn` is the file that overrides them, null when none safely could. */
-  left: Array<{ file: string; key: string; overriddenIn: string | null; reason: string }>;
+  /**
+   * Settings left as they are in a file that may not be changed; `overriddenIn` is the file that overrides them, null when none
+   * safely could. And those of {@link ContainerRef} that name another database, with their `host`.
+   */
+  left: Array<{ file: string; host?: string; key: string; overriddenIn: string | null; reason: string }>;
 }
 
 /** A setting that is overridden in another env file of the worktree. */
@@ -887,8 +965,27 @@ export function redirectEnvFiles(opts: {
     }
   }
 
-  return { changed: [...changed].map(([file, keys]) => ({ file, keys: [...keys] })), left };
+  return {
+    changed: [...changed].map(([file, keys]) => ({ file, keys: [...keys] })),
+    left: [...left, ...inOtherContainers(scans.values(), database).map(leftAlone)],
+  };
 }
+
+/** The settings for a container's host that lead to another database than `database`. Not in a file for another mode. */
+export const inOtherContainers = (scans: Iterable<FileScan>, database: string): ContainerRef[] =>
+  [...scans].flatMap((scan) => scan.inContainers).filter((ref) => ref.database !== database && !isOtherMode(ref.file));
+
+/** `shop on the host "db"`: where a setting for a container leads. */
+export const onHost = ({ database, host }: { database: string; host?: string }): string => `${database} on the host "${host}"`;
+
+/** Such a setting as one that was left: it is never changed. */
+const leftAlone = (ref: ContainerRef): RedirectResult["left"][number] => ({
+  file: ref.file,
+  host: ref.host,
+  key: ref.key,
+  overriddenIn: null,
+  reason: `it leads to ${onHost(ref)}`,
+});
 
 /** The files a command started in `cwd` can read, nearest directory first; within one, the file that wins in most loaders first. */
 function filesFrom(root: string, cwd: string, files: string[]): string[] {
@@ -1043,7 +1140,7 @@ export function envFor(opts: {
 }): RunEnv {
   const { database, family, worktreePath: root } = opts;
   // The worktree's own files, plus what the primary checkout's would have set: git ignores those, and `new` only writes what leads to the project.
-  const scans = scanEnvFiles(root, family);
+  const scans: Map<string, Pick<FileScan, "keys" | "refs">> = scanEnvFiles(root, family);
 
   for (const [file, { keys, refs }] of opts.mainWorktreeRoot === root ? [] : scanEnvFiles(opts.mainWorktreeRoot, family)) {
     const own = scans.get(file);

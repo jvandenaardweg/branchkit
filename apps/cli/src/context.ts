@@ -28,7 +28,7 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { type CheckoutSettings, type CloneSettings, loadSettings } from "./checkout-settings";
-import { connectionsIn, envFiles, isOtherMode, LOOPBACK_HOSTS, normalHost, readEnvValue } from "./env-refs";
+import { connectionsIn, envFiles, isOtherMode, isServiceName, LOOPBACK_HOSTS, normalHost, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { tilde } from "./output/text";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
@@ -458,7 +458,7 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
   // Every verb here creates databases and disconnects clients, which is only ever
   // expected on a developer's own machine.
   if (!(allowRemote || isLocalTargets(targets))) {
-    const service = targets.hosts.find((host) => /^[a-z][\w-]*$/i.test(host) && !LOOPBACK_HOSTS.has(host.toLowerCase()));
+    const service = targets.hosts.find(isServiceName);
 
     if (service !== undefined) {
       // The name comes from a file of the project, and people run this command: only one that means nothing to a shell goes in.

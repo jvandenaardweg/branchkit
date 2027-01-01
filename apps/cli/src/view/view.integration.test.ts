@@ -951,6 +951,20 @@ suite("the interactive view against a real Postgres", () => {
       expect(last).toContain("API_DATABASE_URL could not be changed: start the app with `branchkit run`");
     }, 60_000);
 
+    it("says which setting for a container's host it left alone, without the advice to use run", async () => {
+      mkdirSync(join(project.feature, "jobs"));
+      writeFileSync(join(project.feature, "jobs", ".env"), "JOBS_DATABASE_URL=postgres://me@db:5432/shop\n");
+
+      try {
+        const { last } = await view(project.feature, [at("feature"), pick("write env file")]);
+
+        expect(last).toContain('JOBS_DATABASE_URL was left alone: it leads to shop on the host "db"');
+        expect(last).not.toContain("JOBS_DATABASE_URL could not be changed");
+      } finally {
+        rmSync(join(project.feature, "jobs"), { recursive: true });
+      }
+    }, 60_000);
+
     it("finds the main checkout's own setting where new and config do, unless another file overrules it", async () => {
       project.git("switch", "-q", "-c", "prices");
       await ok("new", "--worktree", project.repo);
