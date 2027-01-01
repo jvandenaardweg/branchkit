@@ -4,6 +4,7 @@
 import { resetBranchDb } from "../actions/branch-db";
 import { notInBase } from "../actions/lost-rows";
 import { type Globals, type Io, print } from "../io";
+import { copyOfText } from "../output/text";
 import { askAbout, closingClients, onBranch, ownDb, reportMade, sayLost, usedElsewhere, warnLeftBehind } from "./target";
 
 /**
@@ -32,6 +33,8 @@ export function runReset(
     const result = await closingClients(target, dbName, io, () => resetBranchDb(target, dbName, target.worktreePath, { fresh }));
 
     reportMade(target, result, io);
-    print(globals, io, result, `${dbName} reset`);
+    const copy = copyOfText(target.naming.baseDbName, result.snapshot?.snapshotAt, Date.now());
+
+    print(globals, io, result, `reset ${dbName}\n  ${copy}`);
   });
 }

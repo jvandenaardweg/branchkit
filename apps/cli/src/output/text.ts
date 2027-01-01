@@ -28,6 +28,10 @@ export function formatAge(iso: string, now: number): string {
   return minutes < 48 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / (24 * 60))}d ago`;
 }
 
+/** `a copy of shop_dev as of 6m ago`: what a clone of the base's snapshot has. `takenAt`: when that snapshot was taken, when it says. */
+export const copyOfText = (base: string, takenAt: string | null | undefined, now: number): string =>
+  `a copy of ${base}${takenAt ? ` as of ${formatAge(takenAt, now)}` : ""}`;
+
 /** Cut from the middle: a row starts with its branch and ends with the directory's own name. */
 export function shorten(text: string, width: number): string {
   if (textWidth(text) <= width) {

@@ -13,7 +13,7 @@ import { DAYS_KEPT, type Swept, sweepLeftOver } from "../actions/left-over";
 import type { CliContext } from "../context";
 import { HOOK_HINT, installHook } from "../git-hook";
 import { type Globals, type Io, print } from "../io";
-import { escaped, formatAge, plural, tilde } from "../output/text";
+import { copyOfText, escaped, formatAge, plural, tilde } from "../output/text";
 import { closingClients, onBranch, rememberUrl, reportMade, reportRailsTests, type Target } from "./target";
 
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
@@ -138,7 +138,6 @@ export function runNew(
     reportRailsTests(target, io);
     await rememberUrl(target, globals);
     const key = settings.at(worktreePath).envKey.value;
-    const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = escaped(tilde(made.envFile, homedir()));
     const described = description === null ? [] : [`  described as "${escaped(description)}"`];
 
@@ -151,7 +150,7 @@ export function runNew(
       : [
           `created ${made.database}`,
           ...described,
-          `  a copy of ${from ?? `${naming.baseDbName}${taken}`}`,
+          `  ${from === undefined ? copyOfText(naming.baseDbName, snapshot?.snapshotAt, Date.now()) : `a copy of ${from}`}`,
           `  ${key} written to ${file}`,
           "  Restart your app, or start it with: branchkit run <command>",
         ];

@@ -90,6 +90,8 @@ suite("a branch that is given by name", () => {
     });
 
     expect(await dbNames()).toContain(own);
+    // As `new` ends: with how old the data of the copy is.
+    expect((await here("reset", "feature", "--yes")).out).toBe(`reset ${own}\n  a copy of shop as of just now`);
     expect((await here("rm", "feature", "--yes")).out).toBe(`dropped ${own}`);
     expect(await dbNames()).not.toContain(own);
 
