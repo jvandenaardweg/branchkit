@@ -46,7 +46,7 @@ import {
 } from "./state";
 import {
   createOwnIds,
-  findBehind,
+  findMoved,
   findReserved,
   followCounters,
   type HeldReference,
@@ -206,20 +206,17 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
  * What no merge brings over or up to date, as warnings. `stale` is only for a merge that writes something: that is what
  * makes a materialized view out of date.
  */
-async function leftAsItIs(sides: {
-  source: Client;
-  sourceDb: string;
-  target: Client;
-  targetDb: string;
-}): Promise<Record<"always" | "stale", string[]>> {
-  const { source, sourceDb, target, targetDb } = sides;
+async function leftAsItIs(
+  sides: Record<"source" | "start" | "target", Client> & Record<"sourceDb" | "targetDb", string>
+): Promise<Record<"always" | "stale", string[]>> {
+  const { source, sourceDb, start, target, targetDb } = sides;
   const { files } = await queryRow<{ files: boolean }>(source, "SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS files");
   const { views } = await queryRow<{ views: boolean }>(target, "SELECT EXISTS (SELECT FROM pg_matviews) AS views");
 
   return {
     always: [
       ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
-      ...(await findBehind(source, target)).map((name) => `${sourceDb} is further on in the sequence ${name}. That is not merged`),
+      ...(await findMoved(source, start)).map((name) => `${sourceDb} moved the sequence ${name}. That is not merged`),
     ],
     stale: views ? [`${targetDb} has materialized views. Those are not refreshed`] : [],
   };
@@ -321,7 +318,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     const isReplaced = [...(from === "base" ? loaded : catalog.tables).keys()].some((name) => replaced.has(name) && !skipped.has(name));
-    const asItIs = await leftAsItIs({ source, sourceDb, target, targetDb });
+    const asItIs = await leftAsItIs({ source, sourceDb, start, target, targetDb });
 
     const warnings = [
       ...[...catalog.tables.values()].flatMap(({ columns, compared, label, name }) =>
