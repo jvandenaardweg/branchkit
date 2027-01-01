@@ -1008,7 +1008,12 @@ function filesFrom(root: string, cwd: string, files: string[]): string[] {
   return above.filter((file) => !isOtherMode(file)).toSorted((a, b) => depth(b) - depth(a) || rank(a) - rank(b));
 }
 
-interface RunEnv {
+export interface RunEnv {
+  /**
+   * Variables, without the configured one, that lead to the project in another env file, but elsewhere where the command runs: in the
+   * file of its package, or without `file`, in its environment.
+   */
+  astray: Array<{ file?: string; key: string }>;
   /** Variables to set, so that they lead to the branch database. */
   env: Record<string, string>;
   /** The setting of the configured variable that is left alone: the package the command runs in has its own, for another database. */
@@ -1161,6 +1166,7 @@ export function envFor(opts: {
   const env = new Map<string, string>();
   const near = filesFrom(root, opts.cwd, [...scans.keys()]);
   const decided = new Set<string>();
+  const elsewhere: Array<{ file?: string; key: string }> = [];
   const overridden: RunEnv["overridden"] = [];
   let kept: RunEnv["kept"] = null;
 
@@ -1179,6 +1185,10 @@ export function envFor(opts: {
         } else {
           overridden.push({ file, key });
         }
+      }
+
+      if (!(decided.has(key) || ref) && value) {
+        elsewhere.push({ file, key });
       }
 
       decided.add(key);
@@ -1204,6 +1214,7 @@ export function envFor(opts: {
       env.set(key, redirected(value, database));
     } else if (value) {
       env.delete(key);
+      elsewhere.push({ key });
     }
   }
 
@@ -1247,5 +1258,8 @@ export function envFor(opts: {
     }
   }
 
-  return { env: Object.fromEntries(env), kept, overridden };
+  const ofProject = new Set([...scans.values()].flatMap(({ refs }) => refs.map(({ key }) => key)));
+  const astray = elsewhere.filter(({ key }) => key !== opts.key && ofProject.has(key) && !env.has(key));
+
+  return { astray, env: Object.fromEntries(env), kept, overridden };
 }

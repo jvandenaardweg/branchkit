@@ -50,7 +50,7 @@ products compared with base
   4    changed  net_price
 ```
 
-With Prisma or Drizzle, it also names the migration that did it: `Migration  0005_rename_price is new`.
+With Prisma, Drizzle or Alembic, it also names the migration that did it: `Migration  0005_rename_price is new`.
 
 It lists 10 rows of each kind. For more, run `branchkit`, choose the branch and open the table there.
 
@@ -101,7 +101,7 @@ rows of each kind, and the values are only in the step for one row. It exits wit
 
 ### Without a migration tool
 
-`diff` compares the databases themselves, so it also works without Prisma or Drizzle. It then only leaves out the names of
+`diff` compares the databases themselves, so it also works without Prisma, Drizzle or Alembic. It then only leaves out the names of
 the migrations.
 
 ### What it doesn't compare

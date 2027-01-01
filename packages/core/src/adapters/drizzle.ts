@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { DataDiffTableRef } from "../data-diff";
@@ -14,11 +14,15 @@ import {
   isMissingRelationError,
   type ListDirEntries,
   type LocatedMigration,
+  type LogTable,
+  logTablesSql,
   type MigrationAdapter,
   type PassedOver,
   type PromoteTarget,
   readDirEntries,
+  readFileCached,
   type RefTreeReader,
+  type StatValidated,
   timeInName,
 } from "./adapter";
 
@@ -42,12 +46,8 @@ export const DRIZZLE_LOG_SHAPE_SQL = `c.relkind = 'r' AND c.relpersistence <> 't
 
 const IS_DEFAULT_SQL = `n.nspname = 'drizzle' AND c.relname = '${DRIZZLE_MIGRATIONS_TABLE}'`;
 
-/** Every table that Drizzle can have made to note migrations in, its own first. No bigger one: all of it is read to tell, and a log is small. */
-const LOGS_QUERY = `SELECT n.nspname AS schema, c.relname AS table, format('%I.%I', n.nspname, c.relname) AS name, ${IS_DEFAULT_SQL} AS "isDefault"
-  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE (${IS_DEFAULT_SQL}) OR (${DRIZZLE_LOG_SHAPE_SQL} AND pg_relation_size(c.oid) < 16 * 1024 * 1024
-    AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT'))
-  ORDER BY "isDefault" DESC, n.nspname, c.relname;`;
+/** Every table that Drizzle can have made to note migrations in, its own first. */
+const LOGS_QUERY = logTablesSql(IS_DEFAULT_SQL, DRIZZLE_LOG_SHAPE_SQL);
 
 /**
  * Since 1.0, each migration has a folder `<time in UTC, to the second>_<name>`, with `migration.sql` and `snapshot.json` in it. Of one
@@ -173,12 +173,6 @@ function parseDrizzleJournal(text: string): DrizzleMigration[] {
 // read + parse / read + sha256.
 // ---------------------------------------------------------------------------
 
-interface StatValidated<T> {
-  mtimeMs: number;
-  size: number;
-  value: T;
-}
-
 /** Absolute `_journal.json` path → parsed entries. */
 const journalCache = new Map<string, StatValidated<DrizzleMigration[]>>();
 /** Absolute `.sql` path → sha256 hex of its content. */
@@ -188,46 +182,6 @@ const sqlHashCache = new Map<string, StatValidated<string>>();
 export function clearDrizzleAdapterCaches(): void {
   journalCache.clear();
   sqlHashCache.clear();
-}
-
-/**
- * Read + parse `path` through a stat-validated cache. Any stat/read failure
- * drops the entry and returns null — the caller's historical per-file error
- * swallow — and is never negative-cached, so a file appearing mid-checkout is
- * seen on the next call.
- */
-async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: string, parse: (text: string) => T): Promise<T | null> {
-  let stats: { mtimeMs: number; size: number };
-
-  try {
-    stats = await stat(path);
-  } catch {
-    cache.delete(path);
-
-    return null;
-  }
-
-  const cached = cache.get(path);
-
-  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
-    return cached.value;
-  }
-
-  let text: string;
-
-  try {
-    text = await readFile(path, "utf8");
-  } catch {
-    cache.delete(path);
-
-    return null;
-  }
-
-  const value = parse(text);
-
-  cache.set(path, { mtimeMs: stats.mtimeMs, size: stats.size, value });
-
-  return value;
 }
 
 /** The migrations in the journal of the migrations folder `dir`, or null when it can't be read. */
@@ -318,13 +272,6 @@ export async function detectDrizzleMigrations(connector: PgConnector, dbName: st
 type AppliedRow = Record<"created_at" | "hash", string> & {
   /** What 1.0 calls it. Nothing for one that an older version ran, until 1.0 has run once. */
   name?: string | null;
-};
-
-/** A table that Drizzle can note migrations in. */
-type LogTable = Record<"schema" | "table", string> & {
-  isDefault: boolean;
-  /** As it goes into SQL. */
-  name: string;
 };
 
 /** One with how many rows it has, and for how many a migration is known. */

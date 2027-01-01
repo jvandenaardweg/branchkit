@@ -367,6 +367,7 @@ describe("listMigrationsOnRef", () => {
     const read: string[] = [];
 
     const reader: RefTreeReader = {
+      listTreeEntries: () => Promise.resolve([]),
       listTreeDirectories: async (_repo, _ref, path) => (path === "migrations/app" ? [INIT, COUPON, "refs"] : []),
       readTreeFile: (_repo, _ref, path) => {
         read.push(path);

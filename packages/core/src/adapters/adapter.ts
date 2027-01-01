@@ -4,14 +4,34 @@
  * hard-coding a single ORM, plus the shared directory-scan helpers adapters use to
  * implement it.
  */
-import { readdir } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { PgConnector } from "../pg-ports";
 
+/** A table in which a tool can note what it ran. */
+export type LogTable = Record<"schema" | "table", string> & {
+  isDefault: boolean;
+  /** As it goes into SQL. */
+  name: string;
+};
+
+/**
+ * Lists the tables that are `isDefault`, which is the tool's own name, and then those with the `shape` of it, as a project can give it another
+ * name. Both are SQL on `c` of pg_class and `n` of pg_namespace. No bigger one: all of it is read to tell, and a log is small.
+ */
+export const logTablesSql = (isDefault: string, shape: string): string =>
+  `SELECT n.nspname AS schema, c.relname AS table, format('%I.%I', n.nspname, c.relname) AS name, ${isDefault} AS "isDefault"
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE (${isDefault}) OR (${shape} AND pg_relation_size(c.oid) < 16 * 1024 * 1024
+    AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT'))
+  ORDER BY "isDefault" DESC, pg_table_is_visible(c.oid) DESC, n.nspname, c.relname;`;
+
 /** Git-tree access an adapter uses to list migrations committed on a ref without checking it out. */
 export interface RefTreeReader {
   listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
+  /** Also the files, for a tool that has no folder for each migration. */
+  listTreeEntries(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
 }
 
@@ -133,6 +153,8 @@ export interface MigrationAdapter {
    * the tool notes what it ran. Not there for a tool that never changed that.
    */
   lacksUpgrade?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean>;
+  /** Whose config says in which folder {@link migrateCommand} runs. That of Prisma when it is not there. */
+  readonly commandTool?: "alembic";
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**
@@ -211,7 +233,7 @@ export function memoizeListDirEntries(list: ListDirEntries): (path: string) => P
   };
 }
 
-const SEARCH_SKIP_DIRS = new Set(["node_modules"]);
+const SEARCH_SKIP_DIRS = new Set(["node_modules", "site-packages"]);
 const SEARCH_MAX_DEPTH = 6;
 const SEARCH_MAX_DIRS = 2000;
 
@@ -259,4 +281,50 @@ export async function findRepoDir(
   }
 
   return null;
+}
+
+export interface StatValidated<T> {
+  mtimeMs: number;
+  size: number;
+  value: T;
+}
+
+/**
+ * Read + parse `path` through a stat-validated cache. Any stat/read failure
+ * drops the entry and returns null — the caller's historical per-file error
+ * swallow — and is never negative-cached, so a file appearing mid-checkout is
+ * seen on the next call.
+ */
+export async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: string, parse: (text: string) => T): Promise<T | null> {
+  let stats: { mtimeMs: number; size: number };
+
+  try {
+    stats = await stat(path);
+  } catch {
+    cache.delete(path);
+
+    return null;
+  }
+
+  const cached = cache.get(path);
+
+  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+    return cached.value;
+  }
+
+  let text: string;
+
+  try {
+    text = await readFile(path, "utf8");
+  } catch {
+    cache.delete(path);
+
+    return null;
+  }
+
+  const value = parse(text);
+
+  cache.set(path, { mtimeMs: stats.mtimeMs, size: stats.size, value });
+
+  return value;
 }

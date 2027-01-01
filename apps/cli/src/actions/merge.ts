@@ -26,6 +26,7 @@ import { findMigrationLogs, type MigrationLogs } from "../migration-logs";
 import { aboutStayed, mergeFlags, type MergeResult } from "../output/merge-lines";
 import { plural, quoted } from "../output/text";
 import { mergedSettings, type MergeSettings, SETTINGS_FILENAME } from "../settings";
+import { envToReach } from "./env-files";
 import { assertSameMigrations } from "./same-migrations";
 
 /** What a conflict's row is called in `--take`. */
@@ -186,10 +187,27 @@ export async function openMerge<Takes extends Take[], T>(
 
     signal?.throwIfAborted();
 
-    const start = await migrateStart({ checkedFolder, connectionString, connector, dirs, histories, logs, onEvent, severalFolders }, own, {
-      base,
-      branch,
-    });
+    const envOf = async (database: string, cwd: string): Promise<Record<string, string>> => {
+      const { astray, env, kept } = await envToReach(context, database, { cwd, worktreePath: dirs[0] });
+
+      // DATABASE_URL is always set for the command. With any other variable it could write to the database that this one names.
+      const leads = [kept, ...astray].find((setting) => setting && setting.key !== "DATABASE_URL");
+
+      if (leads) {
+        throw new RefusalError(
+          `a merge has to run migrations on a copy of ${base}, and ${leads.key} in ${leads.file ?? "your environment"} leads them to another database`,
+          { code: "MIGRATIONS_FAILED" }
+        );
+      }
+
+      return env;
+    };
+
+    const start = await migrateStart(
+      { checkedFolder, connectionString, connector, dirs, envOf, histories, logs, onEvent, severalFolders },
+      own,
+      { base, branch }
+    );
 
     // Not those of where the command runs: the same merge does the same from every folder.
     const { notes, settings } = alwaysSkipped(context, from === "branch" || branchPath === null ? mainWorktreeRoot : branchPath);

@@ -214,6 +214,91 @@ suite("what the migration tools of a project ran", () => {
     ]);
   });
 
+  describe("with Alembic", () => {
+    it("says nothing of a folder beside Prisma that is for the database of another program", async () => {
+      await prisma("prisma/migrations");
+      await ran([BASE, BRANCH], "public", "prisma/migrations");
+      await alembic("jobs/alembic", "aa");
+      expect(await find()).toMatchObject({ folders: [{ tool: "prisma7" }], severalFolders: false });
+
+      await ranAlembic([BASE], "public.alembic_version", "aa");
+      expect(await find()).toMatchObject({ severalFolders: true });
+    });
+
+    const alembic = async (folder: string, revision: string, roots = [main, branch]): Promise<void> => {
+      for (const root of roots) {
+        await writeFiles(root, {
+          [`${folder}/script.py.mako`]: "",
+          [`${folder}/versions/${revision}_init.py`]: `revision = "${revision}"`,
+        });
+      }
+    };
+
+    const ranAlembic = async (dbs: string[], table: string, revision: string): Promise<void> => {
+      for (const db of dbs) {
+        await sql(
+          db,
+          `CREATE SCHEMA IF NOT EXISTS audit; CREATE TABLE ${table} (version_num varchar(32) PRIMARY KEY);
+            INSERT INTO ${table} VALUES ('${revision}')`
+        );
+      }
+    };
+
+    const logsOf = ({ logs }: MigrationLogs): string[] => [...new Set(logs.map(({ schema, table }) => `${schema}.${table}`))];
+
+    it("is what the project is checked with, and knows the table that got another name", async () => {
+      await alembic("alembic", "aa");
+      await ranAlembic([BASE, BRANCH], "audit.migrated", "aa");
+      const found = await find();
+
+      expect(found.histories).toEqual([{ adapter: checked }]);
+      expect(logsOf(found)).toEqual(["audit.migrated"]);
+    });
+
+    it("is of the folder that only the branch has, also before anything ran", async () => {
+      await alembic("api/alembic", "aa", [branch]);
+      expect(await describeAll()).toEqual([["api/alembic (Alembic)", "api/alembic", undefined]]);
+    });
+
+    it("is one for each folder that ran, and none has what ran of another", async () => {
+      await alembic("a/alembic", "aa");
+      await alembic("b/alembic", "bb");
+      await alembic("c/alembic", "cc");
+      await ranAlembic([BASE, BRANCH], "public.alembic_version", "aa");
+      await ranAlembic([BRANCH], "audit.b_version", "bb");
+
+      const found = await find();
+      const connector = createConnector(uriFor("postgres"));
+      const read = (db: string) => Promise.all(found.histories.map(({ adapter }) => adapter.listAppliedMigrations(connector, db, [main])));
+
+      expect(found.severalFolders).toBe(true);
+      expect(found.histories.map(({ table }) => table)).toEqual(["a/alembic (Alembic)", "b/alembic (Alembic)"]);
+      expect(logsOf(found)).toEqual(["public.alembic_version", "audit.b_version"]);
+      expect(await read(BASE)).toEqual([["aa_init"], []]);
+      expect(await read(BRANCH)).toEqual([["aa_init"], ["bb_init"]]);
+    });
+
+    it("is of the folder that the project names, also when no checkout has it", async () => {
+      await alembic("old/alembic", "aa", [main]);
+      const context = await detectMigration(main);
+
+      rmSync(join(main, "old"), { recursive: true });
+      expect(context).toMatchObject({ migrationsPath: "old/alembic" });
+
+      const { histories } = await findMigrationLogs(
+        {
+          ctx: { connector: createConnector(uriFor("postgres")), migrations: checked },
+          migration: context,
+          naming: { baseDbName: BASE },
+        } as unknown as CliContext,
+        BRANCH,
+        [branch, main]
+      );
+
+      expect(histories).toEqual([{ adapter: checked }]);
+    });
+  });
+
   describe("with Prisma 8", () => {
     it("is one history with the Prisma 7 that its package comes from, where a database never had that", async () => {
       const listed = async () => (await find("a/migrations/app")).histories[0].adapter.listOnDiskMigrations(main);

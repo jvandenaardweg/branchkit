@@ -104,6 +104,7 @@ function deps(
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
     listTreeDirectories: () => Promise.resolve([]),
+    listTreeEntries: () => Promise.resolve([]),
     readTreeFile: () => Promise.resolve(null),
     ...rest,
   };

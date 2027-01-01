@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { writeFiles } from "@branchkit/core/testing/write-files";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { commandDir, packageDir } from "./package-dir";
+import { alembicCommand, alembicConfigs, checkoutWith, commandDir, packageDir } from "./package-dir";
 
 describe("the package of a migrations folder", () => {
   let root = "";
@@ -35,6 +35,39 @@ describe("the package of a migrations folder", () => {
     expect(commandDir(root, "packages/two/drizzle", "drizzle")).toEqual({ configs: 2, dir: "packages/two" });
     expect(commandDir(root, "packages/users/prisma/migrations", "drizzle")).toEqual({ configs: 1, dir: "." });
     expect(commandDir(root, "packages/shop/drizzle", "prisma")).toEqual({ configs: 0, dir: "packages/shop" });
+  });
+
+  it("looks for a folder in one checkout after the other", () => {
+    expect(checkoutWith([join(root, "packages/users"), join(root, "packages/shop")], "drizzle")).toBe(join(root, "packages/shop"));
+    expect(checkoutWith([root], "drizzle")).toBeUndefined();
+  });
+
+  it("has Alembic run where its config is, and with what the project starts Python programs with", async () => {
+    await writeFiles(root, {
+      "api/alembic.ini": "",
+      "api/app/alembic/script.py.mako": "",
+      "api/app/pyproject.toml": "",
+      "api/uv.lock": "",
+      "none/alembic/script.py.mako": "",
+      "one/alembic/script.py.mako": "",
+      "one/poetry.lock": "",
+      "one/pyproject.toml": "",
+      "own/alembic/alembic.ini": "[alembic]\nscript_location = %(here)s\n",
+      "site/migrations/alembic.ini": "# script_location = x\n",
+      "site/pyproject.toml": "",
+    });
+
+    const of = (folder: string) => [alembicCommand(root, folder), commandDir(root, folder, "alembic").dir];
+
+    expect(of("api/app/alembic")).toEqual(["uv run alembic upgrade head", "api"]);
+    expect(of("one/alembic")).toEqual(["poetry run alembic upgrade head", "one"]);
+    expect(of("none/alembic")).toEqual(["alembic upgrade head", "none"]);
+    // Flask-Migrate has its config in the folder itself, and runs where the app is.
+    expect(of("site/migrations")).toEqual(["flask db upgrade", "site"]);
+    expect(of("own/alembic")).toEqual(["alembic upgrade head", "own/alembic"]);
+
+    expect(alembicConfigs(root, "api/app/alembic")).toEqual(["api/alembic.ini", "api/pyproject.toml"]);
+    expect(alembicConfigs(root, "site/migrations")).toEqual(["site/migrations/alembic.ini"]);
   });
 
   it("is where the nearest package.json is, also of a folder that this checkout lacks", () => {
