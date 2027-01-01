@@ -5,7 +5,9 @@
  *
  * It works on `after`, inside the merge's transaction: what stays is taken out of it.
  */
+import type { DataDiffTableRef } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
+import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
@@ -153,6 +155,27 @@ export const readCounters = (client: Client): Promise<Counter[]> =>
     `SELECT c.oid::text AS oid, format('%I.%I', n.nspname, c.relname) AS name, pg_sequence_last_value(c.oid)::text AS last
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname !~ '^pg_'`
   );
+
+// The other way round of COLUMNS_SQL in ./catalog: no default takes its numbers, and it is no column's identity.
+// Where it is comes last, as in readCounters: asked of another session's temporary sequence, an older Postgres fails.
+const LOOSE_SQL = `SELECT format('%I.%I', n.nspname, c.relname) AS name, n.nspname AS schema, c.relname AS table,
+    pg_sequence_last_value(c.oid)::text AS last
+  FROM pg_sequence q JOIN pg_class c ON c.oid = q.seqrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname !~ '^pg_' AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.refclassid = 'pg_class'::regclass
+    AND ((d.classid = 'pg_attrdef'::regclass AND d.refobjid = c.oid) OR (d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'i')))
+  ORDER BY 1`;
+
+/**
+ * The sequences that fill no column, and that the source took a number from since the branch began. Nothing says which
+ * values are theirs, so no merge moves them on in the target, which can give out the same numbers. Where the target is
+ * now says nothing: it may have given them to rows of its own.
+ */
+export async function findMoved(source: Client, start: Client): Promise<string[]> {
+  const began = new Map<string, string | null>((await readCounters(start)).map(({ last, name }) => [name, last]));
+  const loose = await queryRows<DataDiffTableRef & Pick<Counter, "last" | "name">>(source, LOOSE_SQL);
+
+  return loose.filter(({ last, name }) => last !== null && last !== began.get(name)).map(dataDiffTableName);
+}
 
 /** Moves a counter of the target past `numbers`, unless it is further on already, and returns where it was. */
 async function moveCounter(target: Client, { down, sequence }: Omit<Counted, "column">, numbers: string[]): Promise<string | null> {

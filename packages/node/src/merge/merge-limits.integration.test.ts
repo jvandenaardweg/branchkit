@@ -673,6 +673,40 @@ suite("a merge of what is hard on a real Postgres", () => {
       expect((await db.plan("branch")).warnings).toEqual([`${db.names.branch} has large objects. Those are not merged`]);
     });
 
+    it("warns that materialized views are not refreshed, once something comes over", async () => {
+      const db = await shop("CREATE MATERIALIZED VIEW order_totals AS SELECT sum(total) FROM orders");
+
+      expect((await db.plan("branch")).warnings).toEqual([]);
+      // A new row whose number is taken stays behind, so nothing is written.
+      await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
+      await db.run("branch", "INSERT INTO customers (email) VALUES ('branch@x.dev')");
+      expect(await db.plan("branch")).toMatchObject({ stayed: [{ isNew: true }], tables: [], warnings: [] });
+
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      expect((await db.plan("branch")).warnings).toEqual([`${db.names.base} has materialized views. Those are not refreshed`]);
+    });
+
+    it("warns that the source moved a sequence that fills no column, as it does not merge that", async () => {
+      const db = await shop(`CREATE SEQUENCE invoice_number; CREATE SEQUENCE countdown INCREMENT -1; CREATE SEQUENCE unused;
+        SELECT nextval('invoice_number')`);
+
+      const moved = (which: Which, ...names: string[]): string[] =>
+        names.map((name) => `${db.names[which]} moved the sequence ${name}. That is not merged`);
+
+      expect((await db.plan("branch")).warnings).toEqual([]);
+      // Also one that gave out no number before, and one that only the branch has.
+      await db.run("branch", "SELECT nextval('invoice_number'), nextval('countdown'); CREATE SEQUENCE own; SELECT nextval('own')");
+      expect((await db.plan("branch")).warnings).toEqual(moved("branch", "countdown", "invoice_number", "own"));
+      expect((await db.plan("base")).warnings).toEqual([]);
+      expect((await db.merge("branch")).warnings).toHaveLength(3);
+      expect(await db.run("base", "SELECT last_value FROM invoice_number")).toEqual([{ last_value: "1" }]);
+
+      // Wherever the other side is by now: it can have given the same numbers to rows of its own.
+      await db.run("base", "SELECT setval('invoice_number', 9)");
+      expect((await db.plan("branch")).warnings).toEqual(moved("branch", "countdown", "invoice_number", "own"));
+      expect((await db.plan("base")).warnings).toEqual(moved("base", "invoice_number"));
+    });
+
     it("waits for a transaction that is writing to a table, for a while", async () => {
       const db = await shop();
 

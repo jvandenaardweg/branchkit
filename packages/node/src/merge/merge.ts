@@ -18,7 +18,7 @@ import type { Client } from "pg";
 import { readShared } from "../shared-counters";
 import { freshSql, isOutdated, POINT_SQL, queryRow } from "../snapshot-sync";
 import { type Catalog, catalogDifferences, type CatalogOptions, findTable, isSameCatalog, plain, qualified, readCatalog } from "./catalog";
-import { type Change, changeOf, loadChange } from "./changes";
+import { type Change, changeOf, loadChange, type Loader } from "./changes";
 import { assertReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
 import { findLooseIds, type LooseId } from "./loose-ids";
@@ -46,6 +46,7 @@ import {
 } from "./state";
 import {
   createOwnIds,
+  findMoved,
   findReserved,
   followCounters,
   type HeldReference,
@@ -201,6 +202,27 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
   return createHash("sha256").update(JSON.stringify(lists)).digest("hex");
 }
 
+/**
+ * What no merge brings over or up to date, as warnings. `stale` is only for a merge that writes something: that is what
+ * makes a materialized view out of date.
+ */
+async function leftAsItIs(
+  { source, start, target }: Loader,
+  sourceDb: string,
+  targetDb: string
+): Promise<Record<"always" | "stale", string[]>> {
+  const { files } = await queryRow<{ files: boolean }>(source, "SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS files");
+  const { views } = await queryRow<{ views: boolean }>(target, "SELECT EXISTS (SELECT FROM pg_matviews) AS views");
+
+  return {
+    always: [
+      ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
+      ...(await findMoved(source, start)).map((name) => `${sourceDb} moved the sequence ${name}. That is not merged`),
+    ],
+    stale: views ? [`${targetDb} has materialized views. Those are not refreshed`] : [],
+  };
+}
+
 /** Whether a merge can match the tables of all `databases`, or refuses with TABLES_DIFFER. Only reads. */
 export function haveSameTables(connectionString: string, databases: string[], logs?: CatalogOptions["logs"]): Promise<boolean> {
   return withClients(connectionString, databases, async (...clients) => {
@@ -297,7 +319,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     const isReplaced = [...(from === "base" ? loaded : catalog.tables).keys()].some((name) => replaced.has(name) && !skipped.has(name));
-    const { files } = await queryRow<{ files: boolean }>(source, "SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS files");
+    const asItIs = await leftAsItIs(loader, sourceDb, targetDb);
 
     const warnings = [
       ...[...catalog.tables.values()].flatMap(({ columns, compared, label, name }) =>
@@ -312,7 +334,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             }`,
           ]
         : []),
-      ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
+      ...asItIs.always,
       ...((await readNotes(target)) === null
         ? [`${targetDb} has a comment of its own, which branchkit leaves alone, so this can't be undone`]
         : []),
@@ -349,7 +371,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       } = await planChanges(target, catalog, changes, { known: knownRows, replaced: older, take });
 
       const loose = await findLooseIds(target, catalog, changes.values(), [...numbers, ...others]);
-      const plan = { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled] };
+      const stale = planned.tables.length > 0 ? asItIs.stale : [];
+      const plan = { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled, ...stale] };
 
       return { left, plan: { ...plan, digest: digestOf(plan, [`${sourceDb} into ${targetDb}`, ...hashes]) } };
     }
