@@ -1,6 +1,6 @@
 /** Which package of a project a folder with migrations belongs to. The folders here are relative to the checkout, which is ".". */
 import { existsSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 
 /** `folder` and the folders above it that are in the checkout at `root`, that one last. */
 function upFrom(root: string, folder: string): string[] {
@@ -34,6 +34,12 @@ const PYTHON_RUNNERS = [
 
 /** Whether Flask-Migrate made the migrations in `folder`. */
 const isFlask = (root: string, folder: string): boolean => existsSync(join(root, folder, ALEMBIC_CONFIG));
+
+/** The files that can have Alembic's settings for the migrations in `folder`. */
+export const alembicConfigs = (root: string, folder: string): string[] =>
+  isFlask(root, folder)
+    ? [`${folder}/${ALEMBIC_CONFIG}`]
+    : [ALEMBIC_CONFIG, "pyproject.toml"].map((name) => posix.join(alembicDir(root, folder), name));
 
 /** The command that runs what a database lacks of the migrations in `folder`, which is Alembic's. */
 export function alembicCommand(root: string, folder: string): string {

@@ -127,7 +127,10 @@ alembic merge heads -m "merge add sale"
 branchkit run -- alembic upgrade head
 ```
 
-This only runs the migration that was missing, so the branch keeps its rows. Commit the new file, and [bring it all to your main
+Don't change `down_revision` in a migration that already ran to solve this. Alembic then thinks that the one from your main branch ran
+too, and so does Branchkit.
+
+`alembic merge heads` only runs the migration that was missing, so the branch keeps its rows. Commit the new file, and [bring it all to your main
 branch](#bring-the-migration-to-your-main-branch).
 
 ## Details
@@ -139,6 +142,11 @@ stops with `Can't locate revision`. `branchkit ls` shows the old one as `not on 
 a checkpoint from before it, or run `branchkit reset`. That gives the branch a [new copy of your dev
 database](checkpoints.md#start-again-with-a-fresh-copy), so you lose the rows that you changed on the branch.
 
+### Several heads that you keep
+
+If your project always has more than one head, run its migrations with `alembic upgrade heads`. `merge` runs `alembic upgrade head`, which
+refuses then, so it can't bring over rows after a migration.
+
 ### Another table for Alembic's versions
 
 Alembic notes where a database is in the table `alembic_version`. If `version_table` or `version_table_schema` in your `env.py` names
@@ -147,7 +155,8 @@ another one, you don't have to tell Branchkit. It finds the table by the migrati
 ### Where your migrations are
 
 Branchkit looks for a folder with a `script.py.mako` and a folder `versions`, which `alembic init` and `flask db init` make. It reads
-the files in `versions` itself, and not those in folders under it or in other folders that `version_locations` names.
+the files in `versions` itself. If your config has more folders with `version_locations` or `recursive_version_locations`, Branchkit
+doesn't read those, and `promote` refuses. Use `merge` instead.
 
 If your project has more than one folder with migrations, also of another tool, [the same goes as for Prisma and
 Drizzle](prisma-and-drizzle.md#several-folders-with-migrations).

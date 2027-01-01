@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { DataDiffTableRef } from "../data-diff";
@@ -37,6 +38,8 @@ export interface AlembicSettings {
  * line of migrations that wasn't merged into another. What ran there is everything that leads to them.
  */
 interface AlembicMigration {
+  /** Names for it that the `depends_on` of another one can use. */
+  labels: string[];
   /** When it was made, as digits. Empty when its template leaves that out. */
   madeAt: string;
   /** Its file, without `.py`. */
@@ -63,22 +66,27 @@ const migrationsCache = new Map<string, StatValidated<AlembicMigration | null>>(
 function stringsOf(text: string, variable: string): string[] {
   const value = new RegExp(String.raw`^${variable}\s*(?::[^=\n]*)?=\s*(\([^)]*\)|\[[^\]]*\]|[^\n]*)`, "m").exec(text)?.[1] ?? "";
 
-  const found = [...value.replaceAll(/#.*$/gm, "").matchAll(/(["'])(.*?)\1/g)].map((match) => match[2]);
+  const found = [...value.matchAll(/(["'])(.*?)\1/g)].map((match) => match[2]);
 
   return /^[([]/.test(value) ? found : found.slice(0, 1);
 }
 
 /** The migration in the file `name`; null for another file, such as one with helpers. */
-function parseMigration(name: string, text: string): AlembicMigration | null {
-  const [revision] = stringsOf(text, "revision");
+function parseMigration(name: string, source: string): AlembicMigration | null {
+  // A comment can have a bracket in it.
+  const text = source.replaceAll(/#.*$/gm, "");
 
-  if (revision === undefined) {
+  if (!/^revision\b/m.test(text)) {
     return null;
   }
+
+  // One that only Python can work out counts under its name. No database has that, so it is never taken for one that ran.
+  const [revision = name] = stringsOf(text, "revision");
 
   const madeAt = /^Create Date: *(\d[\d :-]+\d)/m.exec(text)?.[1].replaceAll(/\D/g, "") ?? "";
 
   return {
+    labels: stringsOf(text, "branch_labels"),
     madeAt,
     name,
     parents: [...stringsOf(text, "down_revision"), ...stringsOf(text, "depends_on")],
@@ -97,9 +105,14 @@ const byRevision = (graph: AlembicMigration[]): Map<string, AlembicMigration> =>
   // The first with a revision counts: that of the checkout that was asked for first.
   new Map(graph.toReversed().map((migration) => [migration.revision, migration]));
 
+/** Whether two migrations with the same revision are one, in a file that somebody can have renamed. An id that people chose can be used twice. */
+const isSame = (one: AlembicMigration, other: AlembicMigration): boolean =>
+  one.name === other.name || /^[\da-f]{12}$/.test(one.revision) || (one.madeAt !== "" && one.madeAt === other.madeAt);
+
 /** `revisions` and all that lead to them, each after those that it needs. Without what `graph` doesn't know. */
 function leadingTo(graph: AlembicMigration[], revisions: string[]): AlembicMigration[] {
   const known = byRevision(graph);
+  const labels = new Map(graph.flatMap(({ labels: own, revision }) => own.map((label) => [label, revision])));
   const seen = new Set<string>();
   const found: AlembicMigration[] = [];
   const stack = revisions.toReversed().map((revision) => ({ isReady: false, revision }));
@@ -115,7 +128,7 @@ function leadingTo(graph: AlembicMigration[], revisions: string[]): AlembicMigra
 
       stack.push(
         { isReady: true, revision: at.revision },
-        ...migration.parents.toReversed().map((revision) => ({ isReady: false, revision }))
+        ...migration.parents.toReversed().map((parent) => ({ isReady: false, revision: labels.get(parent) ?? parent }))
       );
     }
   }
@@ -167,6 +180,10 @@ const readTables = (connector: PgConnector, dbName: string): Promise<VersionTabl
     return tables;
   });
 
+/** Whether a database has a table of Alembic, so that a folder of it can be for that database. */
+export const hasAlembicTable = async (connector: PgConnector, dbName: string): Promise<boolean> =>
+  (await readTables(connector, dbName)).length > 0;
+
 export class AlembicMigrationAdapter implements MigrationAdapter {
   readonly commandTool = "alembic";
   readonly guardsPromote = true;
@@ -204,7 +221,11 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
   private async namesOf(graph: AlembicMigration[], nameDir: string): Promise<string[]> {
     const there = byRevision(await this.readGraph(nameDir));
 
-    return inOrder(graph).map(({ name, revision }) => there.get(revision)?.name ?? name);
+    return inOrder(graph).map((migration) => {
+      const same = there.get(migration.revision);
+
+      return same !== undefined && isSame(same, migration) ? same.name : migration.name;
+    });
   }
 
   async listOnDiskMigrations(worktreeDir: string, nameDir: string = worktreeDir): Promise<string[]> {
@@ -225,7 +246,8 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
 
     const migrations = await Promise.all(
       namesIn(entries).map(
-        async (name) => known.get(name) ?? parseMigration(name, (await reader.readTreeFile(repoDir, ref, `${path}/${name}.py`)) ?? "")
+        async (name) =>
+          known.get(name) ?? parseMigration(name, (await reader.readTreeFile(repoDir, ref, `${path}/${name}.py`)) ?? "revision")
       )
     );
 
@@ -263,33 +285,65 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
     return tables.filter(({ revisions }) => revisions.some((revision) => known.has(revision)));
   }
 
+  /** Whether `env.py` gives Alembic's table another name or schema, in one of the checkouts `dirs`. */
+  private async namesTable(dirs: readonly string[]): Promise<boolean> {
+    const files = await Promise.all(dirs.map((dir) => readFile(join(dir, this.migrationsRelativePath, "env.py"), "utf8").catch(() => "")));
+
+    return files.some((text) => /\bversion_table/.test(text.replaceAll(/#.*$/gm, "")));
+  }
+
+  /** Those of `tables` in which this folder's migrations are noted. More than one when a project has a schema for each customer. */
+  private async ownTables(tables: VersionTable[], known: ReadonlyMap<string, unknown>, dirs: readonly string[]): Promise<VersionTable[]> {
+    const isKnown = ({ revisions }: VersionTable): boolean => revisions.some((revision) => known.has(revision));
+    const ofOthers = byRevision(await this.readGraphs(dirs, this.beside));
+
+    const [first, ...others] = tables.filter(
+      (table) => table.isDefault && (isKnown(table) || !table.revisions.some((revision) => ofOthers.has(revision)))
+    );
+
+    // The one that Alembic reads says where the database is, also when a copy of it has a revision that the code knows better.
+    if (first !== undefined && !(await this.namesTable(dirs))) {
+      return [first, ...others.filter(isKnown)];
+    }
+
+    const found = tables.filter(isKnown);
+
+    return found.length > 0 || first === undefined ? found : [first];
+  }
+
   /**
    * Every migration that leads to where the database is, by the files in `journalDirs`. When a file is in none of them, such as one that was
    * made again after it ran, its revision is listed by itself: then the database never counts as in sync. What it came after isn't known
-   * then, so it is taken to come after all that the first checkout has.
+   * then, so it is taken to come after all that the first checkout has. Null also when the checkouts have different migrations with the same
+   * revision, as nothing says which one ran.
    */
   async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
-    const [tables, graph] = await Promise.all([readTables(connector, dbName).catch(() => null), this.readGraphs(journalDirs)]);
+    const [tables, graphs] = await Promise.all([
+      readTables(connector, dbName).catch(() => null),
+      Promise.all(journalDirs.map((dir) => this.readGraph(dir))),
+    ]);
 
     if (tables === null) {
       return null;
     }
 
+    const graph = graphs.flat();
     const known = byRevision(graph);
-    const isKnown = (revision: string): boolean => known.has(revision);
-    let log = tables.find((table) => table.revisions.some(isKnown));
+    const before = (graphs[0] ?? []).map(({ revision }) => revision);
 
-    if (log === undefined) {
-      const ofOthers = byRevision(await this.readGraphs(journalDirs, this.beside));
+    const ran = (await this.ownTables(tables, known, journalDirs)).map(({ revisions }) => {
+      const lost = revisions.filter((revision) => !known.has(revision));
 
-      log = tables.find((table) => table.isDefault && !table.revisions.some((revision) => ofOthers.has(revision)));
+      return { found: leadingTo(graph, [...(lost.length > 0 ? before : []), ...revisions]), lost };
+    });
+
+    // What is noted in one table and not in another didn't run everywhere.
+    const everywhere = (ran[0]?.found ?? []).filter((migration) => ran.every(({ found }) => found.includes(migration)));
+
+    if (everywhere.some((migration) => graph.some((other) => other.revision === migration.revision && !isSame(other, migration)))) {
+      return null;
     }
 
-    const revisions = log?.revisions ?? [];
-    const lost = revisions.filter((revision) => !isKnown(revision));
-
-    const before = lost.length > 0 ? (await this.readGraphs(journalDirs.slice(0, 1))).map(({ revision }) => revision) : [];
-
-    return [...inOrder(leadingTo(graph, [...before, ...revisions])).map(({ name }) => name), ...lost];
+    return [...inOrder(everywhere).map(({ name }) => name), ...new Set(ran.flatMap(({ lost }) => lost))];
   }
 }

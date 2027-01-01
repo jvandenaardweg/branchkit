@@ -111,7 +111,12 @@ suite("a project with Alembic, against a real Postgres", () => {
     await writeFiles(repo, { "api/.env": `POSTGRES_URL=${uriFor("elsewhere")}\n`, "branchkit.json": '{ "envKey": "POSTGRES_URL" }' });
     expect(await run("merge", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("POSTGRES_URL in api/.env leads them") });
     rmSync(join(repo, "branchkit.json"));
+    await writeFiles(repo, { "api/.env": "POSTGRES_DB=elsewhere\n" });
+    expect(await run("merge", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("POSTGRES_DB in api/.env leads them") });
+    vi.stubEnv("POSTGRES_DB", "elsewhere");
     rmSync(join(repo, "api/.env"));
+    expect(await run("merge", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("POSTGRES_DB in your environment leads") });
+    vi.stubEnv("POSTGRES_DB", undefined);
 
     expect(await run("merge", "--yes")).toMatchObject({
       code: 0,

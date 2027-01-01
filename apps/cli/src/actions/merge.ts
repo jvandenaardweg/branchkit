@@ -188,12 +188,14 @@ export async function openMerge<Takes extends Take[], T>(
     signal?.throwIfAborted();
 
     const envOf = async (database: string, cwd: string): Promise<Record<string, string>> => {
-      const { env, kept } = await envToReach(context, database, { cwd, worktreePath: dirs[0] });
+      const { astray, env, kept } = await envToReach(context, database, { cwd, worktreePath: dirs[0] });
 
-      // DATABASE_URL is always set for the command. With any other variable it would write to the database of that file.
-      if (kept !== null && kept.key !== "DATABASE_URL") {
+      // DATABASE_URL is always set for the command. With any other variable it could write to the database that this one names.
+      const leads = [kept, astray].find((setting) => setting && setting.key !== "DATABASE_URL");
+
+      if (leads) {
         throw new RefusalError(
-          `a merge has to run migrations on a copy of ${base}, and ${kept.key} in ${kept.file} leads them to another database`,
+          `a merge has to run migrations on a copy of ${base}, and ${leads.key} in ${leads.file ?? "your environment"} leads them to another database`,
           { code: "MIGRATIONS_FAILED" }
         );
       }

@@ -233,7 +233,7 @@ export function memoizeListDirEntries(list: ListDirEntries): (path: string) => P
   };
 }
 
-const SEARCH_SKIP_DIRS = new Set(["node_modules"]);
+const SEARCH_SKIP_DIRS = new Set(["node_modules", "site-packages"]);
 const SEARCH_MAX_DEPTH = 6;
 const SEARCH_MAX_DIRS = 2000;
 

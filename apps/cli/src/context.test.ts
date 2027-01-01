@@ -210,6 +210,11 @@ describe("detectMigration", () => {
       config("sqlite:///shop.db");
       expect(await detectMigration(root)).toEqual({ type: "none" });
 
+      // Python can name another one, and then this is a placeholder.
+      writeFileSync(join(root, "app/alembic/env.py"), 'url = os.environ["DATABASE_URL"]');
+      expect(await detectMigration(root)).toEqual(found);
+      rmSync(join(root, "app/alembic/env.py"));
+
       // The same from a config higher up.
       rmSync(join(root, "app", "alembic.ini"));
       writeFileSync(join(root, "alembic.ini"), "sqlalchemy.url = sqlite:///shop.db\n");

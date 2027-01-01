@@ -31,14 +31,14 @@ interface PromotePlan {
 }
 
 /** Refuses in a repo with several migration folders, or without the one it names: the guard goes by one, and would let through what is not merged in another. */
-async function assertAllChecked(context: CliContext, worktreePath: string): Promise<void> {
+async function assertAllChecked(context: CliContext, worktreePath: string, source: string): Promise<void> {
   const problem = migrationsProblem(context.migration, context.settings.main);
 
   if (problem !== null) {
     throw new RefusalError(`refusing to promote: ${problem}`, { code: "BAD_PROJECT_FILE" });
   }
 
-  const folders = await migrationFolders(context, worktreePath);
+  const folders = await migrationFolders(context, worktreePath, [context.naming.baseDbName, source]);
 
   if (folders === null || folders.unchecked.length === 0) {
     return;
@@ -70,7 +70,7 @@ export async function planPromote(
 ): Promise<PromotePlan> {
   const { ctx, mainWorktreeRoot, naming } = context;
 
-  await assertAllChecked(context, worktreePath);
+  await assertAllChecked(context, worktreePath, source);
   await assertPromoteSafe(ctx, await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath }));
   await assertBaseCanBeBackup(ctx, "promote");
   const notes: string[] = [];

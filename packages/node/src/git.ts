@@ -85,7 +85,7 @@ const originRemoteUrlCache = new Map<string, CacheEntry<string | null>>();
 const aheadBehindWinnerCache = new Map<string, CacheEntry<string>>();
 /** `worktreePath\0baseRef` divergence counts, on the short {@link WORKTREE_INFO_TTL_MS}. */
 const aheadBehindCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "ahead" | "behind">>>();
-/** `repoDir\0treePath` -> ls-tree basenames at one SHA (one entry per path — no per-commit growth). */
+/** `repoDir\0treePath`, with the options of git after it -> ls-tree basenames at one SHA (one entry per path — no per-commit growth). */
 const treeCache = new Map<string, ShaCacheEntry<string[]>>();
 /** `repoDir\0filePath` -> file content at one SHA (null = missing on the ref, cached too). */
 const treeFileCache = new Map<string, ShaCacheEntry<string | null>>();

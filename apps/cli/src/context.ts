@@ -227,6 +227,13 @@ async function isForOtherDatabase(root: string, path: string, entries: DirEntry[
   const migration = entries.find(({ isDirectory, name }) => isDirectory && /^\d{14}_/.test(name));
 
   if (entries.some(({ name }) => name === ALEMBIC_TEMPLATE)) {
+    const script = await readFile(join(path, "env.py"), "utf8").catch(() => "");
+
+    // What the config says can be a placeholder then.
+    if (/\b(?:environ|getenv|set_main_option)\b/.test(script)) {
+      return false;
+    }
+
     return !POSTGRES.has((await alembicDatabase(root, path)) ?? "postgresql");
   }
 

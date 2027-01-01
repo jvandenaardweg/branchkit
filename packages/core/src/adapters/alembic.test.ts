@@ -9,7 +9,7 @@ import { fakeConnector } from "../testing/fake-pg";
 import { writeFiles } from "../testing/write-files";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { RefTreeReader } from "./adapter";
-import { AlembicMigrationAdapter, findAlembicPath } from "./alembic";
+import { AlembicMigrationAdapter, findAlembicPath, hasAlembicTable } from "./alembic";
 
 /** A migration as Alembic writes it. `parent` is the Python of `down_revision`. */
 const text = (revision: string, parent: string, { dependsOn = "None", made = "2027-01-01 09:55:08.357608" } = {}): string => `"""a change
@@ -112,7 +112,7 @@ describe("the migrations of a checkout", () => {
 
   it("also come after those that they depend on, whatever their dates say", async () => {
     const list = `[
-    "bb",  # not 'zz'
+    "bb",  # not 'zz' (an old one)
     'cc',
 ]`;
 
@@ -138,6 +138,28 @@ describe("the migrations of a checkout", () => {
     });
 
     expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT]);
+  });
+
+  it("have one whose revision only Python knows, and follow the label of another", async () => {
+    const root = await repo({
+      a_network: 'revision = "01"\ndown_revision = None\nbranch_labels = ("network",)\n',
+      b_shop: 'revision = "02"\ndown_revision = None\ndepends_on = "network"\n',
+      c_odd: "revision = make_id()\ndown_revision = None\n",
+    });
+
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["a_network", "b_shop", "c_odd"]);
+    expect(await adapter.listAppliedMigrations(connect({ [VERSIONS]: ["02"] }), "db", [root])).toEqual(["a_network", "b_shop"]);
+  });
+
+  it("are two when people gave them the same revision, and then nothing says which one ran", async () => {
+    const [root, other] = [
+      await repo({ "0002_sale": text("0002", "None") }),
+      await repo({ "0002_price": text("0002", "None", { made: "2027-01-05 09:00" }) }),
+    ];
+
+    expect(await adapter.listOnDiskMigrations(root, other)).toEqual(["0002_sale"]);
+    expect(await adapter.listAppliedMigrations(connect({ [VERSIONS]: ["0002"] }), "db", [other, root])).toBeNull();
+    expect(await adapter.listAppliedMigrations(connect({ [VERSIONS]: ["0002"] }), "db", [other])).toEqual(["0002_price"]);
   });
 
   it("have the names that the other checkout gives them", async () => {
@@ -175,7 +197,8 @@ describe("the migrations on a ref", () => {
       },
     };
 
-    expect(await adapter.listMigrationsOnRef(reader, root, "origin/main")).toEqual([INIT, SALE]);
+    // One that can't be read counts too, so that nothing passes for it.
+    expect((await adapter.listMigrationsOnRef(reader, root, "origin/main")).toSorted()).toEqual([INIT, SALE, "gone"]);
     expect(read).toEqual([`alembic/versions/${SALE}.py`, "alembic/versions/gone.py"]);
   });
 });
@@ -224,11 +247,24 @@ describe("the migrations that a database ran", () => {
     const root = await repo(only(INIT, SALE));
     const tables = { [VERSIONS]: ["other"], "audit.migrated": ["bb"], "public.numbers": ["1"] };
 
+    // Without another name in `env.py`, Alembic goes by its own table.
+    expect(await applied(tables, root)).toEqual([INIT, SALE, "other"]);
+    await rm(join(root, "alembic/env.py"));
+    expect(await applied({ [VERSIONS]: ["bb"] }, root)).toEqual([INIT, SALE]);
+    await writeFiles(root, { "alembic/env.py": 'context.configure(version_table="migrated")' });
     expect(await applied(tables, root)).toEqual([INIT, SALE]);
+    expect(await applied({ [VERSIONS]: [] }, root)).toEqual([]);
 
     expect(await adapter.findTables(connect(tables), "db", [root])).toMatchObject([{ schema: "audit", table: "migrated" }]);
 
     expect(await applied({ "public.numbers": ["1"] }, root)).toEqual([]);
+  });
+
+  it("are only those that ran in every schema, when each customer has one", async () => {
+    const root = await repo(only(INIT, SALE));
+
+    expect(await applied({ "one.alembic_version": ["bb"], "two.alembic_version": ["aa"] }, root)).toEqual([INIT]);
+    expect(await applied({ "one.alembic_version": ["bb"], "two.alembic_version": ["other"] }, root)).toEqual([INIT, SALE]);
   });
 
   it("are not those of another folder, which has Alembic's own table here", async () => {
@@ -240,6 +276,11 @@ describe("the migrations that a database ran", () => {
     expect(await beside.listAppliedMigrations(connect({ [VERSIONS]: ["zz"] }), "db", [root])).toEqual([]);
 
     expect(await beside.listAppliedMigrations(connect({ [VERSIONS]: ["gone"] }), "db", [root])).toEqual([INIT, "gone"]);
+  });
+
+  it("are there when it has a table of Alembic", async () => {
+    expect(await hasAlembicTable(connect({ [VERSIONS]: [] }), "db")).toBe(true);
+    expect(await hasAlembicTable(connect({}), "db")).toBe(false);
   });
 
   it("are unknown when the database can't be read", async () => {

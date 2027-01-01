@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { writeFiles } from "@branchkit/core/testing/write-files";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { alembicCommand, checkoutWith, commandDir, packageDir } from "./package-dir";
+import { alembicCommand, alembicConfigs, checkoutWith, commandDir, packageDir } from "./package-dir";
 
 describe("the package of a migrations folder", () => {
   let root = "";
@@ -63,6 +63,9 @@ describe("the package of a migrations folder", () => {
     expect(of("none/alembic")).toEqual(["alembic upgrade head", "none"]);
     // Flask-Migrate has its config in the folder itself, and runs where the app is.
     expect(of("site/migrations")).toEqual(["flask db upgrade", "site"]);
+
+    expect(alembicConfigs(root, "api/app/alembic")).toEqual(["api/alembic.ini", "api/pyproject.toml"]);
+    expect(alembicConfigs(root, "site/migrations")).toEqual(["site/migrations/alembic.ini"]);
   });
 
   it("is where the nearest package.json is, also of a folder that this checkout lacks", () => {

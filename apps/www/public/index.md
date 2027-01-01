@@ -6,7 +6,7 @@ Git worktrees keep files apart, but they share one local Postgres. When one bran
 
 - A CLI, because AI agents work in the terminal, just like people. Both use the same commands.
 - No account, no telemetry. Free and open source, Apache-2.0.
-- Works with any ORM or migration tool. For Prisma (7 and 8), Drizzle and Alembic it also shows whether each branch's migrations match the main checkout.
+- Works with any ORM or migration tool. For Prisma (7 and 8) and Drizzle it also shows whether each branch's migrations match the main checkout.
 - For local development, not for production databases.
 
 ## Requirements
