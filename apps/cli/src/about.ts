@@ -82,7 +82,7 @@ export function nameRows(rows: TreeDb[], known: Known): Map<string, BranchWork> 
     const isFork = db.from !== null && db.from !== naming.snapshotDbName && db.from !== naming.baseDbName;
     const source = isFork ? rows.find(({ name }) => name === db.from)?.migrations : undefined;
     const notIts = new Set([...(db.migrations?.aheadMergedUpstream ?? []), ...(source?.ahead ?? [])]);
-    const migration = db.migrations?.ahead.findLast((name) => !(notIts.has(name) || isHash(name)));
+    const migration = db.migrations?.ahead.findLast((name) => !(notIts.has(name) || isHash(name) || migrationText(name) === ""));
 
     const byMigration: About | null =
       migration === undefined ? null : { number: null, source: "migration", text: migrationText(migration) };

@@ -14,12 +14,13 @@ import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { type MergeStart, step } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
-import { commandDir } from "../package-dir";
+import { commandDir, pipenvDir } from "../package-dir";
 import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow, writeSequences } from "../snapshot-sync";
 import { type CatalogOptions, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
 import { type BeforeRows, FEW_ROWS, followNumbers, keepOldRows, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
+import { withPipenvFile } from "./pipenv";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
@@ -290,13 +291,13 @@ export async function migrateStart(
 
     const cwd = cwdOf(adapter, dirs[0]);
 
-    await runMigrateCommand({
-      command: adapter.migrateCommand as string,
-      connectionString: connectionStringForDb(connectionString, start.dbName),
-      cwd,
-      env: await envOf?.(start.dbName, cwd),
-      onEvent,
-    });
+    const command = adapter.migrateCommand as string;
+    const url = connectionStringForDb(connectionString, start.dbName);
+    const given = { DATABASE_URL: url, ...(await envOf?.(start.dbName, cwd)) };
+
+    await withPipenvFile(command, pipenvDir(dirs[0], cwd), given, (env) =>
+      runMigrateCommand({ command, connectionString: url, cwd, env, onEvent })
+    );
 
     await noteCommand(client, before, several);
     const left = missingFrom(await listApplied(adapter, start.dbName), applied);

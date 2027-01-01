@@ -1,6 +1,6 @@
 /** Which package of a project a folder with migrations belongs to. The folders here are relative to the checkout, which is ".". */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 
 /** `folder` and the folders above it that are in the checkout at `root`, that one last. */
 function upFrom(root: string, folder: string): string[] {
@@ -20,6 +20,9 @@ export const checkoutWith = (dirs: string[], folder: string): string | undefined
 export function packageDir(root: string, folder: string): string {
   return nearestWith(root, folder, "package.json") ?? ".";
 }
+
+/** The folder with the Pipfile for a command in `cwd`, a folder in the checkout at `root`. */
+export const pipenvDir = (root: string, cwd: string): string => join(root, nearestWith(root, relative(root, cwd), "Pipfile") ?? ".");
 
 /** The config of Alembic. It can be in the folder with the migrations itself. */
 export const ALEMBIC_CONFIG = "alembic.ini";

@@ -114,6 +114,11 @@ describe("nameRows", () => {
     for (const name of ["27594b0185f6_add_price", "2026_12_01-27594b0185f6_add_price", "2026_12_01_0930-27594b0185f6_add_price"]) {
       expect(sale(null, { meta: recorded, migrations: [name, "ca0b729065ad"] })?.text).toBe("add price");
     }
+
+    // One that was made without a message.
+    for (const name of ["27594b0185f6_", "2026_12_01-27594b0185f6_"]) {
+      expect(sale(work("add-sale", ["First"]), { meta: recorded, migrations: [name] })?.text).toBe("First");
+    }
   });
 
   it("says nothing of a fork by the migrations of the branch that it is a copy of", () => {
