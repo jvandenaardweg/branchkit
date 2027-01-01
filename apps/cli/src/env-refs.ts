@@ -151,11 +151,29 @@ function parseEntries(text: string): Entry[] {
 
 /** A variable that is only for tests, such as `TEST_DATABASE_URL`. */
 const FOR_TESTS = /(?:^|_)TEST(?:_|$)/i;
-/** Beside the variable with a database's name: the rest of how to reach it, and what kind of database it is. */
-const PART_KEY = /^(.*?)(?:PG|POSTGRES_|PG_|DB_|DATABASE_)(HOST|PORT|USER|USERNAME|PASSWORD|CONNECTION|DRIVER|ENGINE|DIALECT|ADAPTER)$/;
+/** A variable of another kind of database, such as `MONGO_DB_NAME`. */
+const OTHER_KIND = /MONGO|MYSQL|MARIA|MSSQL|SQLITE|REDIS/i;
+/** The end of a variable with a part of how to reach a database, or with its kind. What is before it says whose part it is. */
+const PART_KEY = /^(.*?)(HOST|PORT|USER|USERNAME|PASSWORD|PASS|CONNECTION|DRIVER|ENGINE|DIALECT|ADAPTER|CLIENT|TYPE)$/;
+/** The parts that say what kind of database it is. */
+const KIND_PARTS = ["CONNECTION", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "CLIENT", "TYPE"];
 
-/** A connection string that an env file has in full. */
+/**
+ * What the variables of one database start with, from the one with its name: `DB_` for `DB_DATABASE`, `PG` for `PGDATABASE`.
+ * Null for a variable that names no Postgres database: another kind, or a longer word that only ends like one.
+ */
+function groupOf(key: string): string | null {
+  const before = key.match(NAME_KEY)?.[1];
+
+  return before === undefined || OTHER_KIND.test(key) || !/^(?:.*_)?$/.test(before)
+    ? null
+    : key.toUpperCase().replace(/(?:NAME|DATABASE|DB)$/, "");
+}
+
+/** A connection string that env files have in full. */
 interface NamedConnection {
+  /** The file that sets `key`. */
+  file: string;
   /** False when it is put together from separate parts, such as `DB_HOST` and `DB_DATABASE`: no variable there takes a URL. */
   isUrl: boolean;
   /** The variable that names the database. */
@@ -163,24 +181,34 @@ interface NamedConnection {
   url: string;
 }
 
-/** The URL that a variable with a database's name makes with the parts beside it; null when those are for another kind of database. */
-function urlOfParts(prefix: string, database: string, entries: Entry[]): string | null {
+/**
+ * The URL that the database `database` makes with the parts of its `group` among `entries`. Null when those are for another
+ * kind of database, or leave something to a variable or to what no URL says: a socket's folder, a password without a user.
+ */
+function urlOfParts(group: string, database: string, entries: Entry[]): string | null {
   const parts = new Map<string, string>();
 
   for (const { key, value } of entries) {
     const part = key.toUpperCase().match(PART_KEY);
 
-    if (part?.[1] === prefix && value !== "") {
+    if (part?.[1] === group && value !== "") {
       parts.set(part[2], value);
     }
   }
 
-  const kind = ["CONNECTION", "DRIVER", "ENGINE", "DIALECT", "ADAPTER"].flatMap((name) => parts.get(name) ?? []);
-  const { HOST: host = "localhost", PASSWORD: password, PORT: port = "5432" } = Object.fromEntries(parts);
+  const { HOST: host = "localhost", PORT: port = "5432" } = Object.fromEntries(parts);
   const user = parts.get("USER") ?? parts.get("USERNAME");
+  const password = parts.get("PASSWORD") ?? parts.get("PASS");
 
-  // A socket's folder says nothing that a URL can: that is one to give with --url.
-  if (kind.some((name) => !/pg|postgres/i.test(name)) || !/^\d+$/.test(port) || host.startsWith("/")) {
+  const unsaid = [
+    KIND_PARTS.some((name) => !/pg|postgres/i.test(parts.get(name) ?? "pg")),
+    [...parts.values()].some((value) => value.includes("$")),
+    !/^\d+$/.test(port),
+    host.startsWith("/"),
+    password !== undefined && user === undefined,
+  ];
+
+  if (unsaid.includes(true)) {
     return null;
   }
 
@@ -190,21 +218,25 @@ function urlOfParts(prefix: string, database: string, entries: Entry[]): string 
 }
 
 /**
- * The databases that the env file with `text` says in full how to reach, each with the variable that names it: a Postgres URL
- * under any name, and then separate parts. Not those for tests, nor one that another variable decides.
+ * The databases that the env files `files` of one folder of `root` say in full how to reach, each with the variable that names
+ * it: a Postgres URL under any name, and then separate parts. They are read as a loader reads them: `.env` first, a later file
+ * wins for each variable, and so does a later line. Not those for tests or for another mode, such as `.env.testing`, nor one that
+ * another variable decides.
  */
-export function connectionsIn(text: string): NamedConnection[] {
-  const entries = parseEntries(text).filter(({ key, value }) => !(FOR_TESTS.test(key) || value.includes("${")));
-  const urls = entries.filter(({ value }) => /^postgres(?:ql)?:\/\//i.test(value) && namesDatabase(value));
+export function connectionsIn(root: string, files: string[]): NamedConnection[] {
+  const read = [".env", ...OVER_DOTENV.toReversed()].flatMap((name) => files.filter((file) => basename(file) === name));
+  const lines = read.flatMap((file) => parseEntries(readText(join(root, file))).map((entry) => ({ ...entry, file })));
+  const entries = [...new Map(lines.map((entry) => [entry.key, entry])).values()].filter(({ key }) => !FOR_TESTS.test(key));
+  const urls = entries.filter(({ value }) => /^postgres(?:ql)?:\/\//i.test(value) && namesDatabase(value) && !value.includes("$"));
 
-  const parts = entries.flatMap(({ key, value }) => {
-    const prefix = key.match(NAME_KEY)?.[1].toUpperCase();
-    const url = prefix === undefined || !/^[^\s/:@]+$/.test(value) ? null : urlOfParts(prefix, value, entries);
+  const parts = entries.flatMap(({ file, key, value }) => {
+    const group = groupOf(key);
+    const url = group === null || !/^[^\s/:@$]+$/.test(value) ? null : urlOfParts(group, value, entries);
 
-    return url === null ? [] : [{ isUrl: false, key, url }];
+    return url === null ? [] : [{ file, isUrl: false, key, url }];
   });
 
-  return [...urls.map(({ key, value }) => ({ isUrl: true, key, url: value })), ...parts];
+  return [...urls.map(({ file, key, value }) => ({ file, isUrl: true, key, url: value })), ...parts];
 }
 
 /** Whether `path` is a regular file, or a link to one. Reading a named pipe waits until something writes to it. */

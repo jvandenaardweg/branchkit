@@ -199,14 +199,25 @@ it("finds a setting in the file of the setup, else in another one beside it", as
   expect(await inFile({ ".env": `DIRECT_URL=${BASE}\n`, "apps/web/.env.local": text })).toBeUndefined();
 });
 
-describe("the connections that an env file has in full", () => {
+describe("the connections that env files have in full", () => {
+  /** What the env files of one folder give. */
+  function inFiles(files: Record<string, string>): ReturnType<typeof connectionsIn> {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-found-"));
+
+    for (const [file, text] of Object.entries(files)) {
+      writeFileSync(join(root, file), text);
+    }
+
+    return connectionsIn(root, Object.keys(files));
+  }
+
   const found = (...lines: string[]): Array<[key: string, url: string]> =>
-    connectionsIn(lines.join("\n")).map(({ key, url }) => [key, url]);
+    inFiles({ ".env": lines.join("\n") }).map(({ key, url }) => [key, url]);
 
   it("takes a Postgres URL under any name, as the file has it, and not one for tests or for another program", () => {
     expect(
-      connectionsIn(
-        [
+      inFiles({
+        ".env": [
           'POSTGRES_URL="postgresql://me:pw@localhost:5433/shop?sslmode=disable" # the app',
           "export DIRECT_URL=postgres://localhost/shop",
           "TEST_DATABASE_URL=postgres://localhost/shop_test",
@@ -215,41 +226,82 @@ describe("the connections that an env file has in full", () => {
           // Another variable, or a parameter, decides where these lead.
           // eslint-disable-next-line no-template-curly-in-string
           "APP_URL=postgres://${DB_HOST}/shop",
+          "SHELL_URL=postgres://$DB_USER:$DB_PASSWORD@localhost/shop",
           "SOCKET_URL=postgres://localhost/shop?host=/var/run/postgresql",
-        ].join("\n")
-      )
+        ].join("\n"),
+      })
     ).toEqual([
-      { isUrl: true, key: "POSTGRES_URL", url: "postgresql://me:pw@localhost:5433/shop?sslmode=disable" },
-      { isUrl: true, key: "DIRECT_URL", url: "postgres://localhost/shop" },
+      { file: ".env", isUrl: true, key: "POSTGRES_URL", url: "postgresql://me:pw@localhost:5433/shop?sslmode=disable" },
+      { file: ".env", isUrl: true, key: "DIRECT_URL", url: "postgres://localhost/shop" },
     ]);
   });
 
   it("puts separate parts together, with what a part that is left out means to Postgres", () => {
-    expect(connectionsIn("DB_HOST=127.0.0.1\nDB_PORT=5433\nDB_DATABASE=shop\nDB_USERNAME=me\nDB_PASSWORD='p@ss/word'\n")).toEqual([
-      { isUrl: false, key: "DB_DATABASE", url: "postgres://me:p%40ss%2Fword@127.0.0.1:5433/shop" },
+    expect(inFiles({ ".env": "DB_HOST=127.0.0.1\nDB_PORT=5433\nDB_DATABASE=shop\nDB_USERNAME=me\nDB_PASSWORD='p@ss/word'\n" })).toEqual([
+      { file: ".env", isUrl: false, key: "DB_DATABASE", url: "postgres://me:p%40ss%2Fword@127.0.0.1:5433/shop" },
     ]);
 
     expect(found("PGDATABASE=shop", "PGUSER=me", "PGPASSWORD=")).toEqual([["PGDATABASE", "postgres://me@localhost:5432/shop"]]);
     expect(found("POSTGRES_DB=shop", "POSTGRES_HOST=::1")).toEqual([["POSTGRES_DB", "postgres://[::1]:5432/shop"]]);
     expect(found("DATABASE_NAME=shop", "DATABASE_HOST=[::1]")).toEqual([["DATABASE_NAME", "postgres://[::1]:5432/shop"]]);
+    expect(found("DB_NAME=shop", "DB_USER=me", "DB_PASS=pw")).toEqual([["DB_NAME", "postgres://me:pw@localhost:5432/shop"]]);
+  });
 
-    // Each database with the parts that have its prefix.
+  it("gives each database the parts that start as its own name does, and no other", () => {
     expect(found("API_DB_NAME=api", "API_DB_PORT=5433", "JOBS_DB_NAME=jobs", "DB_HOST=elsewhere")).toEqual([
       ["API_DB_NAME", "postgres://localhost:5433/api"],
       ["JOBS_DB_NAME", "postgres://localhost:5432/jobs"],
+    ]);
+
+    expect(found("POSTGRES_DB_NAME=shop", "POSTGRES_DB_HOST=127.0.0.1", "POSTGRES_DB_PORT=5433", "POSTGRES_DB_USER=me")).toEqual([
+      ["POSTGRES_DB_NAME", "postgres://me@127.0.0.1:5433/shop"],
+    ]);
+
+    // The app's settings beside those of the container that runs its database.
+    const container = ["POSTGRES_USER=postgres", "POSTGRES_PASSWORD=pw", "POSTGRES_PORT=5432"];
+
+    expect(found("DB_HOST=127.0.0.1", "DB_PORT=5433", "DB_DATABASE=shop", "DB_USERNAME=app", ...container)).toEqual([
+      ["DB_DATABASE", "postgres://app@127.0.0.1:5433/shop"],
     ]);
   });
 
   it("takes no parts of another kind of database, of a test run, or that a URL can't say", () => {
     expect(found("DB_CONNECTION=mysql", "DB_DATABASE=shop", "DB_PORT=3306")).toEqual([]);
+    expect(found("DB_TYPE=mysql", "DB_NAME=shop")).toEqual([]);
+    expect(found("DATABASE_CLIENT=mysql", "DATABASE_NAME=shop", "DATABASE_PORT=3306")).toEqual([]);
+    expect(found("MONGO_DB_NAME=docs", "MONGO_INITDB_DATABASE=docs", "INFLUXDB_DATABASE=metrics")).toEqual([]);
     expect(found("DB_CONNECTION=pgsql", "DB_DATABASE=shop")).toEqual([["DB_DATABASE", "postgres://localhost:5432/shop"]]);
     expect(found("DATABASE_ENGINE=django.db.backends.postgresql", "DATABASE_NAME=shop")).toHaveLength(1);
     expect(found("DB_DATABASE=database/shop.sqlite")).toEqual([]);
     expect(found("TEST_DB_NAME=shop_test")).toEqual([]);
     expect(found("DB_NAME=shop", "DB_HOST=/var/run/postgresql")).toEqual([]);
     expect(found("DB_NAME=shop", "DB_PORT=tcp://db:5432")).toEqual([]);
+    expect(found("PGDATABASE=shop", "PGPASSWORD=secret")).toEqual([]);
+    // Another variable decides these.
     // eslint-disable-next-line no-template-curly-in-string
     expect(found("DB_NAME=${APP}_dev")).toEqual([]);
+    expect(found("DB_NAME=$APP")).toEqual([]);
+    // eslint-disable-next-line no-template-curly-in-string
+    expect(found("DB_NAME=shop", "DB_HOST=${REMOTE_HOST}")).toEqual([]);
+    expect(found("DB_NAME=shop", "DB_USER=$USER")).toEqual([]);
+  });
+
+  it("reads the files as a loader does: the last line and the last file win, and a file for another mode is not read", () => {
+    expect(found("POSTGRES_URL=postgres://localhost/old", "POSTGRES_URL=postgres://localhost/new")).toEqual([
+      ["POSTGRES_URL", "postgres://localhost/new"],
+    ]);
+
+    expect(
+      inFiles({
+        ".env": "DB_HOST=127.0.0.1\nDB_PORT=5432\nDB_DATABASE=shop\nDB_USERNAME=app\n",
+        ".env.local": "DB_PORT=5433\nDB_PASSWORD=mine\n",
+        ".env.testing": "DB_DATABASE=shop_testing\n",
+      })
+    ).toEqual([{ file: ".env", isUrl: false, key: "DB_DATABASE", url: "postgres://app:mine@127.0.0.1:5433/shop" }]);
+
+    expect(inFiles({ ".env.local": "DB_DATABASE=shop_mine\n", ".env": "DB_DATABASE=shop\n" })).toEqual([
+      { file: ".env.local", isUrl: false, key: "DB_DATABASE", url: "postgres://localhost:5432/shop_mine" },
+    ]);
   });
 
   it("names a URL before the parts beside it", () => {
