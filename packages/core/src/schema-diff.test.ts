@@ -10,6 +10,8 @@ interface FakeSchema {
   constraints?: Array<[table: string, definition: string, columns: string[]]>;
   enums?: Record<string, string[]>;
   indexes?: Array<[table: string, definition: string, unique: boolean]>;
+  /** What it has that no comparison looks at. */
+  uncompared?: string[];
 }
 
 const place = (name: string): { schema: string; table: string } => {
@@ -18,9 +20,16 @@ const place = (name: string): { schema: string; table: string } => {
   return { schema, table };
 };
 
-function rowsFor(sql: string, { columns = {}, constraints = [], enums = {}, indexes = [] }: FakeSchema): Array<Record<string, unknown>> {
+function rowsFor(
+  sql: string,
+  { columns = {}, constraints = [], enums = {}, indexes = [], uncompared = [] }: FakeSchema
+): Array<Record<string, unknown>> {
   if (sql.startsWith("SET ")) {
     return [];
+  }
+
+  if (sql.includes("pg_largeobject_metadata")) {
+    return uncompared.map((kind) => ({ kind }));
   }
 
   if (sql.includes("pg_attrdef")) {
@@ -185,6 +194,14 @@ describe("computeSchemaDiff", () => {
     );
 
     expect({ diff, tables }).toEqual({ diff: { enums: [], tables: [] }, tables: [] });
+  });
+
+  it("says which of large objects and materialized views one of the two has", async () => {
+    expect((await compare({}, {})).uncompared).toEqual([]);
+    // Each once, in the same order whichever side has it.
+    const both = { uncompared: ["large objects", "materialized views"] };
+
+    expect((await compare({ uncompared: ["materialized views"] }, both)).uncompared).toEqual(both.uncompared);
   });
 
   it("rejects unsafe database names before touching the server", async () => {

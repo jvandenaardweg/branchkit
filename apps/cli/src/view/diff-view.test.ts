@@ -3,6 +3,7 @@ import type { DifferingRow } from "@branchkit/core/table-rows";
 import { describe, expect, it } from "vitest";
 
 import type { BranchDiff } from "../diff";
+import { notComparedOf } from "../output/diff-lines";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 
 const ref = (table: string) => ({ schema: "public", table });
@@ -34,6 +35,7 @@ const diff: BranchDiff = {
   data: { computedAt: "2026-12-23T00:00:00Z", tables, totals: rollupTotals(tables) },
   database: "shop_dev_coupons",
   migrations: { onlyInBase: [], onlyInBranch: ["20260101000000_coupons"] },
+  notCompared: notComparedOf(["large objects"]),
   schema: {
     enums: [],
     tables: [
@@ -323,7 +325,7 @@ describe("diffPage", () => {
         .join(" ")
         .replaceAll(/\s+/g, " ")
     ).toContain(
-      "No differences in tables, rows, enums or migrations. Not compared: views, functions, triggers, sequences, row level security"
+      "No differences in tables, rows, enums or migrations. Not compared: views, functions, triggers, sequences, row level security. Also not compared: large objects"
     );
   });
 
