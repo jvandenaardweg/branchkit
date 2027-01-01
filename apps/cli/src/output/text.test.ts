@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAge, inDoubleQuotes, keycap, otherUseText } from "./text";
+import { copyOfText, formatAge, inDoubleQuotes, keycap, otherUseText } from "./text";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 
@@ -27,6 +27,14 @@ describe("formatAge", () => {
   ])("%d minutes → %s", (minutes, text) => expect(formatAge(new Date(NOW - minutes * 60_000).toISOString(), NOW)).toBe(text));
 
   it("survives a hand-edited timestamp", () => expect(formatAge("nonsense", NOW)).toBe("at an unknown time"));
+});
+
+describe("copyOfText", () => {
+  it("says how old the copied data is, when the snapshot has the moment it was taken", () => {
+    expect(copyOfText("shop_dev", new Date(NOW - 6 * 60_000).toISOString(), NOW)).toBe("a copy of shop_dev as of 6m ago");
+    expect(copyOfText("shop_dev", null, NOW)).toBe("a copy of shop_dev");
+    expect(copyOfText("shop_dev", undefined, NOW)).toBe("a copy of shop_dev");
+  });
 });
 
 it("otherUseText says where another clone uses a database, as far as that is known", () => {

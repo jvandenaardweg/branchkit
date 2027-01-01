@@ -11,6 +11,10 @@ describe("resultText", () => {
     expect(resultText("created shop_dev_add_sale\n  a copy of shop_dev", tags)).toBe(
       "<green>created</> shop_dev_add_sale\n<dim>  a copy of shop_dev</>"
     );
+
+    expect(resultText("reset shop_dev_add_sale\n  a copy of shop_dev as of 6m ago", tags)).toBe(
+      "<green>reset</> shop_dev_add_sale\n<dim>  a copy of shop_dev as of 6m ago</>"
+    );
   });
 
   it("leaves what comes after that alone, such as a table", () => {
