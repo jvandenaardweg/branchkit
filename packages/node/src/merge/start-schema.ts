@@ -14,12 +14,13 @@ import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { type MergeStart, step } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
-import { commandDir } from "../package-dir";
+import { commandDir, pipenvDir } from "../package-dir";
 import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow, writeSequences } from "../snapshot-sync";
 import { type CatalogOptions, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
 import { type BeforeRows, FEW_ROWS, followNumbers, keepOldRows, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
+import { withPipenvFile } from "./pipenv";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
@@ -40,6 +41,8 @@ interface StartMigrations {
   connector: PgConnector;
   /** The checkouts to look for migrations in. A tool's own command runs in the first one, in the package with its config. */
   dirs: string[];
+  /** The variables that lead a command in the folder `cwd`, which is in the first of `dirs`, to a database. */
+  envOf?(database: string, cwd: string): Promise<Record<string, string>>;
   /** None in a project without migrations. */
   histories: MigrationHistory[];
   logs?: CatalogOptions["logs"];
@@ -210,9 +213,9 @@ function withoutKnown(missing: Missing[], notes: Note[]): Missing[] {
   );
 }
 
-/** Where the own command of a tool without SQL files runs in the checkout `dir`: only Prisma 8 is one. */
-const cwdOf = ({ migrationsRelativePath }: MigrationAdapter, dir: string): string =>
-  join(dir, commandDir(dir, migrationsRelativePath as string, "prisma").dir);
+/** Where the own command of a tool without SQL files runs in the checkout `dir`. */
+const cwdOf = ({ commandTool, migrationsRelativePath }: MigrationAdapter, dir: string): string =>
+  join(dir, commandDir(dir, migrationsRelativePath as string, commandTool ?? "prisma").dir);
 
 /** Refuses when the checkout has a migration that the branch's database lacks: the tool's own command would run that on the start too. */
 async function assertNoneAhead({ applied, history: { adapter } }: Missing, dir: string, branch: string): Promise<void> {
@@ -236,7 +239,7 @@ export async function migrateStart(
   start: MergeStart,
   databases: { base: string; branch: string }
 ): Promise<MergeStart> {
-  const { checkedFolder, connectionString, connector, dirs, histories, logs, onEvent, severalFolders } = migrations;
+  const { checkedFolder, connectionString, connector, dirs, envOf, histories, logs, onEvent, severalFolders } = migrations;
 
   /** What is left when a migration can't be run on the start. */
   const otherWay = severalFolders ? ". `branchkit diff` shows the rows, to bring them over by hand" : ". A promote works without";
@@ -286,12 +289,15 @@ export async function migrateStart(
 
     await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
 
-    await runMigrateCommand({
-      command: adapter.migrateCommand as string,
-      connectionString: connectionStringForDb(connectionString, start.dbName),
-      cwd: cwdOf(adapter, dirs[0]),
-      onEvent,
-    });
+    const cwd = cwdOf(adapter, dirs[0]);
+
+    const command = adapter.migrateCommand as string;
+    const url = connectionStringForDb(connectionString, start.dbName);
+    const given = { DATABASE_URL: url, ...(await envOf?.(start.dbName, cwd)) };
+
+    await withPipenvFile(command, pipenvDir(dirs[0], cwd), given, (env) =>
+      runMigrateCommand({ command, connectionString: url, cwd, env, onEvent })
+    );
 
     await noteCommand(client, before, several);
     const left = missingFrom(await listApplied(adapter, start.dbName), applied);

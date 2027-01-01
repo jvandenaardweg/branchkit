@@ -1,4 +1,4 @@
-import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import type { MigrationAdapter, RefTreeReader } from "@branchkit/core/adapters/adapter";
 import type { LocalBranches } from "@branchkit/core/branch-id";
 import { formatSize } from "@branchkit/core/format-size";
 import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
@@ -41,7 +41,7 @@ import type {
 import { cachedMigrationScan } from "./migration-scan-cache";
 
 /** Everything buildTopology needs, injected so it can be unit-tested without a live server. */
-export interface TopologyDeps {
+export interface TopologyDeps extends RefTreeReader {
   adapter: MigrationAdapter;
   connectionStringForDb(database: string): string;
   connector: PgConnector;
@@ -55,8 +55,6 @@ export interface TopologyDeps {
   listDatabases(): Promise<CatalogDb[]>;
   /** Which of `dbs` no worktree uses: null for one that is left over for certain, else why that can't be said. */
   leftOver(dbs: DbWithMeta[]): Promise<ReadonlyMap<string, Doubt | null>>;
-  /** List directory entries on a git ref (for reading migrations from the default branch without checkout). */
-  listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   /** `token`: the worktree's link token (core worktree-link), when the listing read it. */
   listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
@@ -64,8 +62,6 @@ export interface TopologyDeps {
   /** `dbs` as this clone has to see them: one that another clone or project still uses is no worktree's here. */
   seenFromClone(dbs: DbWithMeta[]): Promise<SeenDb[]>;
   naming: NamingConfig;
-  /** Read a file's content on a git ref (for hash-based adapters reading a committed migration journal). */
-  readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
 }
 
 async function readSnapshotDrift(
@@ -180,13 +176,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   // (adapter-owned, reads committed state via git, not the filesystem).
   const [drift, defaultBranchMigrations, mainBranch] = await Promise.all([
     readSnapshotDrift(deps, baseApplied, Boolean(snapshotDb), baseJournalDirs),
-    baseRef && mainWorktree
-      ? deps.adapter.listMigrationsOnRef(
-          { listTreeDirectories: deps.listTreeDirectories, readTreeFile: deps.readTreeFile },
-          mainWorktree.path,
-          baseRef
-        )
-      : Promise.resolve([] as string[]),
+    baseRef && mainWorktree ? deps.adapter.listMigrationsOnRef(deps, mainWorktree.path, baseRef) : Promise.resolve([] as string[]),
     mainWorktree && mainToken !== null ? deps.getMainBranch?.(mainWorktree.path) : undefined,
   ]);
 

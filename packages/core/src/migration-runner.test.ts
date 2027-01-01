@@ -70,6 +70,20 @@ describe("runMigrateCommand", () => {
     expect(events).toContainEqual({ type: "log", data: CONN });
   });
 
+  it("has the variables of the project win from that", async () => {
+    const { events, onEvent } = recorder();
+
+    await runMigrateCommand({
+      command: 'echo "$DATABASE_URL $DB_NAME"',
+      connectionString: CONN,
+      cwd: process.cwd(),
+      env: { DATABASE_URL: "postgresql+psycopg://example/db", DB_NAME: "db" },
+      onEvent,
+    });
+
+    expect(events).toContainEqual({ type: "log", data: "postgresql+psycopg://example/db db" });
+  });
+
   it("rejects immediately when the signal is already aborted", async () => {
     const { onEvent } = recorder();
     const signal = AbortSignal.abort();

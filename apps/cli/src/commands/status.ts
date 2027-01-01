@@ -290,7 +290,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string, { wait 
     const [{ apps, appsIssue, onBase, settings }, sharedIds, folders, refusal, work] = await Promise.all([
       readRunning(io, context, connections, { checkout, checkouts, expected: uses, wait: waited }),
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
-      judged && checkout ? migrationFolders(context, own ? worktreePath : mainWorktreeRoot) : null,
+      judged && checkout ? migrationFolders(context, own ? worktreePath : mainWorktreeRoot, [naming.baseDbName, judged.name]) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
       own ? readBranchWork(mainWorktreeRoot) : null,
       assessMigrations(context, own || !judged ? known : [judged]),

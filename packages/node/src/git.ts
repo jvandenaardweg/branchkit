@@ -85,8 +85,8 @@ const originRemoteUrlCache = new Map<string, CacheEntry<string | null>>();
 const aheadBehindWinnerCache = new Map<string, CacheEntry<string>>();
 /** `worktreePath\0baseRef` divergence counts, on the short {@link WORKTREE_INFO_TTL_MS}. */
 const aheadBehindCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "ahead" | "behind">>>();
-/** `repoDir\0treePath` -> ls-tree basenames at one SHA (one entry per path — no per-commit growth). */
-const treeDirectoriesCache = new Map<string, ShaCacheEntry<string[]>>();
+/** `repoDir\0treePath`, with the options of git after it -> ls-tree basenames at one SHA (one entry per path — no per-commit growth). */
+const treeCache = new Map<string, ShaCacheEntry<string[]>>();
 /** `repoDir\0filePath` -> file content at one SHA (null = missing on the ref, cached too). */
 const treeFileCache = new Map<string, ShaCacheEntry<string | null>>();
 /** Per worktreePath uncommitted-change count, on the short {@link WORKTREE_INFO_TTL_MS}. */
@@ -114,7 +114,7 @@ const REPO_STATE_CACHES: ReadonlyArray<{ clear(): void }> = [
 const ALL_GIT_CACHES: ReadonlyArray<{ clear(): void }> = [
   ...REPO_STATE_CACHES,
   originRemoteUrlCache,
-  treeDirectoriesCache,
+  treeCache,
   treeFileCache,
   lastFetchAtCache,
 ];
@@ -549,10 +549,10 @@ const resolveRefSha = (repoDir: string, ref: string): Promise<string | null> => 
  * yields empty output with a zero exit (no throw); a genuine git failure (bad ref,
  * repo lock, corrupt index) throws and is logged rather than silently masked.
  */
-export async function listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]> {
+async function listTree(repoDir: string, ref: string, treePath: string, ...options: string[]): Promise<string[]> {
   const sha = await resolveRefSha(repoDir, ref);
-  const key = `${repoDir}\0${treePath}`;
-  const cached = treeDirectoriesCache.get(key);
+  const key = [repoDir, treePath, ...options].join("\0");
+  const cached = treeCache.get(key);
 
   if (cached?.sha === sha) {
     return cached.value;
@@ -560,14 +560,25 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
 
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
-    const { stdout } = await execGit([...repoArgs(repoDir), "ls-tree", "-z", "--name-only", "-d", ref, "--", path]);
+
+    const { stdout } = await execGit([
+      ...repoArgs(repoDir),
+      "ls-tree",
+      "-z",
+      "--name-only",
+      ...options,
+      "--end-of-options",
+      ref,
+      "--",
+      path,
+    ]);
 
     const entries = stdout
       .split("\0")
       .filter(Boolean)
       .map((entry) => basename(entry));
 
-    treeDirectoriesCache.set(key, { sha, value: entries });
+    treeCache.set(key, { sha, value: entries });
 
     return entries;
   } catch (error) {
@@ -577,6 +588,13 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
     return [];
   }
 }
+
+/** The directories in `treePath` on a git ref. See {@link listTree}. */
+export const listTreeDirectories = (repoDir: string, ref: string, treePath: string): Promise<string[]> =>
+  listTree(repoDir, ref, treePath, "-d");
+
+/** The files and directories in `treePath` on a git ref. See {@link listTree}. */
+export const listTreeEntries = (repoDir: string, ref: string, treePath: string): Promise<string[]> => listTree(repoDir, ref, treePath);
 
 /**
  * Read a file's content at a specific git ref, without requiring that ref to be checked

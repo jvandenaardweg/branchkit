@@ -72,7 +72,7 @@ branch. It refuses, also with `--yes`, when a migration:
 - was not run yet
 - is on origin, and not pulled
 
-Merge, pull or run the migration first, and promote again. When Branchkit finds no Prisma or Drizzle there is nothing to
+Merge, pull or run the migration first, and promote again. When Branchkit finds no Prisma, Drizzle or Alembic there is nothing to
 check, and it says so. It still refuses when Drizzle ran a migration on only one of the two databases. That happens when the
 branch has the first migration of the project, so merge the code first. If your main branch has migrations already, Branchkit
 didn't find them. Name their folder with `migrations` in [`branchkit.json`](settings.md#share-the-settings-with-your-team).

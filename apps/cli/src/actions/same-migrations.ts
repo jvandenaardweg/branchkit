@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { CodedError, RefusalError } from "@branchkit/core/errors";
-import { commandDir } from "@branchkit/node/package-dir";
+import { checkoutWith, commandDir } from "@branchkit/node/package-dir";
 
 import { type CliContext, mainBranch, primaryOnBase } from "../context";
 import { compareHistories, type Lacked } from "../diff";
@@ -34,9 +34,12 @@ function whereToRun({ folder, name }: Lacked, checkout: string, dirs: string[], 
     return `in the package of ${checkout} that ${name} comes from`;
   }
 
-  const root = dirs.find((dir) => existsSync(join(dir, folder))) as string;
+  const root = checkoutWith(dirs, folder) as string;
   const tool = folders.find(({ path }) => path === folder)?.tool;
-  const find = (path: string): ReturnType<typeof commandDir> => commandDir(root, path, tool === "drizzle" ? tool : "prisma");
+
+  const find = (path: string): ReturnType<typeof commandDir> =>
+    commandDir(root, path, tool === "drizzle" || tool === "alembic" ? tool : "prisma");
+
   const { configs, dir } = find(folder);
 
   // Prisma can do without one. Where the config of Drizzle is, nothing else tells.
@@ -87,7 +90,9 @@ async function describeLacking(
   const commands = new Map(
     lacked.map((one) => {
       const command = byHand.get(one) ?? one.adapter.migrateCommand;
-      const place = one.adapter === migrations ? here : placeOf(one);
+      // Alembic only finds its config in the folder that the command runs in. The commands of the others are found from any.
+      const runsAnywhere = one.folder === undefined || one.adapter.commandTool !== "alembic";
+      const place = one.adapter === migrations && runsAnywhere ? here : placeOf(one);
 
       return [`${command} ${place}`, { command, place }];
     })

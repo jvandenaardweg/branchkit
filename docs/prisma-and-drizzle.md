@@ -1,7 +1,8 @@
 # Use Branchkit with Prisma and Drizzle
 
 With `branchkit new`, a git branch gets its own Postgres database. You can run a migration there, while the other branches and
-your dev database, the one your main branch uses, stay as they are. That much works with any migration tool.
+your dev database, the one your main branch uses, stay as they are. That much works with any migration tool. For Alembic there is [a
+page of its own](alembic.md).
 
 With Prisma and Drizzle, Branchkit does more. It reads which migrations are in your code and which ones ran on each database.
 That makes a difference for these commands:
@@ -314,7 +315,8 @@ table, and names it. To merge the other tables, add `--skip` with that name.
 
 ### Several folders with migrations
 
-A project can have more than one folder with migrations for the same database, for example one of Prisma and one of Drizzle.
+A project can have more than one folder with migrations for the same database, for example one of Prisma and one of Drizzle,
+or of [Alembic](alembic.md).
 `merge`, `sync` and `diff` compare the migrations of all of them. When one ran on only one of the two databases, `merge` stops. It
 names the migration, the command that runs it and where to run that. A folder of which nothing ran on either database can be for
 another database, so `merge` says nothing about it.
