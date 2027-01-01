@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.16.0](https://github.com/jvandenaardweg/branchkit/compare/v0.15.0...v0.16.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** say when a command is stopped, and show what it left ([#330](https://github.com/jvandenaardweg/branchkit/issues/330)) ([37608f9](https://github.com/jvandenaardweg/branchkit/commit/37608f9e18f17bf8f6d3cf9111a5bb195e4fa886))
+* **cli:** show progress every ten seconds where there is no terminal ([#329](https://github.com/jvandenaardweg/branchkit/issues/329)) ([ed5d923](https://github.com/jvandenaardweg/branchkit/commit/ed5d923fcf1af4378cf34febb5817073c16ad587))
+
+
+### Bug Fixes
+
+* **cli:** end merge with exit code 1 when rows stay in the branch ([#328](https://github.com/jvandenaardweg/branchkit/issues/328)) ([6097485](https://github.com/jvandenaardweg/branchkit/commit/6097485582e49ae2854cba4a291f2fc8ee439653))
+* **cli:** have merge warn of what it leaves as it is ([#324](https://github.com/jvandenaardweg/branchkit/issues/324)) ([b7c03c4](https://github.com/jvandenaardweg/branchkit/commit/b7c03c4547f8f80430b58d3aebb504cbc04dbf2e))
+* **cli:** have reset say how old the copied data is ([#321](https://github.com/jvandenaardweg/branchkit/issues/321)) ([d2c8694](https://github.com/jvandenaardweg/branchkit/commit/d2c86946d349cd3e2446d70934e14beae1b30681))
+* **cli:** name materialized views and large objects that diff skips ([#322](https://github.com/jvandenaardweg/branchkit/issues/322)) ([3571b80](https://github.com/jvandenaardweg/branchkit/commit/3571b80ba7ef5bf2a8e36525df8dc729fdc11ac5))
+
 ## [0.15.0](https://github.com/jvandenaardweg/branchkit/compare/v0.14.0...v0.15.0) (2027-01-01)
 
 
