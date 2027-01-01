@@ -454,9 +454,9 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     getMainBranch: (mainWorktreePath) => resolveMainBranch(adapter, mainWorktreePath),
     getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),
     connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
-    listTreeDirectories: (repoDir, ref, treePath) => listTreeDirectories(repoDir, ref, treePath),
-    listTreeEntries: (repoDir, ref, treePath) => listTreeEntries(repoDir, ref, treePath),
-    readTreeFile: (repoDir, ref, filePath) => readTreeFile(repoDir, ref, filePath),
+    listTreeDirectories,
+    listTreeEntries,
+    readTreeFile,
   };
 }
 

@@ -14,6 +14,8 @@ import {
   isMissingRelationError,
   type ListDirEntries,
   type LocatedMigration,
+  type LogTable,
+  logTablesSql,
   type MigrationAdapter,
   type PassedOver,
   type PromoteTarget,
@@ -44,12 +46,8 @@ export const DRIZZLE_LOG_SHAPE_SQL = `c.relkind = 'r' AND c.relpersistence <> 't
 
 const IS_DEFAULT_SQL = `n.nspname = 'drizzle' AND c.relname = '${DRIZZLE_MIGRATIONS_TABLE}'`;
 
-/** Every table that Drizzle can have made to note migrations in, its own first. No bigger one: all of it is read to tell, and a log is small. */
-const LOGS_QUERY = `SELECT n.nspname AS schema, c.relname AS table, format('%I.%I', n.nspname, c.relname) AS name, ${IS_DEFAULT_SQL} AS "isDefault"
-  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE (${IS_DEFAULT_SQL}) OR (${DRIZZLE_LOG_SHAPE_SQL} AND pg_relation_size(c.oid) < 16 * 1024 * 1024
-    AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT'))
-  ORDER BY "isDefault" DESC, n.nspname, c.relname;`;
+/** Every table that Drizzle can have made to note migrations in, its own first. */
+const LOGS_QUERY = logTablesSql(IS_DEFAULT_SQL, DRIZZLE_LOG_SHAPE_SQL);
 
 /**
  * Since 1.0, each migration has a folder `<time in UTC, to the second>_<name>`, with `migration.sql` and `snapshot.json` in it. Of one
@@ -274,13 +272,6 @@ export async function detectDrizzleMigrations(connector: PgConnector, dbName: st
 type AppliedRow = Record<"created_at" | "hash", string> & {
   /** What 1.0 calls it. Nothing for one that an older version ran, until 1.0 has run once. */
   name?: string | null;
-};
-
-/** A table that Drizzle can note migrations in. */
-type LogTable = Record<"schema" | "table", string> & {
-  isDefault: boolean;
-  /** As it goes into SQL. */
-  name: string;
 };
 
 /** One with how many rows it has, and for how many a migration is known. */

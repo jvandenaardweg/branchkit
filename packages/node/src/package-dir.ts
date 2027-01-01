@@ -9,13 +9,20 @@ function upFrom(root: string, folder: string): string[] {
   return [...parts.map((_, index) => parts.slice(0, parts.length - index).join("/")).filter((path) => existsSync(join(root, path))), "."];
 }
 
+/** The nearest of `folder` and those above it with the file `name`. */
+const nearestWith = (root: string, folder: string, name: string): string | undefined =>
+  upFrom(root, folder).find((path) => existsSync(join(root, path, name)));
+
+/** The first of the checkouts `dirs` that has `folder`. */
+export const checkoutWith = (dirs: string[], folder: string): string | undefined => dirs.find((dir) => existsSync(join(dir, folder)));
+
 /** The nearest folder above `folder` with a `package.json`. */
 export function packageDir(root: string, folder: string): string {
-  return upFrom(root, folder).find((path) => existsSync(join(root, path, "package.json"))) ?? ".";
+  return nearestWith(root, folder, "package.json") ?? ".";
 }
 
 /** The config of Alembic. Flask-Migrate has one too, in the folder with the migrations itself, and only its own command knows that. */
-const ALEMBIC_CONFIG = "alembic.ini";
+export const ALEMBIC_CONFIG = "alembic.ini";
 
 /** What starts a program of a Python project, by the lock file that the project has. */
 const PYTHON_RUNNERS = [
@@ -38,15 +45,19 @@ export function alembicCommand(root: string, folder: string): string {
 
 /** Where that command runs. Since 1.16, the config can also be in `pyproject.toml`. */
 function alembicDir(root: string, folder: string): string {
-  const above = upFrom(root, dirname(folder));
-  const withFile = (name: string): string | undefined => above.find((dir) => existsSync(join(root, dir, name)));
+  const above = dirname(folder);
+  const [beside] = upFrom(root, above);
 
-  return (isFlask(root, folder) ? undefined : (withFile(ALEMBIC_CONFIG) ?? withFile("pyproject.toml"))) ?? above[0];
+  if (isFlask(root, folder)) {
+    return beside;
+  }
+
+  return nearestWith(root, above, ALEMBIC_CONFIG) ?? nearestWith(root, above, "pyproject.toml") ?? beside;
 }
 
 /**
  * Where a command of `tool` for the migrations in `folder` runs: in the nearest folder above it with a config of the tool, such as
- * `drizzle.config.ts`, and how many that has. Without any, in that of the package.
+ * `drizzle.config.ts`, and how many that has. Without any, in that of the package. Alembic never has to be told which config: it is always one.
  */
 export function commandDir(root: string, folder: string, tool: "alembic" | "drizzle" | "prisma"): { configs: number; dir: string } {
   if (tool === "alembic") {

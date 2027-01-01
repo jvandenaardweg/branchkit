@@ -8,6 +8,8 @@ import {
   findRepoDir,
   type ListDirEntries,
   type LocatedMigration,
+  type LogTable,
+  logTablesSql,
   type MigrationAdapter,
   readDirEntries,
   readFileCached,
@@ -45,19 +47,15 @@ interface AlembicMigration {
 }
 
 /** A table that Alembic can have made, with the revisions in it. */
-interface VersionTable extends DataDiffTableRef {
-  isDefault: boolean;
+type VersionTable = Omit<LogTable, "name"> & {
   revisions: string[];
-}
+};
+
+const VERSION_TABLE_SHAPE_SQL = `c.relkind = 'r' AND c.relpersistence <> 't' AND (SELECT array_agg(a.attname::text) FROM pg_attribute a
+  WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) = ARRAY['version_num']`;
 
 /** Any table with `version_num` as its only column, the one with Alembic's own name first. */
-const TABLES_QUERY = `SELECT n.nspname AS schema, c.relname AS table, format('%I.%I', n.nspname, c.relname) AS name,
-    c.relname = '${ALEMBIC_VERSION_TABLE}' AS "isDefault"
-  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind = 'r' AND c.relpersistence <> 't' AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
-    AND (SELECT array_agg(a.attname::text) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped)
-      = ARRAY['version_num']
-  ORDER BY "isDefault" DESC, pg_table_is_visible(c.oid) DESC, n.nspname, c.relname;`;
+const TABLES_QUERY = logTablesSql(`c.relname = '${ALEMBIC_VERSION_TABLE}' AND ${VERSION_TABLE_SHAPE_SQL}`, VERSION_TABLE_SHAPE_SQL);
 
 const migrationsCache = new Map<string, StatValidated<AlembicMigration | null>>();
 
@@ -87,6 +85,9 @@ function parseMigration(name: string, text: string): AlembicMigration | null {
     revision,
   };
 }
+
+const readMigration = (dir: string, name: string): Promise<AlembicMigration | null> =>
+  readFileCached(migrationsCache, join(dir, `${name}.py`), (text) => parseMigration(name, text));
 
 /** The names of the migrations among `files`. */
 const namesIn = (files: string[]): string[] =>
@@ -138,9 +139,17 @@ const isAlembicDir = (_name: string, entries: DirEntry[]): boolean =>
 export const findAlembicPath = (repoDir: string, list: ListDirEntries = readDirEntries, isListed = false): Promise<string | null> =>
   findRepoDir(repoDir, list, isAlembicDir, isListed);
 
+/** The migrations in `dir`, which is the folder `versions`. */
+async function readVersions(dir: string): Promise<AlembicMigration[]> {
+  const names = namesIn((await readDirEntries(dir)).flatMap(({ isDirectory, name }) => (isDirectory ? [] : [name])));
+  const migrations = await Promise.all(names.map((name) => readMigration(dir, name)));
+
+  return migrations.filter((migration) => migration !== null);
+}
+
 const readTables = (connector: PgConnector, dbName: string): Promise<VersionTable[]> =>
   connector.withClient(dbName, async (client) => {
-    const { rows } = await client.query<Record<"name" | "schema" | "table", string> & { isDefault: boolean }>(TABLES_QUERY);
+    const { rows } = await client.query<LogTable>(TABLES_QUERY);
 
     const tables: VersionTable[] = [];
 
@@ -172,19 +181,22 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
     this.migrateCommand = command;
   }
 
-  private async readGraph(worktreeDir: string, folder = this.migrationsRelativePath): Promise<AlembicMigration[]> {
+  /** Those that are being read, by folder: `ls` asks for the same ones for every database at once. */
+  private readonly reading = new Map<string, Promise<AlembicMigration[]>>();
+
+  private readGraph(worktreeDir: string, folder = this.migrationsRelativePath): Promise<AlembicMigration[]> {
     const dir = join(worktreeDir, folder, "versions");
+    const read = this.reading.get(dir) ?? readVersions(dir).finally(() => this.reading.delete(dir));
 
-    const names = namesIn((await readDirEntries(dir)).flatMap(({ isDirectory, name }) => (isDirectory ? [] : [name])));
+    this.reading.set(dir, read);
 
-    const migrations = await Promise.all(
-      names.map((name) => readFileCached(migrationsCache, join(dir, `${name}.py`), (text) => parseMigration(name, text)))
-    );
-
-    return migrations.filter((migration) => migration !== null);
+    return read;
   }
 
-  private async readGraphs(dirs: readonly string[], folders = [this.migrationsRelativePath]): Promise<AlembicMigration[]> {
+  private async readGraphs(
+    dirs: readonly string[],
+    folders: readonly string[] = [this.migrationsRelativePath]
+  ): Promise<AlembicMigration[]> {
     return (await Promise.all(folders.flatMap((folder) => dirs.map((dir) => this.readGraph(dir, folder))))).flat();
   }
 
@@ -233,7 +245,8 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
   }
 
   async locate(dirs: readonly string[], name: string): Promise<LocatedMigration | null> {
-    const found = (await this.readGraphs(dirs)).find((migration) => migration.name === name);
+    const migrations = await Promise.all(dirs.map((dir) => readMigration(join(dir, this.migrationsRelativePath, "versions"), name)));
+    const found = migrations.find((migration) => migration !== null);
 
     return found === undefined ? null : { folder: this.migrationsRelativePath, madeAt: found.madeAt, sql: null };
   }
@@ -256,11 +269,7 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
    * then, so it is taken to come after all that the first checkout has.
    */
   async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
-    const [tables, graph, others] = await Promise.all([
-      readTables(connector, dbName).catch(() => null),
-      this.readGraphs(journalDirs),
-      this.readGraphs(journalDirs, [...this.beside]),
-    ]);
+    const [tables, graph] = await Promise.all([readTables(connector, dbName).catch(() => null), this.readGraphs(journalDirs)]);
 
     if (tables === null) {
       return null;
@@ -268,16 +277,18 @@ export class AlembicMigrationAdapter implements MigrationAdapter {
 
     const known = byRevision(graph);
     const isKnown = (revision: string): boolean => known.has(revision);
-    const ofOthers = byRevision(others);
+    let log = tables.find((table) => table.revisions.some(isKnown));
 
-    const log =
-      tables.find(({ revisions }) => revisions.some(isKnown)) ??
-      tables.find(({ isDefault, revisions }) => isDefault && !revisions.some((revision) => ofOthers.has(revision)));
+    if (log === undefined) {
+      const ofOthers = byRevision(await this.readGraphs(journalDirs, this.beside));
+
+      log = tables.find((table) => table.isDefault && !table.revisions.some((revision) => ofOthers.has(revision)));
+    }
 
     const revisions = log?.revisions ?? [];
     const lost = revisions.filter((revision) => !isKnown(revision));
 
-    const before = lost.length > 0 && journalDirs.length > 0 ? (await this.readGraph(journalDirs[0])).map(({ revision }) => revision) : [];
+    const before = lost.length > 0 ? (await this.readGraphs(journalDirs.slice(0, 1))).map(({ revision }) => revision) : [];
 
     return [...inOrder(leadingTo(graph, [...before, ...revisions])).map(({ name }) => name), ...lost];
   }

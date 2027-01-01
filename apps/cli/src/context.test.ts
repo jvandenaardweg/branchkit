@@ -209,6 +209,11 @@ describe("detectMigration", () => {
 
       config("sqlite:///shop.db");
       expect(await detectMigration(root)).toEqual({ type: "none" });
+
+      // The same from a config higher up.
+      rmSync(join(root, "app", "alembic.ini"));
+      writeFileSync(join(root, "alembic.ini"), "sqlalchemy.url = sqlite:///shop.db\n");
+      expect(await detectMigration(root)).toEqual({ type: "none" });
     } finally {
       rmSync(root, { recursive: true });
     }

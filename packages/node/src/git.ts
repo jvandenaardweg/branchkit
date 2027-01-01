@@ -91,10 +91,8 @@ const treeCache = new Map<string, ShaCacheEntry<string[]>>();
 const treeFileCache = new Map<string, ShaCacheEntry<string | null>>();
 /** Per worktreePath uncommitted-change count, on the short {@link WORKTREE_INFO_TTL_MS}. */
 const dirtyCountCache = new Map<string, CacheEntry<number>>();
-
 /** Per worktreePath HEAD commit info, on the short {@link WORKTREE_INFO_TTL_MS}. */
 const lastCommitCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">>>();
-
 /** Per repoDir FETCH_HEAD mtime, on the short {@link WORKTREE_INFO_TTL_MS} (a fetch can happen any time). */
 const lastFetchAtCache = new Map<string, CacheEntry<number | null>>();
 
@@ -230,7 +228,6 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
 
   if (opts.nonInteractive) {
     args.push("-c", "credential.interactive=false");
-
     options.env = buildFetchEnv(process.env, Boolean(await askGit(repoDir, "config", "--get", "core.sshCommand")));
   }
 
@@ -418,13 +415,7 @@ export function parsePorcelainWorktrees(stdout: string): PorcelainWorktree[] {
     const line = rawLine.trim();
 
     if (line.startsWith("worktree ")) {
-      current = {
-        branch: null,
-        head: "",
-        path: line.slice("worktree ".length),
-        prunable: false,
-        reason: "",
-      };
+      current = { branch: null, head: "", path: line.slice("worktree ".length), prunable: false, reason: "" };
     } else if (line.startsWith("HEAD ") && current) {
       current.head = line.slice("HEAD ".length);
     } else if (line.startsWith("branch ") && current) {
@@ -460,12 +451,7 @@ export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
 
   return records
     .filter((record) => record.path && !record.prunable)
-    .map((record, i) => ({
-      branch: record.branch,
-      head: record.head,
-      isMain: i === 0,
-      path: record.path,
-    }));
+    .map((record, i) => ({ branch: record.branch, head: record.head, isMain: i === 0, path: record.path }));
 }
 
 async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">> {
@@ -479,7 +465,6 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
 
   try {
     const { stdout } = await execGit(["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
-
     const [timestamp, subject] = stdout.trim().split("\0");
 
     value = { lastCommitAt: Number(timestamp), lastCommitSubject: subject || null };
@@ -518,7 +503,6 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
  */
 export async function findMainBranch(repoDir: string): Promise<{ name: string; ref: string } | null> {
   const isThere = async (ref: string): Promise<boolean> => (await resolveRefSha(repoDir, ref)) !== null;
-
   const origin = await defaultBranchRef(repoDir);
 
   if (origin !== null) {
@@ -646,7 +630,6 @@ export async function readTreeFile(repoDir: string, ref: string, filePath: strin
 
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   const { stdout } = await execGit(["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
-
   const [behind, ahead] = stdout.split("\t").map(Number);
 
   return { ahead, behind };

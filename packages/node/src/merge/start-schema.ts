@@ -213,8 +213,8 @@ function withoutKnown(missing: Missing[], notes: Note[]): Missing[] {
 }
 
 /** Where the own command of a tool without SQL files runs in the checkout `dir`. */
-const cwdOf = ({ commandTool = "prisma", migrationsRelativePath }: MigrationAdapter, dir: string): string =>
-  join(dir, commandDir(dir, migrationsRelativePath as string, commandTool).dir);
+const cwdOf = ({ commandTool, migrationsRelativePath }: MigrationAdapter, dir: string): string =>
+  join(dir, commandDir(dir, migrationsRelativePath as string, commandTool ?? "prisma").dir);
 
 /** Refuses when the checkout has a migration that the branch's database lacks: the tool's own command would run that on the start too. */
 async function assertNoneAhead({ applied, history: { adapter } }: Missing, dir: string, branch: string): Promise<void> {

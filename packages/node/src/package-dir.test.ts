@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { writeFiles } from "@branchkit/core/testing/write-files";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { alembicCommand, commandDir, packageDir } from "./package-dir";
+import { alembicCommand, checkoutWith, commandDir, packageDir } from "./package-dir";
 
 describe("the package of a migrations folder", () => {
   let root = "";
@@ -35,6 +35,11 @@ describe("the package of a migrations folder", () => {
     expect(commandDir(root, "packages/two/drizzle", "drizzle")).toEqual({ configs: 2, dir: "packages/two" });
     expect(commandDir(root, "packages/users/prisma/migrations", "drizzle")).toEqual({ configs: 1, dir: "." });
     expect(commandDir(root, "packages/shop/drizzle", "prisma")).toEqual({ configs: 0, dir: "packages/shop" });
+  });
+
+  it("looks for a folder in one checkout after the other", () => {
+    expect(checkoutWith([join(root, "packages/users"), join(root, "packages/shop")], "drizzle")).toBe(join(root, "packages/shop"));
+    expect(checkoutWith([root], "drizzle")).toBeUndefined();
   });
 
   it("has Alembic run where its config is, and with what the project starts Python programs with", async () => {

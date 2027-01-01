@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { PgConnector, SqlClient } from "../pg-ports";
+import type { PgConnector } from "../pg-ports";
+import { fakeConnector } from "../testing/fake-pg";
 import { writeFiles } from "../testing/write-files";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { RefTreeReader } from "./adapter";
@@ -76,7 +77,7 @@ function connect(tables: Record<string, string[]>): PgConnector {
     };
   };
 
-  return { withClient: (_db, fn) => fn({ query } as unknown as SqlClient) };
+  return fakeConnector(query);
 }
 
 const adapter = new AlembicMigrationAdapter("alembic");

@@ -20,7 +20,7 @@ import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
-import { alembicCommand } from "@branchkit/node/package-dir";
+import { ALEMBIC_CONFIG, alembicCommand, commandDir } from "@branchkit/node/package-dir";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { keepCounters, shareCounters } from "@branchkit/node/shared-counters";
@@ -212,21 +212,22 @@ const DATABASE = /(?:^\s*provider\s*=|"dialect"\s*:)\s*"([^"]+)"/m;
 /** What Prisma, Drizzle and SQLAlchemy call Postgres. */
 const POSTGRES = new Set(["pg", "postgres", "postgresql"]);
 
-/** The database that the config beside Alembic's folder names. A new one has `driver://`, which is none, and most projects say it in Python. */
-async function alembicDatabase(path: string): Promise<string | undefined> {
-  const config = await readFile(join(dirname(path), "alembic.ini"), "utf8").catch(() => "");
+/** The database that the config of Alembic for the folder at `path` names. A new one has `driver://`, which is none, and most projects say it in Python. */
+async function alembicDatabase(root: string, path: string): Promise<string | undefined> {
+  const { dir } = commandDir(root, relative(root, path), "alembic");
+  const config = await readFile(join(root, dir, ALEMBIC_CONFIG), "utf8").catch(() => "");
 
   return /^sqlalchemy\.url\s*=\s*(?!driver:)(\w+)(?:\+\w+)?:/m.exec(config)?.[1];
 }
 
 /** Whether the folder at `path`, with `entries`, says that its migrations are for another database than Postgres, such as SQLite. */
-async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<boolean> {
+async function isForOtherDatabase(root: string, path: string, entries: DirEntry[]): Promise<boolean> {
   const files = entries.filter(({ isDirectory, name }) => !isDirectory && ["_journal.json", "migration_lock.toml"].includes(name));
   // Since 1.0, Drizzle has it in the snapshot of each migration. They are all for the same one.
   const migration = entries.find(({ isDirectory, name }) => isDirectory && /^\d{14}_/.test(name));
 
   if (entries.some(({ name }) => name === ALEMBIC_TEMPLATE)) {
-    return !POSTGRES.has((await alembicDatabase(path)) ?? "postgresql");
+    return !POSTGRES.has((await alembicDatabase(root, path)) ?? "postgresql");
   }
 
   for (const file of [...files.map(({ name }) => name), ...(migration ? [`${migration.name}/snapshot.json`] : [])]) {
@@ -241,13 +242,13 @@ async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<bo
   return false;
 }
 
-/** `list` for a search after migrations: a folder of them that is for another database than Postgres looks empty. */
+/** `list` for a search after migrations in the checkout at `root`: a folder of them that is for another database than Postgres looks empty. */
 export const listForPostgres =
-  (list: ListDirEntries): ListDirEntries =>
+  (root: string, list: ListDirEntries): ListDirEntries =>
   async (path) => {
     const entries = await list(path);
 
-    return (await isForOtherDatabase(path, entries)) ? [] : entries;
+    return (await isForOtherDatabase(root, path, entries)) ? [] : entries;
   };
 
 type FindMigrations = (repoDir: string, list: ListDirEntries, isListed?: boolean) => Promise<string | null>;
@@ -280,17 +281,17 @@ async function findInFolder(find: FindMigrations, repoDir: string, folder: strin
 
 /** The migrations of a repo: the first there are, or those in `folder`. */
 export async function detectMigration(repoDir: string, folder?: string): Promise<FoundMigrations> {
-  const memo = memoizeListDirEntries(listForPostgres(readDirEntries));
+  const memo = memoizeListDirEntries(listForPostgres(repoDir, readDirEntries));
 
-  const search = (find: FindMigrations): Promise<string | null> =>
-    folder === undefined ? find(repoDir, memo) : findInFolder(find, repoDir, folder, memo);
+  const search = (find: FindMigrations, at = folder): Promise<string | null> =>
+    at === undefined ? find(repoDir, memo) : findInFolder(find, repoDir, at, memo);
 
   const [prisma8, prisma, drizzle, alembic] = await Promise.all([
     search(findPrisma8MigrationsPath),
     search(findPrismaMigrationsPath),
     search(findDrizzleMigrationsPath),
     // People can name the folder with the migrations too.
-    folder === undefined ? findAlembicPath(repoDir, memo) : findInFolder(findAlembicPath, repoDir, folder.replace(/\/versions$/, ""), memo),
+    search(findAlembicPath, folder?.replace(/\/versions$/, "")),
   ]);
 
   if (prisma8) {

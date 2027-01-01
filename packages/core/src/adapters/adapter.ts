@@ -9,6 +9,24 @@ import { join } from "node:path";
 
 import type { PgConnector } from "../pg-ports";
 
+/** A table in which a tool can note what it ran. */
+export type LogTable = Record<"schema" | "table", string> & {
+  isDefault: boolean;
+  /** As it goes into SQL. */
+  name: string;
+};
+
+/**
+ * Lists the tables that are `isDefault`, which is the tool's own name, and then those with the `shape` of it, as a project can give it another
+ * name. Both are SQL on `c` of pg_class and `n` of pg_namespace. No bigger one: all of it is read to tell, and a log is small.
+ */
+export const logTablesSql = (isDefault: string, shape: string): string =>
+  `SELECT n.nspname AS schema, c.relname AS table, format('%I.%I', n.nspname, c.relname) AS name, ${isDefault} AS "isDefault"
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE (${isDefault}) OR (${shape} AND pg_relation_size(c.oid) < 16 * 1024 * 1024
+    AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT'))
+  ORDER BY "isDefault" DESC, pg_table_is_visible(c.oid) DESC, n.nspname, c.relname;`;
+
 /** Git-tree access an adapter uses to list migrations committed on a ref without checking it out. */
 export interface RefTreeReader {
   listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
@@ -136,7 +154,7 @@ export interface MigrationAdapter {
    */
   lacksUpgrade?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean>;
   /** Whose config says in which folder {@link migrateCommand} runs. That of Prisma when it is not there. */
-  readonly commandTool?: "alembic" | "prisma";
+  readonly commandTool?: "alembic";
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

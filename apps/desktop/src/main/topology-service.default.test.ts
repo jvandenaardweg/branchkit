@@ -97,6 +97,7 @@ vi.mock("@branchkit/node/git", () => ({
   getWorktreeGitInfo: H.getWorktreeGitInfo,
   lastFetchAt: H.lastFetchAt,
   listTreeDirectories: H.listTreeDirectories,
+  listTreeEntries: H.listTreeDirectories,
   readTreeFile: H.readTreeFile,
 }));
 

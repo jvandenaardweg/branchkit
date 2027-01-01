@@ -14,7 +14,7 @@ import type { DataDiffTableRef } from "@branchkit/core/data-diff";
 import { askGit } from "@branchkit/node/git";
 import type { MigrationHistory } from "@branchkit/node/merge/start-schema";
 import { prismaSchemaOf } from "@branchkit/node/migration-factory";
-import { alembicCommand, commandDir, packageDir } from "@branchkit/node/package-dir";
+import { alembicCommand, checkoutWith, commandDir, packageDir } from "@branchkit/node/package-dir";
 
 import type { CliContext } from "./context";
 import { foldersIn, type MigrationFolder } from "./migration-folders";
@@ -46,7 +46,7 @@ function areInOnePackage(one: string, other: string, dirs: string[]): boolean {
 
 /** Whether the command of Prisma 8 for the folder `own` can take the config of another one of `folders`, which is beside its own. */
 function sharesConfigs(own: string, folders: string[], dirs: string[]): boolean {
-  const root = dirs.find((dir) => existsSync(join(dir, own))) as string;
+  const root = checkoutWith(dirs, own) as string;
   const { configs, dir } = commandDir(root, own, "prisma");
 
   return configs > 1 && folders.some((folder) => folder !== own && commandDir(root, folder, "prisma").dir === dir);
@@ -123,7 +123,7 @@ async function alembicHistories(
 ): Promise<Array<{ history: MigrationHistory; tables: DataDiffTableRef[] }>> {
   const found = await Promise.all(
     folders.map(async (folder) => {
-      const root = dirs.find((dir) => existsSync(join(dir, folder))) ?? dirs[0];
+      const root = checkoutWith(dirs, folder) ?? dirs[0];
       const beside = folders.filter((path) => path !== folder);
       const adapter = new AlembicMigrationAdapter(folder, alembicCommand(root, folder), beside);
       const tables = (await Promise.all(databases.map((database) => adapter.findTables(connector, database, dirs)))).flat();
@@ -175,17 +175,16 @@ export async function findMigrationLogs(context: CliContext, name: string, dirs:
   // At the same time as the databases, as git takes a while in a big repo.
   const reading = readFolders(context, dirs);
 
-  const [{ alembic, drizzle, folders, prisma7, prisma8, severalFolders }, { all, logs, unsure }] = await Promise.all([
+  const [{ drizzle, folders, prisma7, prisma8, severalFolders }, { all, logs, unsure }, ranAlembic] = await Promise.all([
     reading,
     findDrizzleLogs(ctx.connector, databases, async () =>
       Promise.all((await reading).drizzle.map((folder) => new DrizzleMigrationAdapter(folder).readLocal(dirs)))
     ),
+    reading.then((found) => alembicHistories(context, databases, found.alembic, dirs)),
   ]);
 
   // In a project without Drizzle, it is one of the project itself.
   const usesDrizzle = unsure.length > 0 && (drizzle.length > 0 || (await hasDrizzleConfig(dirs)));
-
-  const ranAlembic = await alembicHistories(context, databases, alembic, dirs);
 
   const histories =
     severalFolders || migration.type === "none"
