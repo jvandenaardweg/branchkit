@@ -453,7 +453,8 @@ suite("merge when something is off", () => {
 
           // It was not put aside as a row that somebody was asked about.
           expect(JSON.parse((await merge(project.repo, ["feature", "--dry-run", "--json"])).out).conflicts).toHaveLength(1);
-          expect(await withPlan(now, ...take)).toMatchObject({ code: 0 });
+          // It does what the plan says, and that leaves the row in the branch.
+          expect(await withPlan(now, ...take)).toMatchObject({ code: 1, out: expect.stringContaining("products 1  its sku is taken") });
         }, 60_000);
 
         it("stops for a new row that then stays behind, and that another one seems to point at", async () => {
@@ -464,7 +465,7 @@ suite("merge when something is off", () => {
 
           expect(stopped).toMatchObject({ code: 2, err: expect.stringContaining(`--take brings up what plan ${plan} did not show`) });
           expect(stopped.err).toMatch(/notes\.product_id/);
-          expect((await withPlan(await planOf(...take), ...take)).code).toBe(0);
+          expect((await withPlan(await planOf(...take), ...take)).code).toBe(1);
         }, 60_000);
       });
 
@@ -558,7 +559,7 @@ suite("merge when something is off", () => {
       // For the whole table it is no refusal: such a row goes the only way it can, and the merge says so.
       const all = await merge(project.repo, ["feature", "--take", "product=branch", "--yes"]);
 
-      expect(all).toMatchObject({ code: 0, out: expect.stringContaining(`1 conflict settled:\n  product ${String(id)}  the base wins`) });
+      expect(all).toMatchObject({ code: 1, out: expect.stringContaining(`1 conflict settled:\n  product ${String(id)}  the base wins`) });
       expect(await sql("shop", "SELECT id FROM product")).toEqual([{ id: inBase }]);
     }, 60_000);
 
@@ -566,13 +567,46 @@ suite("merge when something is off", () => {
       await begin("CREATE TABLE product (id int PRIMARY KEY, slug text UNIQUE); INSERT INTO product VALUES (1, 'cup')");
       await sql(own, "UPDATE product SET slug = 'mug'");
       await sql("shop", "INSERT INTO product VALUES (2, 'mug')");
-      expect((await merge(project.repo, ["feature", "--take", "base", "--yes"])).code).toBe(0);
-      const { out } = await merge(project.repo, ["feature", "--dry-run"]);
+      expect((await merge(project.repo, ["feature", "--take", "base", "--yes"])).code).toBe(1);
+      const { code, out } = await merge(project.repo, ["feature", "--dry-run"]);
 
-      expect(out.split("\n")[0]).toBe(`nothing to merge: shop has what changed in ${own}, except for what stays behind`);
+      expect({ code, title: out.split("\n")[0] }).toEqual({
+        code: 0,
+        title: `nothing to merge: shop has what changed in ${own}, except for what stays behind`,
+      });
 
       expect(await ok("rm", "--worktree", project.feature, "--yes")).toMatchObject({
         err: expect.stringContaining(`warning: 1 row is only in ${own}: the last merge into shop left it behind`),
+      });
+    }, 60_000);
+
+    it("ends with 1 when rows stay behind in the branch, and a sync with 0 as the base keeps its own", async () => {
+      await begin("CREATE TABLE items (id serial PRIMARY KEY, name text); INSERT INTO items (name) VALUES ('first')");
+      await sql(own, "UPDATE items SET name = 'renamed'; INSERT INTO items (name) VALUES ('of the branch')");
+      await sql("shop", "INSERT INTO items (name) VALUES ('of the base')");
+      const stays = "items 2  its number is taken";
+
+      expect(await merge(project.repo, ["feature", "--dry-run"])).toMatchObject({ code: 0, out: expect.stringContaining(stays) });
+
+      // What can come over does.
+      expect(await merge(project.repo, ["feature", "--yes"])).toMatchObject({
+        code: 1,
+        out: expect.stringContaining(`merged ${own} into shop: 0 of 1 new row came over\n\n  TABLE  ROWS\n  items  1 changed`),
+      });
+
+      expect(await sql("shop", "SELECT name FROM items ORDER BY id")).toEqual([{ name: "renamed" }, { name: "of the base" }]);
+
+      // The row is still only in the branch when nothing is left to write.
+      const again = await merge(project.repo, ["feature", "--yes", "--json"]);
+
+      expect({ code: again.code, json: JSON.parse(again.out) }).toMatchObject({
+        code: 1,
+        json: { merged: true, stayed: [{ isNew: true, key: ["2"], reason: "its number is taken", table: "items" }], tables: [] },
+      });
+
+      expect(await cli(["sync", "--yes", "--worktree", project.feature])).toMatchObject({
+        code: 0,
+        out: expect.stringContaining(`1 new row stays in shop: an id never changes, and ${own} gave out the number already\n  ${stays}`),
       });
     }, 60_000);
 
@@ -603,7 +637,8 @@ suite("merge when something is off", () => {
 
       const { code, err, out } = await merge(project.repo, ["feature", "--yes"]);
 
-      expect({ code, out }).toEqual({ code: 0, out: expect.stringContaining(warning) });
+      // A person and a team of the branch have a number that the base gave out.
+      expect({ code, out }).toEqual({ code: 1, out: expect.stringContaining(warning) });
       const lines = err.split("\n");
 
       expect(lines).toContain(warning);

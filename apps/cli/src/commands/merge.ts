@@ -157,7 +157,10 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
 const aboutReplaced = (place: Place): string =>
   `note: to bring back what ${place.branchDb} brought over before, first run \`${sameBranch("sync", place)}\`: it asks about each row that is missing or older. Then run \`${sameBranch("merge", place)}\` again`;
 
-/** `merge [branch]`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. */
+/**
+ * `merge [branch]`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. 1 when rows stay behind in
+ * the branch: what could come over is written, and the result lists the rest.
+ */
 export function runMerge(globals: Globals, io: Io, name: string | undefined, opts: MergeOptions): Promise<number> {
   const choices = parseTake(opts.take ?? []);
 
@@ -225,6 +228,12 @@ async function isAllOver({ ctx }: CliContext, { branchDb }: Place, result: Merge
 
   return (await readDbMeta(ctx.connector, branchDb)).protectedAt === undefined;
 }
+
+/**
+ * What a merge or a sync that wrote ends with: 1 when rows of the branch stay behind, as those are only there. Not for a sync: what
+ * stays behind then is in the base, which nobody drops after it.
+ */
+const exitCodeOf = ({ from }: Place, { stayed }: MergeResult): number => (from === "branch" && stayed.length > 0 ? 1 : 0);
 
 /** Brings over what one side of `place` changed. */
 async function bring(globals: Globals, io: Io, context: CliContext, place: Place, choices: Choices, opts: MergeOptions): Promise<number> {
@@ -356,7 +365,7 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
       io.err(`Done with this branch? \`${sameBranch("rm", { named })}\` drops its database.`);
     }
 
-    return 0;
+    return exitCodeOf(place, result);
   });
 }
 

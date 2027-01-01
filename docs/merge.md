@@ -373,3 +373,6 @@ until you take `merge` out of `.git/branchkit.json`.
 ### In a script
 
 Scripts and agents can use [`--json`](json-output.md#merge-and-sync).
+
+A merge that leaves rows in the branch ends with [exit code 1](json-output.md#when-something-goes-wrong), and one with an open
+conflict with 2. So a script that goes on after a merge can tell that some rows are still only in the branch.
