@@ -315,7 +315,7 @@ suite("uninstall against a real Postgres", () => {
 
     expect(code).toBe(1);
     expect(out).toMatch(/^removed only a part\n\nNot removed:\n {2}the ids /);
-  });
+  }, 30_000);
 
   it("names a line of the hook that somebody added, and leaves it", async () => {
     // Before the hook is there: git would run it, and it needs an installed Branchkit.
