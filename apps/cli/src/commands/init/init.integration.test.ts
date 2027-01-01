@@ -798,6 +798,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       writeFileSync(join(repo, ".env"), text.join(""));
       // Nor of one that a test run still has to make.
       writeFileSync(join(repo, ".env.test"), `DIRECT_URL=${uriFor("shop_dev_test_2")}\n`);
+      writeFileSync(join(repo, ".env.testing"), `DIRECT_URL=${uriFor("shop_dev_test_3")}\n`);
       const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
 
       expect((await setup.summary()).alsoRedirected).toEqual({ files: [".env"], keys: ["DIRECT_URL", "OLD_URL"] });

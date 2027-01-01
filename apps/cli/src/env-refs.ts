@@ -132,29 +132,45 @@ interface Line {
   text: string;
 }
 
+/** Those of `files`, the env files of one folder, that a loader reads for the app, in its order. */
+const inLoadOrder = (files: string[]): string[] => LOADED.flatMap((name) => files.filter((file) => basename(file) === name));
+
+/** What `files` of `root` set, read in that order as a loader does: a later file wins for each variable, and so does a later line. */
+function settingsIn(root: string, files: string[]): Map<string, Entry & Line & { file: string }> {
+  return new Map(
+    files.flatMap((file) => {
+      const text = readText(join(root, file));
+      const written = text.split("\n");
+
+      return parseEntries(text).map((entry) => {
+        const line = written[entry.line];
+
+        return [entry.key, { ...entry, file, text: line.slice(line.indexOf("=") + 1).trim() }] as const;
+      });
+    })
+  );
+}
+
 /**
  * The lines that say how to reach the database that `ref` of the primary checkout at `main` only names: its host, port and
  * login, what kind of database it is, and a variable that one of those is made from. None for a URL, which says those itself,
- * nor from an `.envrc`, which a shell reads. `files`: the env files of the folder of `ref`. They are read as a loader reads them,
- * so a later file wins, and so does a later line.
+ * nor from an `.envrc`, which a shell reads. `files`: the env files of the folder of `ref`.
  */
 function partsBeside(ref: EnvRef, main: string, files: string[]): Line[] {
   const group = PG_URL.test(ref.value) ? null : groupOf(ref.key);
-  const loaded = LOADED.flatMap((name) => files.filter((file) => basename(file) === name));
-  const read = (loaded.includes(ref.file) ? loaded : [ref.file]).filter((file) => group !== null && basename(file) !== ".envrc");
 
-  const lines = new Map(
-    read.flatMap((file) => {
-      const text = readText(join(main, file));
-      const written = text.split("\n");
+  if (group === null) {
+    return [];
+  }
 
-      return parseEntries(text).map(
-        ({ key, line, value }) => [key, { key, text: written[line].slice(written[line].indexOf("=") + 1).trim(), value }] as const
-      );
-    })
+  const loaded = inLoadOrder(files);
+
+  const lines = settingsIn(
+    main,
+    (loaded.includes(ref.file) ? loaded : [ref.file]).filter((file) => basename(file) !== ".envrc")
   );
 
-  const taken = new Map([...lines].filter(([key]) => key.toUpperCase().match(PART_KEY)?.[1] === group));
+  const taken = new Map([...lines].filter(([key]) => partOf(key, group) !== undefined));
 
   // A `Map` also gives what is added on the way, so this follows a variable that is made from another one in turn.
   for (const { value } of taken.values()) {
@@ -199,12 +215,21 @@ function parseEntries(text: string): Entry[] {
 
 /** A variable that is only for tests, such as `TEST_DATABASE_URL`. */
 const FOR_TESTS = /(?:^|_)TEST(?:_|$)/i;
+/** An env file that only a test run reads, such as `.env.test` or `.env.testing`. */
+const TEST_FILE = /^\.env\.test(?:ing)?(?:\.|$)/;
 /** A variable of another kind of database, such as `MONGO_DB_NAME`. */
 const OTHER_KIND = /MONGO|MYSQL|MARIA|MSSQL|SQLITE|REDIS/i;
 /** The parts that say what kind of database it is. */
 const KIND_PARTS = ["CONNECTION", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "CLIENT", "TYPE"];
 /** The end of a variable with a part of how to reach a database, or with its kind. What is before it says whose part it is. */
 const PART_KEY = new RegExp(`^(.*?)(HOST|PORT|USER|USERNAME|PASSWORD|PASS|${KIND_PARTS.join("|")})$`);
+
+/** The part that `key` holds of the database whose variables start with `group`, such as `HOST`. Undefined when it holds none. */
+function partOf(key: string, group: string): string | undefined {
+  const part = key.toUpperCase().match(PART_KEY);
+
+  return part?.[1] === group ? part[2] : undefined;
+}
 
 /**
  * What the variables of one database start with, from the one with its name: `DB_` for `DB_DATABASE`, `PG` for `PGDATABASE`.
@@ -241,10 +266,10 @@ function urlOfParts(group: string, database: string, entries: Entry[]): string |
   const parts = new Map<string, string>();
 
   for (const { key, value } of entries) {
-    const part = key.toUpperCase().match(PART_KEY);
+    const part = partOf(key, group);
 
-    if (part?.[1] === group && value !== "") {
-      parts.set(part[2], value);
+    if (part !== undefined && value !== "") {
+      parts.set(part, value);
     }
   }
 
@@ -276,9 +301,7 @@ function urlOfParts(group: string, database: string, entries: Entry[]): string |
  * another variable decides.
  */
 export function connectionsIn(root: string, files: string[]): NamedConnection[] {
-  const read = LOADED.flatMap((name) => files.filter((file) => basename(file) === name));
-  const lines = read.flatMap((file) => parseEntries(readText(join(root, file))).map((entry) => ({ ...entry, file })));
-  const entries = [...new Map(lines.map((entry) => [entry.key, entry])).values()].filter(({ key }) => !FOR_TESTS.test(key));
+  const entries = [...settingsIn(root, inLoadOrder(files)).values()].filter(({ key }) => !FOR_TESTS.test(key));
   const urls = entries.filter(({ value }) => /^postgres(?:ql)?:\/\//i.test(value) && namesDatabase(value) && !value.includes("$"));
 
   const parts = entries.filter(namesAlone).flatMap(({ file, key, value }) => {
@@ -400,7 +423,7 @@ export const findEnvRefs = (root: string, family: LookedAt): EnvRef[] =>
  */
 export function onlyForTests(settings: ReadonlyArray<{ database: string; file?: string; key: string }>, spot: EnvSpot): Set<string> {
   const isForTests = ({ file = "", key }: { file?: string; key: string }): boolean =>
-    !(file === spot.file && key === spot.key) && (/^\.env\.test(?:\.|$)/.test(basename(file)) || FOR_TESTS.test(key));
+    !(file === spot.file && key === spot.key) && (TEST_FILE.test(basename(file)) || FOR_TESTS.test(key));
 
   const forApps = new Set(settings.filter((setting) => !isForTests(setting)).map(({ database }) => database));
 
@@ -426,7 +449,8 @@ export function findVariables(environment: Record<string, string | undefined>, f
 }
 
 /** True for a file that only applies to a test or production run. */
-export const isOtherMode = (file: string): boolean => /^\.env\.(?:test|testing|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
+export const isOtherMode = (file: string): boolean =>
+  TEST_FILE.test(basename(file)) || /^\.env\.(?:prod|production|staging|ci)(?:\.|$)/.test(basename(file));
 
 /** Whether `file` can take a connection string in the worktree at `root`, without a chance that it is committed. That can be gone. */
 export const isSafeFile = (root: string, file: string): boolean =>
@@ -445,12 +469,13 @@ const LOADED = [".env", ...OVER_DOTENV.toReversed()];
  */
 export function detectEnvFile(root: string, mainWorktreeRoot: string, key: string, isSafe = isSafeFile): string {
   const has = (dir: string, file: string): boolean => readEnvValue(join(dir, file), key) !== null;
-  const inParts = !LOADED.some((file) => has(mainWorktreeRoot, file));
-
-  const names = (file: string): boolean =>
-    inParts ? parseEntries(readText(join(mainWorktreeRoot, file))).some(namesAlone) : has(mainWorktreeRoot, file);
-
-  const isInDotenv = names(".env") && !OVER_DOTENV.some((file) => names(file) || has(root, file)) && isSafe(root, ".env");
+  const lines = (file: string): Entry[] => parseEntries(readText(join(mainWorktreeRoot, file)));
+  // This runs for every frame of the view, so it reads no file that can't change the answer.
+  const dotenv = lines(".env");
+  const hasKey = Boolean(dotenv.findLast((entry) => entry.key === key)?.value);
+  const inParts = !hasKey && dotenv.some(namesAlone) && !OVER_DOTENV.some((file) => has(mainWorktreeRoot, file));
+  const names = (file: string): boolean => (inParts ? lines(file).some(namesAlone) : has(mainWorktreeRoot, file));
+  const isInDotenv = (hasKey || inParts) && !OVER_DOTENV.some((file) => names(file) || has(root, file)) && isSafe(root, ".env");
 
   return isInDotenv ? ".env" : detectInjectionTarget(root).targetFile;
 }
@@ -569,7 +594,6 @@ export interface RedirectResult {
 interface Override {
   /** What is written with it, where the file can take that. */
   beside: Line[];
-  dir: string;
   /** Why its own file can't be changed; null when the worktree has no such file. */
   reason: string | null;
   ref: EnvRef;
@@ -592,30 +616,44 @@ function onlyInPrimary(root: string, main: string, family: LookedAt, scans: Read
 
     return scanText(file, readText(join(main, file)), family)
       .refs.filter((ref) => !isSet(dir, ref.key))
-      .map((ref) => ({ beside: partsBeside(ref, main, inDir).filter(({ key }) => !isSet(dir, key)), dir, reason: null, ref }));
+      .map((ref) => ({ beside: partsBeside(ref, main, inDir).filter(({ key }) => !isSet(dir, key)), reason: null, ref }));
   });
+}
+
+/** Where an override goes: an env file of the worktree, and whether that is the one that the primary checkout has it in. */
+interface Target {
+  format: "dotenv" | "shell";
+  isSame: boolean;
+  targetFile: string;
 }
 
 /**
  * Where an override goes in the worktree at `root`. One that only the primary checkout has goes in the same file, for the same
- * reason as in `detectEnvFile`: `isSame`. At the root that is only a setting apart from a connection string, which an app reads
- * where it is. A connection string goes where the setup says.
+ * reason as in `detectEnvFile`. At the root that is only a setting apart from a connection string, which an app reads where it
+ * is. A connection string goes where the setup says.
  */
-function overrideTarget(root: string, { dir, reason, ref }: Override, injection: EnvSettings) {
+function overrideTarget(root: string, { reason, ref }: Override, injection: EnvSettings): Target {
+  const dir = dirname(ref.file);
+
   const isSame = reason === null && basename(ref.file) === ".env" && (dir !== "." || !PG_URL.test(ref.value)) && isSafeFile(root, ref.file);
 
-  return { isSame, ...(isSame ? { format: "dotenv" as const, targetFile: ref.file } : overrideFile(root, dir, injection)) };
+  return { isSame, ...(isSame ? { format: "dotenv", targetFile: ref.file } : overrideFile(root, dir, injection)) };
 }
 
 /**
- * The lines that override `ref` in `file` of the worktree at `root`: its own, and those beside it. Those hold a password and are
- * as a dotenv loader reads them, so they are not for a file that git can commit, nor for a shell. What the file sets already stays.
+ * The lines that override `ref` in the worktree at `root`: its own, and those beside it. Those hold a password and are as a
+ * dotenv loader reads them, so they are not for a file that git can commit, nor for a shell. What the file sets already stays.
  */
-function overriding({ beside, ref }: Override, database: string, root: string, file: string, format: "dotenv" | "shell"): Line[] {
-  const own = new Set(parseEntries(readText(join(root, file))).map(({ key }) => key));
-  const copied = format === "dotenv" && beside.length > 0 && isIgnored(root, file) ? beside.filter(({ key }) => !own.has(key)) : [];
+function overriding({ beside, ref }: Override, database: string, root: string, { format, isSame, targetFile }: Target): Line[] {
+  const line = { key: ref.key, text: redirected(ref.value, database) };
 
-  return [{ key: ref.key, text: redirected(ref.value, database) }, ...copied];
+  if (format !== "dotenv" || beside.length === 0 || !(isSame || isIgnored(root, targetFile))) {
+    return [line];
+  }
+
+  const own = new Set(parseEntries(readText(join(root, targetFile))).map(({ key }) => key));
+
+  return [line, ...beside.filter(({ key }) => !own.has(key))];
 }
 
 /**
@@ -645,9 +683,7 @@ export function redirectEnvFiles(opts: {
     const problem = wrong.length === 0 ? null : envFileProblem(root, file);
 
     if (problem !== null) {
-      overrides.push(
-        ...wrong.filter((ref) => !isOtherMode(ref.file)).map((ref) => ({ beside: [], dir: dirname(file), reason: problem, ref }))
-      );
+      overrides.push(...wrong.filter((ref) => !isOtherMode(ref.file)).map((ref) => ({ beside: [], reason: problem, ref })));
     } else if (wrong.length > 0) {
       const path = join(root, file);
       const text = readText(path);
@@ -667,8 +703,9 @@ export function redirectEnvFiles(opts: {
   overrides.push(...(mainWorktreeRoot === root ? [] : onlyInPrimary(root, mainWorktreeRoot, family, scans)));
 
   for (const override of overrides) {
-    const { dir, reason, ref } = override;
-    const { format, isSame, targetFile } = overrideTarget(root, override, injection);
+    const { reason, ref } = override;
+    const target = overrideTarget(root, override, injection);
+    const { isSame, targetFile } = target;
     const there = spotDatabase(root, { file: targetFile, key: ref.key }, family);
 
     if (there === null && readEnvValue(join(root, targetFile), ref.key) !== null) {
@@ -676,13 +713,15 @@ export function redirectEnvFiles(opts: {
       continue;
     }
 
+    const atRoot = dirname(ref.file) === ".";
+
     const writable =
-      isSame || (envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile)));
+      isSame || (envFileProblem(root, targetFile) === null && ((atRoot && !opts.fromProject) || isIgnored(root, targetFile)));
 
     const done = there === database;
 
-    for (const line of writable && !done ? overriding(override, database, root, targetFile, format) : []) {
-      setEnvKey(join(root, targetFile), line.key, line.text, format);
+    for (const line of writable && !done ? overriding(override, database, root, target) : []) {
+      setEnvKey(join(root, targetFile), line.key, line.text, target.format);
       note(targetFile, line.key);
     }
 

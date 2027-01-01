@@ -208,11 +208,11 @@ suite("the first commands in a project", () => {
   });
 
   describe("without the variable in an env file", () => {
-    /** The settings of `db`, as a project has them that gives each part a variable. */
-    function parts(db: string): string {
+    /** The settings of `db`, as a project has them that gives each part a variable. `name`: its line with the name. */
+    function parts(db: string, name = `DB_DATABASE=${db}\n`): string {
       const { hostname, password, port, username } = new URL(uriFor(db));
 
-      return `DB_CONNECTION=pgsql\nDB_HOST=${hostname}\nDB_PORT=${port}\nDB_DATABASE=${db}\nDB_USERNAME=${username}\nDB_PASSWORD=${password}\n`;
+      return `DB_CONNECTION=pgsql\nDB_HOST=${hostname}\nDB_PORT=${port}\n${name}DB_USERNAME=${username}\nDB_PASSWORD=${password}\n`;
     }
 
     it("init finds the base in separate parts, says so, and a worktree gets its database", async () => {
@@ -235,10 +235,8 @@ suite("the first commands in a project", () => {
       expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
 
       // An app that reads the parts finds all of them in the worktree's one file, with its own database.
-      const beside = parts("shop_development").replace(/DB_DATABASE=.+\n/, "");
-
       expect(made.err).toContain(`.env: DB_DATABASE, DB_CONNECTION, DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD → ${SALE}`);
-      expect(read(path, ".env")).toBe(`${url(SALE)}DB_DATABASE=${SALE}\n${beside}`);
+      expect(read(path, ".env")).toBe(`${url(SALE)}DB_DATABASE=${SALE}\n${parts("shop_development", "")}`);
       expect(existsSync(join(path, ".env.local"))).toBe(false);
 
       // Once it is saved, there is nothing left to find.
@@ -257,7 +255,7 @@ suite("the first commands in a project", () => {
 
       expect((await at(path, "new")).code).toBe(0);
       expect(read(path, ".env.local")).toBe(url(SALE));
-      expect(read(path, ".env")).toBe(`DB_DATABASE=${SALE}\n${parts("shop_development").replace(/DB_DATABASE=.+\n/, "")}`);
+      expect(read(path, ".env")).toBe(`DB_DATABASE=${SALE}\n${parts("shop_development", "")}`);
     }, 60_000);
 
     it("init takes a URL under another name, and has each worktree get it under that name", async () => {
