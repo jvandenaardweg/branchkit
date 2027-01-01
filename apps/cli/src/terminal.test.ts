@@ -121,6 +121,24 @@ describe("the terminal of the view and of init", () => {
     }
   });
 
+  it("still ends on a kill when something listened before it did, as what says that a command was stopped does", () => {
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const earlier = vi.fn();
+
+    process.on("SIGTERM", earlier);
+    const terminal = processTerminal(io);
+
+    terminal.enter();
+
+    try {
+      process.emit("SIGTERM", "SIGTERM");
+      expect(exit).toHaveBeenCalledExactlyOnceWith(143);
+    } finally {
+      terminal.leave();
+      process.off("SIGTERM", earlier);
+    }
+  });
+
   it("copies through the terminal where there is no other way", async () => {
     const restore = pretendPlatform("linux");
 

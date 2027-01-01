@@ -19,7 +19,7 @@ import { isListed, loadTree, worktreeRowName } from "../project-tree";
  */
 export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { databases, project, server, startCopies, works, worktrees } = await loadTree(context);
+    const { databases, project, server, startCopies, unfinished, works, worktrees } = await loadTree(context);
     const words = wordsOf(typed.join(" "));
 
     const found =
@@ -37,6 +37,7 @@ export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<v
       project,
       server,
       startCopies,
+      unfinished,
     });
 
     const here = databases.find((db) => db.current);
@@ -69,6 +70,6 @@ export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<v
       return row === undefined || (found !== undefined && !found.has(row.name)) ? [] : [{ ...use, about: row.about }];
     });
 
-    print(globals, io, { databases: listed, startCopies, worktrees: uses }, note ? `${human}\n\n${note}` : human);
+    print(globals, io, { databases: listed, startCopies, unfinished, worktrees: uses }, note ? `${human}\n\n${note}` : human);
   });
 }

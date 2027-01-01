@@ -39,6 +39,7 @@ const options: RenderOptions = {
   project: "shop",
   server: "localhost:5432  ·  PostgreSQL 18",
   startCopies: [],
+  unfinished: [],
 };
 
 const parents = (dbs: TreeDb[]): Record<string, string | null> => Object.fromEntries(dbs.map((row) => [row.name, row.parent]));
@@ -419,6 +420,26 @@ describe("renderList", () => {
     const one = renderList(full(), { ...options, startCopies: startCopies.slice(0, 1) });
 
     expect(one.split("\n").at(-1)).toContain("shop_snapshot and 1 more copy (512 MB)");
+  });
+
+  it("counts what a copy that was stopped left, and says below the list how to drop it", () => {
+    const unfinished = [
+      { name: "shop_snapshot_next", sizeBytes: 700 * 1024 ** 2 },
+      { name: "shop_snapshot_next_base", sizeBytes: null },
+    ];
+
+    const lines = renderList(full(), { ...options, unfinished }).split("\n");
+
+    expect(lines[0]).toMatch(/ 8 databases, 2 checkpoints {2}· {2}3\.5 GB$/);
+
+    expect(lines.slice(-2)).toEqual([
+      "Not listed: shop_snapshot (412 MB), which Branchkit needs for new databases and merges",
+      "Unfinished: shop_snapshot_next and 1 more copy (700 MB), left by a stopped command. `branchkit prune` drops them.",
+    ]);
+
+    const one = renderList(full(), { ...options, unfinished: unfinished.slice(0, 1) });
+
+    expect(one.split("\n").at(-1)).toBe("Unfinished: shop_snapshot_next (700 MB), left by a stopped command. `branchkit prune` drops it.");
   });
 
   it("knows a snapshot that base has written rows past", () => {

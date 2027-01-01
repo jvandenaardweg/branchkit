@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createConnector,
   createDbLock,
+  createDbLockHeld,
   type CatalogDb,
   createPooledConnector,
   databaseSizeBytes,
@@ -268,6 +269,29 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
       };
 
       expect(await createDbLock(baseUri)("snapshot", work, () => expect.fail("nobody else has it"))).toBe("done");
+    },
+    TIMEOUT
+  );
+
+  it(
+    "createDbLockHeld sees a lock while another connection holds it, and only the lock of that key",
+    async () => {
+      const isHeld = createDbLockHeld(createConnector(baseUri));
+      // Their hashes have every mix of a first and a second half that is too large for a signed number.
+      const keys = ["branchkit:b", "branchkit:shop_snapshot", "branchkit:shop_snapshot_next_bak", "branchkit:e"];
+
+      for (const key of keys) {
+        const others = keys.filter((other) => other !== key);
+
+        const whileHeld = await createDbLock(baseUri)(
+          key,
+          async () => [await isHeld(key), ...(await Promise.all(others.map(isHeld)))],
+          () => expect.fail("nobody else has it")
+        );
+
+        expect(whileHeld).toEqual([true, false, false, false]);
+        await expect.poll(() => isHeld(key)).toBe(false);
+      }
     },
     TIMEOUT
   );

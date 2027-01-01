@@ -249,4 +249,31 @@ describe.skipIf(major === null)("a command that is killed", () => {
     // The slowest one took five minutes on an Intel Mac of GitHub.
     600_000
   );
+
+  it("says so when it is stopped with ctrl+c, and still ends by that signal", async () => {
+    const dir = join(tmp, "stopped");
+    const [main, worktree] = ["shop", "add-sale"].map((name) => join(dir, name));
+    const door = await doorTo(uriFor("stopped"));
+    const computer = computerIn(dir);
+
+    await makeProducts(computer, server, main, "stopped", door.url);
+    computer.git(main, "worktree", "add", "-q", "-b", "add-sale", worktree);
+    await computer.ok(worktree, "branchkit new");
+
+    const command = computer.start(worktree, "exec branchkit reset --yes");
+    let isStopped = false;
+
+    door.lets = (text) => {
+      if (!isStopped && LASTS.test(text)) {
+        isStopped = command.kill("SIGINT");
+      }
+
+      return true;
+    };
+
+    const ran = await ended(command);
+
+    expect(ran.err).toMatch(/\nstopped before it was done\n$/);
+    expect([ran.code, command.signalCode]).toEqual([-1, "SIGINT"]);
+  }, 60_000);
 });

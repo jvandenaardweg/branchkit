@@ -41,7 +41,7 @@ import {
 } from "./db-meta";
 import { copyDbSettings } from "./db-settings";
 import { CodedError, messageOf, RefusalError } from "./errors";
-import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
+import type { DbLock, DbLockHeld, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
 import { assertNotTaken, type DbWithMeta, hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
@@ -90,6 +90,8 @@ export interface WorktreeOpsContext {
   migrations: MigrationAdapter;
   naming: NamingConfig;
   onEvent: OnEvent;
+  /** Whether a process works under {@link withLock} right now; without it nothing counts as locked. */
+  isLocked?: DbLockHeld;
   /** Moves the counters of `to`, a new base, on to where those of `from` are: branches have ids that one gave out. */
   keepCounters?: (from: string, to: string) => Promise<void>;
   /** Has a new branch take its ids from the counters of base. Without it every database counts for itself. */
@@ -176,6 +178,9 @@ export async function withBranchLock<T>(ctx: WorktreeOpsContext, dbName: string,
   return withDbLock(ctx, dbName, "wait-branch", fn);
 }
 
+/** The key of the lock on `dbName`, for every process on this server. */
+const lockKeyOf = (dbName: string): string => `branchkit:${dbName}`;
+
 async function withDbLock<T>(ctx: WorktreeOpsContext, dbName: string, waitStep: string, fn: () => Promise<T>): Promise<T> {
   if (!ctx.withLock) {
     return fn();
@@ -185,7 +190,7 @@ async function withDbLock<T>(ctx: WorktreeOpsContext, dbName: string, waitStep: 
   let waited = false;
 
   return ctx.withLock(
-    `branchkit:${dbName}`,
+    lockKeyOf(dbName),
     () => {
       if (waited) {
         ctx.onEvent({ type: "step:done", ...waiting });
@@ -1104,7 +1109,7 @@ function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames>
   for (const name of Object.values(staging)) {
     assertSafeIdentifier("staging database", name);
 
-    if (collidesWithProject(naming, name) || name.startsWith(CHECKPOINT_DB_PREFIX)) {
+    if (isProjectName(naming, name)) {
       throw new RefusalError(`refusing to go on: the staging name "${name}" collides with this project's database naming`, {
         code: "NAME_TAKEN",
       });
@@ -1112,6 +1117,74 @@ function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames>
   }
 
   return staging;
+}
+
+/** Whether the staging name `name` is one of the project's other names too. */
+const isProjectName = (naming: NamingConfig, name: string): boolean =>
+  collidesWithProject(naming, name) || name.startsWith(CHECKPOINT_DB_PREFIX);
+
+/** Each name of `staging` with the database whose lock it is made under, and the step that waits for that lock. */
+function stagingLocks(
+  naming: NamingConfig,
+  { backup, base, snapshot }: ReturnType<typeof stagingDbNames>
+): Array<{ lockOf: string; name: string; waitStep: string }> {
+  const underSnapshot = { lockOf: naming.snapshotDbName, waitStep: "wait-snapshot" };
+
+  return [
+    { ...underSnapshot, name: snapshot },
+    { ...underSnapshot, name: base },
+    { lockOf: backup, name: backup, waitStep: "wait-backup" },
+  ];
+}
+
+/**
+ * The copies that were never finished, because what made them was stopped: every database with a staging name while nothing
+ * works under its lock. Nothing of the user's is in one, and the next copy drops it. None where one of those names is the
+ * project's own: nothing is copied there.
+ */
+export async function listUnfinishedCopies({
+  connector,
+  isLocked,
+  naming,
+}: Pick<WorktreeOpsContext, "connector" | "isLocked" | "naming">): Promise<string[]> {
+  const staging = stagingLocks(naming, stagingDbNames(naming));
+
+  if (staging.some(({ name }) => isProjectName(naming, name))) {
+    return [];
+  }
+
+  const existing = await databasesExist(
+    connector,
+    staging.map(({ name }) => name)
+  );
+
+  const left = staging.filter(({ name }) => existing.has(name));
+  const inUse = await Promise.all(left.map(({ lockOf }) => isLocked?.(lockKeyOf(lockOf))));
+
+  return left.filter((_, index) => !inUse[index]).map(({ name }) => name);
+}
+
+/**
+ * Drop the unfinished copies called `names`, each under the lock that its name goes with: a copy that is being made right now is
+ * waited for, and is no unfinished one after that. Resolves to the names it dropped.
+ */
+export async function dropUnfinishedCopies(ctx: WorktreeOpsContext, names: readonly string[]): Promise<string[]> {
+  const dropped: string[] = [];
+
+  const staging = stagingLocks(ctx.naming, stagingTargets(ctx.naming));
+
+  for (const { lockOf, name, waitStep } of staging.filter((candidate) => names.includes(candidate.name))) {
+    await withDbLock(ctx, lockOf, waitStep, async () => {
+      if (!(await databaseExists(ctx.connector, name))) {
+        return;
+      }
+
+      await dropDatabase(ctx.connector, name);
+      dropped.push(name);
+    });
+  }
+
+  return dropped;
 }
 
 /**

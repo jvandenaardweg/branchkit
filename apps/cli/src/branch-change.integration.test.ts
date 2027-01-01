@@ -917,6 +917,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
         failed: [],
         orphans: [],
         skipped: [{ message: reason, name: A_DB, reason: "switched" }],
+        unfinished: [],
       });
 
       expect(await json("prune", A_DB, "--yes", "--worktree", path)).toMatchObject({

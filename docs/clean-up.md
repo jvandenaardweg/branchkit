@@ -145,3 +145,24 @@ While `auto-prune` is off, `new` only says how many databases `prune` would list
 
 It looks again right before each drop, skips a database that changed since you saw the list, and never disconnects anybody.
 When one drop fails, it goes on with the others, names the one that failed and exits with 1.
+
+### When a command was stopped
+
+A command that you stop with `ctrl+c`, or that is killed, says so on its last line. This is a `reset` that was stopped:
+
+```text
+→ update shop_snapshot from shop_dev (changed rows)
+→ refresh shop_snapshot from shop_dev (full copy: base's schema changed)
+stopped before it was done
+```
+
+Branchkit makes a new snapshot, a new dev database and a backup under another name first, and only puts one in place when
+it is complete. So none of those is ever half a copy. What was copied until the stop can stay on your server, under a name
+such as `shop_snapshot_next`. Nothing of yours is only in it. `branchkit ls` counts it, and names it below the list:
+
+```text
+Unfinished: shop_snapshot_next (870 MB), left by a stopped command. `branchkit prune` drops it.
+```
+
+`branchkit prune` shows it with the databases of deleted branches, and drops it after the same yes. The next command that
+makes the same copy drops it too. A copy that another command is still making is not in `ls`, and `prune` leaves it alone.

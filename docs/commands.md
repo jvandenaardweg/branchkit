@@ -53,7 +53,7 @@ the one your main branch uses.
 | Command | What it does |
 |---|---|
 | `rm [branch]` | [Drop the database of a branch](clean-up.md#drop-the-database-of-one-branch) and its checkpoints. The branch itself stays. **Drops data.** |
-| `prune [database…]` | [Drop the databases](clean-up.md) of worktrees and branches that are gone, or only the ones you name. **Drops data.** |
+| `prune [database…]` | [Drop the databases](clean-up.md) of worktrees and branches that are gone, and [what a stopped command left](clean-up.md#when-a-command-was-stopped), or only the ones you name. **Drops data.** |
 | `protect [branch]` | [Keep a database](clean-up.md#keep-a-database-whatever-happens) from being dropped or replaced. |
 | `unprotect [branch]` | Allow that again. |
 

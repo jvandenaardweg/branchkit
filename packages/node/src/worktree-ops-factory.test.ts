@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   buildMigrationAdapter: vi.fn(),
   createDbLock: vi.fn(),
+  createDbLockHeld: vi.fn(),
   createPooledConnector: vi.fn(),
   databaseSizeBytes: vi.fn(),
   serverMajorVersion: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("./migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrat
 
 vi.mock("./pg-client", () => ({
   createDbLock: mocks.createDbLock,
+  createDbLockHeld: mocks.createDbLockHeld,
   createPooledConnector: mocks.createPooledConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
@@ -102,8 +104,10 @@ describe("createWorktreeOpsContext", () => {
     const onSnapshotRebuildStart = () => {};
 
     const withLock = () => {};
+    const isLocked = () => {};
 
     mocks.createDbLock.mockReturnValue(withLock);
+    mocks.createDbLockHeld.mockReturnValue(isLocked);
     const { connector, ctx } = createWorktreeOpsContext({ ...OPTS, onSnapshotRebuildStart });
 
     expect(mocks.createPooledConnector).toHaveBeenCalledWith(CONNECTION, OPTS.pool);
@@ -116,6 +120,8 @@ describe("createWorktreeOpsContext", () => {
     expect(ctx.onSnapshotRebuildStart).toBe(onSnapshotRebuildStart);
     expect(mocks.createDbLock).toHaveBeenCalledWith(CONNECTION);
     expect(ctx.withLock).toBe(withLock);
+    expect(mocks.createDbLockHeld).toHaveBeenCalledWith(CONNECTOR);
+    expect(ctx.isLocked).toBe(isLocked);
 
     expect(ctx.snapshotSync).toBeUndefined();
 

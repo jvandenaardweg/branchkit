@@ -19,6 +19,7 @@ import { movingLine } from "./output/loading";
 import { isYes, yesNoText } from "./output/question";
 import { messageText } from "./output/result-text";
 import { painter } from "./output/text-width";
+import { sayWhenStopped } from "./stopped";
 import { systemName, VERSION } from "./version";
 import { insteadOf, insteadOfCheckpoint, nearestVerb, understood } from "./words";
 
@@ -463,7 +464,9 @@ export function buildProgram(io: Io): Command {
   program
     .command("prune")
     .argument("[database...]", "only these, by the names it shows")
-    .description("drop the databases of branches and worktrees that are gone, and their checkpoints. Shows them, and asks first")
+    .description(
+      "drop the databases of branches and worktrees that are gone, with their checkpoints, and what a stopped command left. Shows them, and asks first"
+    )
     .option("--dry-run", "only show them")
     .action(
       run<[string[], { dryRun?: boolean }]>(async (globals, databases, opts) =>
@@ -746,6 +749,7 @@ export async function runCli(typed: string[], given: Io = defaultIo({ plain: wan
 
   const program = buildProgram(io);
   const noticeAtTheEnd = noticeUpdates(program, io);
+  const stopListening = sayWhenStopped(io);
 
   try {
     if (note !== null) {
@@ -766,5 +770,7 @@ export async function runCli(typed: string[], given: Io = defaultIo({ plain: wan
     }
 
     return code;
+  } finally {
+    stopListening();
   }
 }
