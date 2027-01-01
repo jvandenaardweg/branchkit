@@ -143,6 +143,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
 
     left = await setup.leftBy(setup.draft.base);
     setup.save();
+    ignored = await ignoreEnvFile(setup);
     // Nobody to ask: the worktrees' files stay as they are, and this says so. A later run has no switch to offer the move for.
     const old = await setup.oldEnvLines();
 

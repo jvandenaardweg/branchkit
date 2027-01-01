@@ -932,6 +932,27 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(isIgnored(feature, "[id]/app.env")).toBe(true);
   }, 60_000);
 
+  it("has git ignore the env file without a terminal too, where nobody sees the summary", async () => {
+    const exclude = join(repo, ".git", "info", "exclude");
+    const before = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+
+    // Nothing of the project ignores an env file.
+    writeFileSync(join(feature, ".gitignore"), "");
+    const { code, out } = await cli("init", "--url", uriFor("shop"), "--no-snapshot", "--yes");
+
+    expect(code).toBe(0);
+    expect(out).toContain(`Git now ignores .env.local, by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before}/.env.local\n`);
+    expect(isIgnored(feature, ".env.local")).toBe(true);
+
+    // With --json the object is all there is, and a second run has nothing left to change.
+    const again = await cli("init", "--url", uriFor("shop"), "--env-path", ".env.next", "--no-snapshot", "--json");
+
+    expect(Object.keys(JSON.parse(again.out) as object)).toEqual(["base", "envFile", "envKey", "file", "snapshotBuilt"]);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before}/.env.local\n/.env.next\n`);
+    expect((await cli("init", "--no-snapshot")).out).not.toContain("Git now ignores");
+  }, 60_000);
+
   it("offers only the note in the next project, and begins a file for it where there is none", async () => {
     installSkill();
     allowCommands();
