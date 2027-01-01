@@ -585,14 +585,15 @@ suite("merge when something is off", () => {
       await sql(own, "UPDATE items SET name = 'renamed'; INSERT INTO items (name) VALUES ('of the branch')");
       await sql("shop", "INSERT INTO items (name) VALUES ('of the base')");
       const stays = "items 2  its number is taken";
-
-      expect(await merge(project.repo, ["feature", "--dry-run"])).toMatchObject({ code: 0, out: expect.stringContaining(stays) });
-
       // What can come over does.
-      expect(await merge(project.repo, ["feature", "--yes"])).toMatchObject({
+      const first = await merge(project.repo, ["feature", "--yes"]);
+
+      expect(first).toMatchObject({
         code: 1,
         out: expect.stringContaining(`merged ${own} into shop: 0 of 1 new row came over\n\n  TABLE  ROWS\n  items  1 changed`),
       });
+
+      expect(first.out).toContain(stays);
 
       expect(await sql("shop", "SELECT name FROM items ORDER BY id")).toEqual([{ name: "renamed" }, { name: "of the base" }]);
 

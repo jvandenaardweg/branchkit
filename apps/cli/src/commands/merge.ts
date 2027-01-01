@@ -25,6 +25,7 @@ import {
   mergeLines,
   type MergeResult,
   nothingLine,
+  staysBehind,
 } from "../output/merge-lines";
 import { escaped, formatAge, quoted } from "../output/text";
 import { painter } from "../output/text-width";
@@ -157,10 +158,7 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
 const aboutReplaced = (place: Place): string =>
   `note: to bring back what ${place.branchDb} brought over before, first run \`${sameBranch("sync", place)}\`: it asks about each row that is missing or older. Then run \`${sameBranch("merge", place)}\` again`;
 
-/**
- * `merge [branch]`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. 1 when rows of the branch did
- * not come over: what could is written, and the result lists the rest.
- */
+/** `merge [branch]`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. After it wrote, that of {@link exitCodeOf}. */
 export function runMerge(globals: Globals, io: Io, name: string | undefined, opts: MergeOptions): Promise<number> {
   const choices = parseTake(opts.take ?? []);
 
@@ -219,10 +217,10 @@ export async function runSync(globals: Globals, io: Io, name: string | undefined
 
 /** Whether a merge left nothing in the branch's database that is only there, and `rm` would drop that. */
 async function isAllOver({ ctx }: CliContext, { branchDb }: Place, result: MergeResult, skipped: string[]): Promise<boolean> {
-  const { conflicts, heldBack, merged, stayed, warnings } = result;
+  const { conflicts, merged, warnings } = result;
   const lost = conflicts.filter(({ taken }) => taken === "base");
 
-  if (!merged || heldBack.length + lost.length + skipped.length + stayed.length + warnings.length > 0) {
+  if (!merged || staysBehind(result) || lost.length + skipped.length + warnings.length > 0) {
     return false;
   }
 
@@ -230,12 +228,10 @@ async function isAllOver({ ctx }: CliContext, { branchDb }: Place, result: Merge
 }
 
 /**
- * What a merge or a sync that wrote ends with: 1 when the result lists rows of the branch that did not come over, as those are only
- * there. A table that is left out is nobody's to list. Not for a sync: what stays behind then is in the base, which nobody drops
- * after it.
+ * What a merge that wrote ends with: 1 when the result lists rows that stay only in the branch. The rows of a table that is left out
+ * are not listed, so they don't count. A sync ends with 0: what stays behind then is in the base, which nobody drops after it.
  */
-const exitCodeOf = ({ from }: Place, { heldBack, stayed }: MergeResult): number =>
-  from === "branch" && stayed.length + heldBack.length > 0 ? 1 : 0;
+const exitCodeOf = ({ from }: Place, result: MergeResult): number => (from === "branch" && staysBehind(result) ? 1 : 0);
 
 /** Brings over what one side of `place` changed. */
 async function bring(globals: Globals, io: Io, context: CliContext, place: Place, choices: Choices, opts: MergeOptions): Promise<number> {

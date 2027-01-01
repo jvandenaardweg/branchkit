@@ -183,9 +183,12 @@ export function cameOver({ stayed, tables }: Pick<MergeResult, "stayed" | "table
 /** Whether there is nothing to do. Settling a conflict can change no row, and still says what the next merges do. */
 export const isNothing = ({ conflicts, tables }: MergeResult): boolean => conflicts.length + tables.length === 0;
 
+/** Whether it lists rows of `from` that did not come over, or a reference to one that kept its old value. */
+export const staysBehind = ({ heldBack, stayed }: Pick<MergeResult, "heldBack" | "stayed">): boolean => stayed.length + heldBack.length > 0;
+
 /** The line for that. `isLost`: the base was replaced since the branch was merged into it. */
 export function nothingLine(result: MergeResult, { isLost, verb }: { isLost: boolean; verb: "merge" | "sync" }): string {
-  const { from, heldBack, into, stayed } = result;
+  const { from, into } = result;
 
   if (isLost) {
     return `nothing new to ${verb}: ${from} was merged into ${into} before that was replaced`;
@@ -194,7 +197,7 @@ export function nothingLine(result: MergeResult, { isLost, verb }: { isLost: boo
   const some = cameOver(result);
 
   return some === ""
-    ? `nothing to ${verb}: ${into} has what changed in ${from}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`
+    ? `nothing to ${verb}: ${into} has what changed in ${from}${staysBehind(result) ? ", except for what stays behind" : ""}`
     : `nothing ${DONE[verb]} from ${from} into ${into}${some}`;
 }
 

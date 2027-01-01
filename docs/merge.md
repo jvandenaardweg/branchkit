@@ -372,7 +372,5 @@ until you take `merge` out of `.git/branchkit.json`.
 
 ### In a script
 
-Scripts and agents can use [`--json`](json-output.md#merge-and-sync).
-
-A merge that lists rows that did not come over ends with [exit code 1](json-output.md#when-something-goes-wrong), and one with
-an open conflict with 2. The exit code says nothing about a table that you left out with `--skip`.
+Scripts and agents can use [`--json`](json-output.md#merge-and-sync). The [exit code](json-output.md#when-something-goes-wrong)
+says when rows did not come over, or a conflict is open.
