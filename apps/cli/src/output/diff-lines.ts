@@ -182,9 +182,9 @@ export const notComparedOf = (here: Uncompared[]): string[] => [...NOT_COMPARED,
 
 /** What these databases have of it is on a line of its own, so that the first one stays as short as it is everywhere. */
 export const notComparedLines = (kinds: string[]): string[] => {
-  const here = kinds.slice(NOT_COMPARED.length).join(", ");
+  const here = kinds.filter((kind) => !NOT_COMPARED.includes(kind));
 
-  return [`Not compared: ${kinds.slice(0, NOT_COMPARED.length).join(", ")}`, ...(here === "" ? [] : [`Also not compared: ${here}`])];
+  return [`Not compared: ${NOT_COMPARED.join(", ")}`, ...(here.length > 0 ? [`Also not compared: ${here.join(", ")}`] : [])];
 };
 
 export const NO_DIFFERENCES = "No differences in tables, rows, enums or migrations.";

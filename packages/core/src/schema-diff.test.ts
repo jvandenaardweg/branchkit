@@ -20,15 +20,16 @@ const place = (name: string): { schema: string; table: string } => {
   return { schema, table };
 };
 
-function rowsFor(sql: string, fake: FakeSchema): Array<Record<string, unknown>> {
-  const { columns = {}, constraints = [], enums = {}, indexes = [] } = fake;
-
+function rowsFor(
+  sql: string,
+  { columns = {}, constraints = [], enums = {}, indexes = [], uncompared = [] }: FakeSchema
+): Array<Record<string, unknown>> {
   if (sql.startsWith("SET ")) {
     return [];
   }
 
   if (sql.includes("pg_largeobject_metadata")) {
-    return (fake.uncompared ?? []).map((kind) => ({ kind }));
+    return uncompared.map((kind) => ({ kind }));
   }
 
   if (sql.includes("pg_attrdef")) {
