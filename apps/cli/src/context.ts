@@ -335,45 +335,47 @@ export function serverKey(url: string): string {
 /** Server and database of a connection string: two that share it name the same family of databases. */
 export const familyKey = (url: string): string => `${serverKey(url)}/${dbNameFromConnectionString(url)}`;
 
-/** The databases that the env files of the project's packages name in the variable, one connection string for each. */
-async function packageCandidates(mainWorktreeRoot: string, envKey: string): Promise<ConnectionCandidate[]> {
+/** One of `candidates` for each database that a connection string names in full: the first that names it. */
+function firstOfEach(candidates: ConnectionCandidate[]): ConnectionCandidate[] {
   const found = new Map<string, ConnectionCandidate>();
 
-  for (const file of (await envFiles(mainWorktreeRoot)).filter((path) => dirname(path) !== "." && !isOtherMode(path))) {
-    const url = readEnvValue(join(mainWorktreeRoot, file), envKey);
+  for (const candidate of candidates) {
+    if (serverAddress(candidate.url) !== null && dbNameFromConnectionString(candidate.url) !== null) {
+      const key = familyKey(candidate.url);
 
-    // One with another variable in it can't be read here.
-    if (url !== null && !url.includes("${") && serverAddress(url) !== null && dbNameFromConnectionString(url) !== null) {
-      const key = familyKey(url);
-
-      found.set(key, found.get(key) ?? { file, source: "dotenv", url });
+      found.set(key, found.get(key) ?? candidate);
     }
   }
 
   return [...found.values()];
 }
 
+/** The databases that `files`, the env files of the project, name in the variable in a package: one connection string for each. */
+function packageCandidates(mainWorktreeRoot: string, envKey: string, files: string[]): ConnectionCandidate[] {
+  return firstOfEach(
+    files
+      .filter((path) => dirname(path) !== "." && !isOtherMode(path))
+      .flatMap((file) => {
+        const url = readEnvValue(join(mainWorktreeRoot, file), envKey);
+
+        // One with another variable in it can't be read here.
+        return url === null || url.includes("${") ? [] : [{ file, source: "dotenv" as const, url }];
+      })
+  );
+}
+
 /**
- * The databases that the project's env files name without the variable: in a Postgres URL under another name, or in separate
- * parts such as `DB_HOST` and `DB_DATABASE`. One connection string for each, the first that names it.
+ * The databases that `files`, the env files of the project, name without the variable: in a Postgres URL under another name, or
+ * in separate parts such as `DB_HOST` and `DB_DATABASE`. One connection string for each.
  */
-export async function elsewhereCandidates(mainWorktreeRoot: string): Promise<ConnectionCandidate[]> {
-  const found = new Map<string, ConnectionCandidate>();
-  const files = await envFiles(mainWorktreeRoot);
+export function elsewhereCandidates(mainWorktreeRoot: string, files: string[]): ConnectionCandidate[] {
+  return firstOfEach(
+    [...new Set(files.map((file) => dirname(file)))].flatMap((dir) => {
+      const inDir = files.filter((file) => dirname(file) === dir);
 
-  for (const dir of new Set(files.map((file) => dirname(file)))) {
-    const inDir = files.filter((file) => dirname(file) === dir);
-
-    for (const { file, url, ...named } of connectionsIn(mainWorktreeRoot, inDir)) {
-      if (serverAddress(url) !== null && dbNameFromConnectionString(url) !== null) {
-        const key = familyKey(url);
-
-        found.set(key, found.get(key) ?? { file, named, source: "dotenv", url });
-      }
-    }
-  }
-
-  return [...found.values()];
+      return connectionsIn(mainWorktreeRoot, inDir).map(({ file, url, ...named }) => ({ file, named, source: "dotenv" as const, url }));
+    })
+  );
 }
 
 /**
@@ -381,9 +383,10 @@ export async function elsewhereCandidates(mainWorktreeRoot: string): Promise<Con
  * `elsewhere`, when they name none, those of {@link elsewhereCandidates}.
  */
 export async function namedCandidates(mainWorktreeRoot: string, envKey: string, elsewhere = false): Promise<ConnectionCandidate[]> {
-  const inPackages = await packageCandidates(mainWorktreeRoot, envKey);
+  const files = await envFiles(mainWorktreeRoot);
+  const inPackages = packageCandidates(mainWorktreeRoot, envKey, files);
 
-  return inPackages.length > 0 || !elsewhere ? inPackages : elsewhereCandidates(mainWorktreeRoot);
+  return inPackages.length > 0 || !elsewhere ? inPackages : elsewhereCandidates(mainWorktreeRoot, files);
 }
 
 /**

@@ -269,6 +269,11 @@ suite("the first commands in a project", () => {
       expect(frames.join("")).toMatch(/Base database +shop_development .+from POSTGRES_URL in \.env/);
       expect(frames.join("")).toMatch(/Variable +POSTGRES_URL/);
 
+      // The same database, picked again from the list, keeps the variable that it was found in.
+      const again = await guided(key("e", "return", "return"), { worktree: repo });
+
+      expect(again.frames.findLast((frame) => frame.includes("What do you want to change?"))).toMatch(/Variable +POSTGRES_URL/);
+
       const found = await at(repo, "init", "--no-snapshot", "--json");
 
       expect(JSON.parse(found.out)).toMatchObject({ base: "shop_development", envKey: "POSTGRES_URL" });
@@ -312,7 +317,7 @@ suite("the first commands in a project", () => {
     }, 60_000);
 
     it("says where a database is from that can't be used", async () => {
-      write(join(repo, ".env"), "DB_DATABASE=shop_typo\n".concat(parts("shop_development").replace(/DB_DATABASE=.+\n/, "")));
+      write(join(repo, ".env"), parts("shop_typo"));
       const { code, err } = await at(repo, "init", "--yes");
 
       expect(code).toBe(2);

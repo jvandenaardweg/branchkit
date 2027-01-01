@@ -419,7 +419,7 @@ export class Setup {
 
     return {
       base: base && {
-        file: base.named ? candidatePlace(base) : base.file,
+        from: base.named ? candidatePlace(base) : base.file,
         name: base.name,
         problem: base.problem,
         server: serverLabel(base.url),

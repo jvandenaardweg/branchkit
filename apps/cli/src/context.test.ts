@@ -18,6 +18,7 @@ import {
   migrationToolName,
   serverAddress,
 } from "./context";
+import { envFiles } from "./env-refs";
 import { writeSettings } from "./settings";
 
 /** Why a base URL is refused, without and with --allow-remote; null when it is not. */
@@ -86,7 +87,7 @@ describe("the databases that env files name without the variable", () => {
         writeFileSync(join(dir, file), text);
       }
 
-      expect(await elsewhereCandidates(dir)).toEqual([
+      expect(elsewhereCandidates(dir, await envFiles(dir))).toEqual([
         { file: ".env", named: { isUrl: true, key: "APP_URL" }, source: "dotenv", url: "postgres://127.0.0.1:5432/app" },
         { file: "apps/api/.env", named: { isUrl: true, key: "API_URL" }, source: "dotenv", url: "postgres://localhost/api" },
       ]);

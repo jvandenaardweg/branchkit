@@ -4,6 +4,9 @@
  * one. Covers URLs (`DIRECT_URL`, `jdbc:postgresql://…`) and separate parts (`PGDATABASE`,
  * `DB_NAME` beside a `DB_HOST`), in every package of a monorepo. A setting that names
  * another database (`shop_test`) or another server is never touched.
+ *
+ * For `init`, `connectionsIn` goes the other way: it finds the databases that the files say in full how to reach, before
+ * anybody said which one is the project's.
  */
 import { existsSync, lstatSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
@@ -198,10 +201,10 @@ function parseEntries(text: string): Entry[] {
 const FOR_TESTS = /(?:^|_)TEST(?:_|$)/i;
 /** A variable of another kind of database, such as `MONGO_DB_NAME`. */
 const OTHER_KIND = /MONGO|MYSQL|MARIA|MSSQL|SQLITE|REDIS/i;
-/** The end of a variable with a part of how to reach a database, or with its kind. What is before it says whose part it is. */
-const PART_KEY = /^(.*?)(HOST|PORT|USER|USERNAME|PASSWORD|PASS|CONNECTION|DRIVER|ENGINE|DIALECT|ADAPTER|CLIENT|TYPE)$/;
 /** The parts that say what kind of database it is. */
 const KIND_PARTS = ["CONNECTION", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "CLIENT", "TYPE"];
+/** The end of a variable with a part of how to reach a database, or with its kind. What is before it says whose part it is. */
+const PART_KEY = new RegExp(`^(.*?)(HOST|PORT|USER|USERNAME|PASSWORD|PASS|${KIND_PARTS.join("|")})$`);
 
 /**
  * What the variables of one database start with, from the one with its name: `DB_` for `DB_DATABASE`, `PG` for `PGDATABASE`.
@@ -210,7 +213,7 @@ const KIND_PARTS = ["CONNECTION", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "CLI
 function groupOf(key: string): string | null {
   const before = key.match(NAME_KEY)?.[1];
 
-  return before === undefined || OTHER_KIND.test(key) || !/^(?:.*_)?$/.test(before)
+  return before === undefined || OTHER_KIND.test(key) || /[^_]$/.test(before)
     ? null
     : key.toUpperCase().replace(/(?:NAME|DATABASE|DB)$/, "");
 }
