@@ -27,8 +27,8 @@ export interface Summary {
   alsoRedirected: { files: string[]; keys: string[] } | null;
   /** Null when no connection string was found anywhere. */
   base: {
-    /** The env file that names it. */
-    file?: string;
+    /** Where it is named, as shown: an env file, or a variable in one. */
+    from?: string;
     name: string;
     /** Why it can't be used, or null when it was reached and checked. */
     problem: string | null;
@@ -94,7 +94,7 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
     rows.push([
       "Base database",
       paint("bold", base.name),
-      `${base.server}${size}, ${base.file === undefined ? SOURCE_LABELS[base.source] : `from ${base.file}`}`,
+      `${base.server}${size}, ${base.from === undefined ? SOURCE_LABELS[base.source] : `from ${base.from}`}`,
     ]);
 
     if (base.problem !== null) {

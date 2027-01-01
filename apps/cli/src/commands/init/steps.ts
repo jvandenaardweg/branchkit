@@ -102,7 +102,10 @@ async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
       }
 
       if (picked !== undefined) {
-        const from = picked === base?.name && !typedServer ? { file: base.file, source: base.source } : { source: "picked" as const };
+        const from =
+          picked === base?.name && !typedServer
+            ? { file: base.file, named: base.named, source: base.source }
+            : { source: "picked" as const };
 
         if (await switchBase(setup, screen, await setup.check({ ...from, url: connectionStringForDb(server.url, picked) }))) {
           return true;
