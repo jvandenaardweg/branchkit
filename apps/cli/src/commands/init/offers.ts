@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { isIgnored, reposNotIgnoring } from "@branchkit/core/env-injection";
+import { messageOf } from "@branchkit/core/errors";
 import { execGit } from "@branchkit/node/exec-git";
 
 import { allowCommands, commandsAllowed, noteTargets, writeNote } from "../../agents";
@@ -99,8 +100,8 @@ export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
   for (const { file: inRepo, repo } of repos) {
     const git = ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
     const path = (await execGit(git)).stdout.trim();
-    // A folder such as `[id]` is a pattern to git otherwise.
-    const rule = `/${inRepo.replace(/[\\*?[\]]/g, "\\$&")}`;
+    // A folder such as `[id]` is a pattern to git otherwise, and git reads a rule without the spaces at its end.
+    const rule = `/${inRepo.replace(/[\\*?[\]]| (?= *$)/g, "\\$&")}`;
 
     mkdirSync(dirname(path), { recursive: true });
     const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
@@ -113,6 +114,22 @@ export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
   return isIgnored(setup.worktreePath, file)
     ? `Git now ignores ${file}, by a line in ${excludes.join(" and ")}`
     : `Git still does not ignore ${file}, which gets the connection string: a rule in .gitignore takes it along. Change that before you commit`;
+}
+
+/**
+ * {@link ignoreEnvFile} for a run without questions, where nobody sees the summary first. A file that the project's own
+ * `branchkit.json` names stays as it is: nobody here chose it, and `new` says to add it to `.gitignore` for everyone. What goes
+ * wrong is said and not thrown: the setup is saved by then, and a script would take the error for a setup that failed.
+ */
+export async function ignoreEnvFileUnasked(setup: Setup): Promise<string | null> {
+  if (setup.fromProject.envFile) {
+    return null;
+  }
+
+  const unchanged = (error: unknown): string =>
+    `Git does not ignore ${setup.envFileShown()} yet, which gets the connection string: ${messageOf(error)}. Add it to .gitignore before you commit`;
+
+  return ignoreEnvFile(setup).catch(unchanged);
 }
 
 /**
