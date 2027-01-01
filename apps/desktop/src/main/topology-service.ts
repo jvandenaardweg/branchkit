@@ -1,5 +1,5 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
-import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, readTreeFile } from "@branchkit/node/git";
+import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, listTreeEntries, readTreeFile } from "@branchkit/node/git";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { resolveMainBranch } from "@branchkit/node/origin-migrations";
@@ -455,6 +455,7 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),
     connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
     listTreeDirectories: (repoDir, ref, treePath) => listTreeDirectories(repoDir, ref, treePath),
+    listTreeEntries: (repoDir, ref, treePath) => listTreeEntries(repoDir, ref, treePath),
     readTreeFile: (repoDir, ref, filePath) => readTreeFile(repoDir, ref, filePath),
   };
 }

@@ -57,6 +57,8 @@ export interface TopologyDeps {
   leftOver(dbs: DbWithMeta[]): Promise<ReadonlyMap<string, Doubt | null>>;
   /** List directory entries on a git ref (for reading migrations from the default branch without checkout). */
   listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
+  /** The same with the files. */
+  listTreeEntries(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   /** `token`: the worktree's link token (core worktree-link), when the listing read it. */
   listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
@@ -182,7 +184,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     readSnapshotDrift(deps, baseApplied, Boolean(snapshotDb), baseJournalDirs),
     baseRef && mainWorktree
       ? deps.adapter.listMigrationsOnRef(
-          { listTreeDirectories: deps.listTreeDirectories, readTreeFile: deps.readTreeFile },
+          { listTreeDirectories: deps.listTreeDirectories, listTreeEntries: deps.listTreeEntries, readTreeFile: deps.readTreeFile },
           mainWorktree.path,
           baseRef
         )

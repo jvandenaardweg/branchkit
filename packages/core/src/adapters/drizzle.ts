@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { DataDiffTableRef } from "../data-diff";
@@ -18,7 +18,9 @@ import {
   type PassedOver,
   type PromoteTarget,
   readDirEntries,
+  readFileCached,
   type RefTreeReader,
+  type StatValidated,
   timeInName,
 } from "./adapter";
 
@@ -173,12 +175,6 @@ function parseDrizzleJournal(text: string): DrizzleMigration[] {
 // read + parse / read + sha256.
 // ---------------------------------------------------------------------------
 
-interface StatValidated<T> {
-  mtimeMs: number;
-  size: number;
-  value: T;
-}
-
 /** Absolute `_journal.json` path → parsed entries. */
 const journalCache = new Map<string, StatValidated<DrizzleMigration[]>>();
 /** Absolute `.sql` path → sha256 hex of its content. */
@@ -188,46 +184,6 @@ const sqlHashCache = new Map<string, StatValidated<string>>();
 export function clearDrizzleAdapterCaches(): void {
   journalCache.clear();
   sqlHashCache.clear();
-}
-
-/**
- * Read + parse `path` through a stat-validated cache. Any stat/read failure
- * drops the entry and returns null — the caller's historical per-file error
- * swallow — and is never negative-cached, so a file appearing mid-checkout is
- * seen on the next call.
- */
-async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: string, parse: (text: string) => T): Promise<T | null> {
-  let stats: { mtimeMs: number; size: number };
-
-  try {
-    stats = await stat(path);
-  } catch {
-    cache.delete(path);
-
-    return null;
-  }
-
-  const cached = cache.get(path);
-
-  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
-    return cached.value;
-  }
-
-  let text: string;
-
-  try {
-    text = await readFile(path, "utf8");
-  } catch {
-    cache.delete(path);
-
-    return null;
-  }
-
-  const value = parse(text);
-
-  cache.set(path, { mtimeMs: stats.mtimeMs, size: stats.size, value });
-
-  return value;
 }
 
 /** The migrations in the journal of the migrations folder `dir`, or null when it can't be read. */

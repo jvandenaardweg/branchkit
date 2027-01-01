@@ -4,6 +4,7 @@
  * connector/tools/adapter differently (the two used to carry near-identical copies of
  * this assembly, drifting one option at a time).
  */
+import type { AlembicSettings } from "@branchkit/core/adapters/alembic";
 import type { OnEvent, PgConnector, SnapshotSync } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
@@ -56,7 +57,7 @@ export function createLazyPgToolRunner(connectionString: string, connector: PgCo
 
 export interface WorktreeOpsContextOptions {
   connectionString: string;
-  migration: MigrationSettings;
+  migration: AlembicSettings | MigrationSettings;
   naming: NamingConfig;
   onEvent: OnEvent;
   /** See {@link WorktreeOpsContext.onSnapshotRebuildStart}. */

@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
 import type { DirEntry, ListDirEntries } from "@branchkit/core/adapters/adapter";
+import { ALEMBIC_TEMPLATE, findAlembicPath } from "@branchkit/core/adapters/alembic";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
@@ -13,8 +14,19 @@ import { askGit } from "@branchkit/node/git";
 
 import { type CliContext, listForPostgres } from "./context";
 
-/** What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, and Drizzle's journal, or its snapshots since 1.0. */
-const TELLTALES = ["migration_lock.toml", "migration.sql", "migration.json", "_journal.json", "snapshot.json"];
+/**
+ * What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, Drizzle's journal, or its snapshots since 1.0, and
+ * Alembic's template beside its migrations.
+ */
+const TELLTALES = [
+  "migration_lock.toml",
+  "migration.sql",
+  "migration.json",
+  "_journal.json",
+  "snapshot.json",
+  ALEMBIC_TEMPLATE,
+  "versions/*.py",
+];
 
 /** The directories that `files` are in, listed as from disk. */
 function listing(root: string, files: string[]): ListDirEntries {
@@ -34,13 +46,14 @@ function listing(root: string, files: string[]): ListDirEntries {
 /** A folder with migrations, relative to the top of the checkout. */
 export interface MigrationFolder {
   path: string;
-  tool: "drizzle" | "prisma7" | "prisma8";
+  tool: "alembic" | "drizzle" | "prisma7" | "prisma8";
 }
 
 const FINDS = [
   { find: findPrisma8MigrationsPath, tool: "prisma8" },
   { find: findPrismaMigrationsPath, tool: "prisma7" },
   { find: findDrizzleMigrationsPath, tool: "drizzle" },
+  { find: findAlembicPath, tool: "alembic" },
 ] as const;
 
 async function foldersAt(root: string): Promise<MigrationFolder[]> {

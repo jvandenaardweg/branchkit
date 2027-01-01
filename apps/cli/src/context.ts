@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join, posix, relative } from "node:path";
 
 import { type DirEntry, type ListDirEntries, memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
+import { ALEMBIC_TEMPLATE, type AlembicSettings, findAlembicPath } from "@branchkit/core/adapters/alembic";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
@@ -19,6 +20,7 @@ import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
+import { alembicCommand } from "@branchkit/node/package-dir";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { keepCounters, shareCounters } from "@branchkit/node/shared-counters";
@@ -202,19 +204,30 @@ export async function baseByFiles(opts: { allowRemote?: boolean; url?: string },
 }
 
 /** The migration tool of a repo, with the folder that gave it away. */
-type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
+type FoundMigrations = AlembicSettings | { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
 
 /** How a migration folder names the database that it is for: in Prisma's lock file, or in Drizzle's journal or snapshots. */
 const DATABASE = /(?:^\s*provider\s*=|"dialect"\s*:)\s*"([^"]+)"/m;
 
-/** What Prisma and Drizzle call Postgres. */
+/** What Prisma, Drizzle and SQLAlchemy call Postgres. */
 const POSTGRES = new Set(["pg", "postgres", "postgresql"]);
+
+/** The database that the config beside Alembic's folder names. A new one has `driver://`, which is none, and most projects say it in Python. */
+async function alembicDatabase(path: string): Promise<string | undefined> {
+  const config = await readFile(join(dirname(path), "alembic.ini"), "utf8").catch(() => "");
+
+  return /^sqlalchemy\.url\s*=\s*(?!driver:)(\w+)(?:\+\w+)?:/m.exec(config)?.[1];
+}
 
 /** Whether the folder at `path`, with `entries`, says that its migrations are for another database than Postgres, such as SQLite. */
 async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<boolean> {
   const files = entries.filter(({ isDirectory, name }) => !isDirectory && ["_journal.json", "migration_lock.toml"].includes(name));
   // Since 1.0, Drizzle has it in the snapshot of each migration. They are all for the same one.
   const migration = entries.find(({ isDirectory, name }) => isDirectory && /^\d{14}_/.test(name));
+
+  if (entries.some(({ name }) => name === ALEMBIC_TEMPLATE)) {
+    return !POSTGRES.has((await alembicDatabase(path)) ?? "postgresql");
+  }
 
   for (const file of [...files.map(({ name }) => name), ...(migration ? [`${migration.name}/snapshot.json`] : [])]) {
     // One that can't be read says nothing.
@@ -272,10 +285,12 @@ export async function detectMigration(repoDir: string, folder?: string): Promise
   const search = (find: FindMigrations): Promise<string | null> =>
     folder === undefined ? find(repoDir, memo) : findInFolder(find, repoDir, folder, memo);
 
-  const [prisma8, prisma, drizzle] = await Promise.all([
+  const [prisma8, prisma, drizzle, alembic] = await Promise.all([
     search(findPrisma8MigrationsPath),
     search(findPrismaMigrationsPath),
     search(findDrizzleMigrationsPath),
+    // People can name the folder with the migrations too.
+    folder === undefined ? findAlembicPath(repoDir, memo) : findInFolder(findAlembicPath, repoDir, folder.replace(/\/versions$/, ""), memo),
   ]);
 
   if (prisma8) {
@@ -289,17 +304,25 @@ export async function detectMigration(repoDir: string, folder?: string): Promise
     return { migrationsPath: prisma, type: "prisma" };
   }
 
-  return drizzle ? { migrationsPath: drizzle, type: "drizzle" } : { type: "none" };
+  if (drizzle) {
+    return { migrationsPath: drizzle, type: "drizzle" };
+  }
+
+  return alembic ? { command: alembicCommand(repoDir, alembic), migrationsPath: alembic, type: "alembic" } : { type: "none" };
 }
 
 /** Why nothing can be checked with the migrations that the project names; null when it can, or when it names none. */
 export const migrationsProblem = (migration: FoundMigrations, { migrations }: CheckoutSettings): string | null =>
   migrations !== undefined && migration.type === "none"
-    ? `there are no Prisma or Drizzle migrations for Postgres in ${migrations}, which ${SETTINGS_FILENAME} names as their folder`
+    ? `there are no Prisma, Drizzle or Alembic migrations for Postgres in ${migrations}, which ${SETTINGS_FILENAME} names as their folder`
     : null;
 
 /** What `config` and `init` call the migration tool. */
-export function migrationToolName(migration: Exclude<MigrationSettings, { type: "none" }>): string {
+export function migrationToolName(migration: Exclude<FoundMigrations, { type: "none" }>): string {
+  if (migration.type === "alembic") {
+    return "Alembic";
+  }
+
   if (migration.type === "drizzle") {
     return "Drizzle";
   }

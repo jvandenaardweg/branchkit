@@ -26,6 +26,7 @@ import { findMigrationLogs, type MigrationLogs } from "../migration-logs";
 import { aboutStayed, mergeFlags, type MergeResult } from "../output/merge-lines";
 import { plural, quoted } from "../output/text";
 import { mergedSettings, type MergeSettings, SETTINGS_FILENAME } from "../settings";
+import { envToReach } from "./env-files";
 import { assertSameMigrations } from "./same-migrations";
 
 /** What a conflict's row is called in `--take`. */
@@ -186,10 +187,14 @@ export async function openMerge<Takes extends Take[], T>(
 
     signal?.throwIfAborted();
 
-    const start = await migrateStart({ checkedFolder, connectionString, connector, dirs, histories, logs, onEvent, severalFolders }, own, {
-      base,
-      branch,
-    });
+    const envOf = async (database: string): Promise<Record<string, string>> =>
+      (await envToReach(context, database, { cwd: dirs[0], worktreePath: dirs[0] })).env;
+
+    const start = await migrateStart(
+      { checkedFolder, connectionString, connector, dirs, envOf, histories, logs, onEvent, severalFolders },
+      own,
+      { base, branch }
+    );
 
     // Not those of where the command runs: the same merge does the same from every folder.
     const { notes, settings } = alwaysSkipped(context, from === "branch" || branchPath === null ? mainWorktreeRoot : branchPath);

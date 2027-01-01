@@ -621,7 +621,7 @@ function filesFrom(root: string, cwd: string, files: string[]): string[] {
   return above.filter((file) => !isOtherMode(file)).toSorted((a, b) => depth(b) - depth(a) || rank(a) - rank(b));
 }
 
-interface RunEnv {
+export interface RunEnv {
   /** Variables to set, so that they lead to the branch database. */
   env: Record<string, string>;
   /** The setting of the configured variable that is left alone: the package the command runs in has its own, for another database. */

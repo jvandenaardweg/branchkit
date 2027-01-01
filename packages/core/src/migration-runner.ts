@@ -13,13 +13,15 @@ export function runMigrateCommand(opts: {
   command: string;
   connectionString: string;
   cwd: string;
+  /** What leads the command to the database, for a project that has no `DATABASE_URL`. */
+  env?: Record<string, string>;
   onEvent: OnEvent;
   signal?: AbortSignal;
   /** Test seam — production callers rely on the default. */
   timeoutMs?: number;
 }): Promise<void> {
   const { command, connectionString, cwd, onEvent, signal, timeoutMs = MIGRATE_COMMAND_TIMEOUT_MS } = opts;
-  const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: connectionString };
+  const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: connectionString, ...opts.env };
 
   return new Promise<void>((resolvePromise, reject) => {
     if (signal?.aborted) {

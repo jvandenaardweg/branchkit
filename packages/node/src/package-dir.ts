@@ -1,6 +1,6 @@
 /** Which package of a project a folder with migrations belongs to. The folders here are relative to the checkout, which is ".". */
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** `folder` and the folders above it that are in the checkout at `root`, that one last. */
 function upFrom(root: string, folder: string): string[] {
@@ -14,11 +14,45 @@ export function packageDir(root: string, folder: string): string {
   return upFrom(root, folder).find((path) => existsSync(join(root, path, "package.json"))) ?? ".";
 }
 
+/** The config of Alembic. Flask-Migrate has one too, in the folder with the migrations itself, and only its own command knows that. */
+const ALEMBIC_CONFIG = "alembic.ini";
+
+/** What starts a program of a Python project, by the lock file that the project has. */
+const PYTHON_RUNNERS = [
+  ["uv.lock", "uv run "],
+  ["poetry.lock", "poetry run "],
+  ["pdm.lock", "pdm run "],
+  ["Pipfile.lock", "pipenv run "],
+];
+
+/** Whether Flask-Migrate made the migrations in `folder`. */
+const isFlask = (root: string, folder: string): boolean => existsSync(join(root, folder, ALEMBIC_CONFIG));
+
+/** The command that runs what a database lacks of the migrations in `folder`, which is Alembic's. */
+export function alembicCommand(root: string, folder: string): string {
+  const files = new Set(upFrom(root, folder).flatMap((dir) => readdirSync(join(root, dir))));
+  const runner = PYTHON_RUNNERS.find(([lock]) => files.has(lock))?.[1] ?? "";
+
+  return `${runner}${isFlask(root, folder) ? "flask db upgrade" : "alembic upgrade head"}`;
+}
+
+/** Where that command runs. Since 1.16, the config can also be in `pyproject.toml`. */
+function alembicDir(root: string, folder: string): string {
+  const above = upFrom(root, dirname(folder));
+  const withFile = (name: string): string | undefined => above.find((dir) => existsSync(join(root, dir, name)));
+
+  return (isFlask(root, folder) ? undefined : (withFile(ALEMBIC_CONFIG) ?? withFile("pyproject.toml"))) ?? above[0];
+}
+
 /**
  * Where a command of `tool` for the migrations in `folder` runs: in the nearest folder above it with a config of the tool, such as
  * `drizzle.config.ts`, and how many that has. Without any, in that of the package.
  */
-export function commandDir(root: string, folder: string, tool: "drizzle" | "prisma"): { configs: number; dir: string } {
+export function commandDir(root: string, folder: string, tool: "alembic" | "drizzle" | "prisma"): { configs: number; dir: string } {
+  if (tool === "alembic") {
+    return { configs: 1, dir: alembicDir(root, folder) };
+  }
+
   for (const dir of upFrom(root, folder)) {
     const configs = readdirSync(join(root, dir)).filter((name) => name.startsWith(tool) && name.includes(".config.")).length;
 

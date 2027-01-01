@@ -1,7 +1,7 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import type { PromoteRequest } from "@branchkit/core/worktree-ops";
 
-import { defaultBranchRef, findMainBranch, lastFetchAt, listTreeDirectories, readTreeFile } from "./git";
+import { defaultBranchRef, findMainBranch, lastFetchAt, listTreeDirectories, listTreeEntries, readTreeFile } from "./git";
 import { readWorktreeIdentity } from "./worktree-link";
 
 export interface OriginMigrations {
@@ -59,7 +59,11 @@ async function resolveOrigin(adapter: MigrationAdapter, mainWorktreePath: string
     return { ...UNRESOLVED, lastFetchedAt };
   }
 
-  const migrations = await adapter.listMigrationsOnRef({ listTreeDirectories, readTreeFile }, mainWorktreePath, defaultBranch);
+  const migrations = await adapter.listMigrationsOnRef(
+    { listTreeDirectories, listTreeEntries, readTreeFile },
+    mainWorktreePath,
+    defaultBranch
+  );
 
   return { defaultBranch, lastFetchedAt, migrations };
 }
@@ -76,7 +80,7 @@ export async function resolveMainBranch(adapter: MigrationAdapter, mainWorktreeP
   }
 
   const main = await findMainBranch(mainWorktreePath);
-  const reader = { listTreeDirectories, readTreeFile };
+  const reader = { listTreeDirectories, listTreeEntries, readTreeFile };
 
   const [migrations, lacksUpgrade] = main
     ? await Promise.all([

@@ -52,6 +52,13 @@ describe("migrationFolders", () => {
     expect(await folders()).toEqual({ checked: "migrations/app", unchecked: [] });
   });
 
+  it("names those of Alembic too", async () => {
+    add("api/app/alembic/script.py.mako", "api/app/alembic/env.py", "api/app/alembic/versions/27594b0185f6_init.py");
+    expect(await folders()).toEqual({ checked: "api/app/alembic", unchecked: [] });
+    add("jobs/alembic/script.py.mako", "jobs/alembic/versions/680e6c078514_init.py", `prisma/${PRISMA}`);
+    expect(await folders()).toEqual({ checked: "prisma/migrations", unchecked: ["api/app/alembic", "jobs/alembic"] });
+  });
+
   it("knows a folder with a dot by its name alone", async () => {
     add(".db/drizzle/meta/_journal.json");
     expect(await folders()).toBeNull();

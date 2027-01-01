@@ -177,6 +177,43 @@ describe("detectMigration", () => {
     }
   });
 
+  it("finds Alembic by its template, with the command that runs it, unless its config names another database", async () => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    const config = (url: string): void => writeFileSync(join(root, "app", "alembic.ini"), `[alembic]\nsqlalchemy.url = ${url}\n`);
+
+    try {
+      mkdirSync(join(root, "app", "alembic", "versions"), { recursive: true });
+      expect(await detectMigration(root)).toEqual({ type: "none" });
+      writeFileSync(join(root, "app", "alembic", "script.py.mako"), "");
+      const found = { command: "alembic upgrade head", migrationsPath: "app/alembic", type: "alembic" } as const;
+
+      expect(migrationToolName(found)).toBe("Alembic");
+
+      // Without a config, with one that is new, and with both drivers.
+      for (const url of [
+        null,
+        "driver://user:pass@localhost/dbname",
+        "postgresql+asyncpg://localhost/shop",
+        "postgresql://localhost/shop",
+      ]) {
+        if (url !== null) {
+          config(url);
+        }
+
+        expect(await detectMigration(root)).toEqual(found);
+      }
+
+      for (const folder of ["app/alembic", "app/alembic/versions"]) {
+        expect(await detectMigration(root, folder)).toEqual(found);
+      }
+
+      config("sqlite:///shop.db");
+      expect(await detectMigration(root)).toEqual({ type: "none" });
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
   it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
     const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
     const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;
@@ -184,7 +221,12 @@ describe("detectMigration", () => {
     expect(await detectIn(PRISMA_7)).toEqual(prisma7);
     expect(await detectIn(PRISMA_8)).toEqual(prisma8);
     expect(await detectIn(PRISMA_7, PRISMA_8)).toEqual({ ...prisma8, prisma7MigrationsPath: "prisma/migrations" });
-    expect([prisma7, prisma8, { type: "drizzle" } as const].map(migrationToolName)).toEqual(["Prisma", "Prisma 8", "Drizzle"]);
+
+    expect([prisma7, prisma8, { migrationsPath: "drizzle", type: "drizzle" } as const].map(migrationToolName)).toEqual([
+      "Prisma",
+      "Prisma 8",
+      "Drizzle",
+    ]);
   });
 });
 

@@ -6,11 +6,11 @@ import { realpathSync } from "node:fs";
 import { messageOf, RefusalError } from "@branchkit/core/errors";
 
 import { chooseBase, createBranchDb } from "../actions/branch-db";
-import { familyAt, strays } from "../actions/env-files";
+import { envToReach, familyAt, strays } from "../actions/env-files";
 import { checkoutOf, runTag } from "../connections";
 import { baseByFiles, type EnvContext, locateRepo, mainBranch, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
-import { envFor, familyOf, isLibpqTool, lookForEnvFiles, type LookedAt } from "../env-refs";
+import { familyOf, isLibpqTool, lookForEnvFiles, type LookedAt } from "../env-refs";
 import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { escaped } from "../output/text";
 import { runCommand, runInPrimary } from "../run-command";
@@ -26,16 +26,9 @@ async function branchEnv(
   const { worktreePath } = target;
   const cwd = process.cwd();
 
-  const { env, kept, overridden } = envFor({
-    command: known.command,
+  const { env, kept, overridden } = await envToReach(target, dbName, {
+    ...known,
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
-    database: dbName,
-    environment: process.env,
-    family: known.family ?? (await familyAt(target, dbName)),
-    key: target.settings.at(worktreePath).envKey.value,
-    mainWorktreeRoot: target.mainWorktreeRoot,
-    url: target.connectionStringForDb(dbName),
-    worktreePath,
   });
 
   for (const { file, key } of overridden) {

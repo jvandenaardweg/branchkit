@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { writeFiles } from "@branchkit/core/testing/write-files";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { commandDir, packageDir } from "./package-dir";
+import { alembicCommand, commandDir, packageDir } from "./package-dir";
 
 describe("the package of a migrations folder", () => {
   let root = "";
@@ -35,6 +35,29 @@ describe("the package of a migrations folder", () => {
     expect(commandDir(root, "packages/two/drizzle", "drizzle")).toEqual({ configs: 2, dir: "packages/two" });
     expect(commandDir(root, "packages/users/prisma/migrations", "drizzle")).toEqual({ configs: 1, dir: "." });
     expect(commandDir(root, "packages/shop/drizzle", "prisma")).toEqual({ configs: 0, dir: "packages/shop" });
+  });
+
+  it("has Alembic run where its config is, and with what the project starts Python programs with", async () => {
+    await writeFiles(root, {
+      "api/alembic.ini": "",
+      "api/app/alembic/script.py.mako": "",
+      "api/app/pyproject.toml": "",
+      "api/uv.lock": "",
+      "none/alembic/script.py.mako": "",
+      "one/alembic/script.py.mako": "",
+      "one/poetry.lock": "",
+      "one/pyproject.toml": "",
+      "site/migrations/alembic.ini": "",
+      "site/pyproject.toml": "",
+    });
+
+    const of = (folder: string) => [alembicCommand(root, folder), commandDir(root, folder, "alembic").dir];
+
+    expect(of("api/app/alembic")).toEqual(["uv run alembic upgrade head", "api"]);
+    expect(of("one/alembic")).toEqual(["poetry run alembic upgrade head", "one"]);
+    expect(of("none/alembic")).toEqual(["alembic upgrade head", "none"]);
+    // Flask-Migrate has its config in the folder itself, and runs where the app is.
+    expect(of("site/migrations")).toEqual(["flask db upgrade", "site"]);
   });
 
   it("is where the nearest package.json is, also of a folder that this checkout lacks", () => {
