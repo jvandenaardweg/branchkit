@@ -4,7 +4,7 @@ import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import { CodedError, messageOf } from "@branchkit/core/errors";
-import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
+import type { DbLock, DbLockHeld, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import { PLAIN_SESSION_SQL } from "@branchkit/core/plain-session";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
@@ -257,6 +257,23 @@ export function createDbLock(connectionString: string): DbLock {
       await client.end();
     }
   };
+}
+
+/** The {@link DbLockHeld} for the locks of {@link createDbLock}: one of those is in `pg_locks` with its key in two halves. */
+export function createDbLockHeld(connector: PgConnector): DbLockHeld {
+  return (key) =>
+    connector.withClient("postgres", async (client) => {
+      const { rows } = await client.query<{ held: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+           WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted AND d.datname = current_database()
+             AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)
+         ) AS held`,
+        [key]
+      );
+
+      return rows[0].held;
+    });
 }
 
 /** A {@link PgConnector} that also owns disposable resources (an idle pooled connection). */

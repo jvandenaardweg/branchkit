@@ -57,6 +57,9 @@ Some commands also end with 1 or 2 without an `error`. They then print their nor
   keeps the rows that stay behind.
 - `update` ends with 2 for a version that breaks something. Nothing is installed until you pass `--yes`.
 
+A command that is stopped, with `ctrl+c` or a kill, prints no JSON. It says `stopped before it was done` on stderr, and a shell
+then sees the exit code 130 or 143, as for any program that is stopped.
+
 ## What each command prints
 
 A name in `[{…}]` is a list of objects with those keys. `run`, `skill`, `--help` and `--version` always print text, and
@@ -134,6 +137,7 @@ Go to a command:
 
 ```text
 {orphans,
+ unfinished: [{name, sizeBytes}],
  dropped: [{name, checkpoints}],
  skipped: [{name, reason, message}],
  failed: [{name, error, code}]}
@@ -142,6 +146,7 @@ Go to a command:
 | Field | What it has |
 |---|---|
 | `orphans` | What it found. `leftBehind` counts the rows that the last merge into your dev database left behind, which are nowhere else. |
+| `unfinished` | What [a command that was stopped](clean-up.md#when-a-command-was-stopped) left. It is dropped with the `orphans`. |
 | `skipped` | What was left alone. With the `reason` `switched`, only a `prune` with its name drops it. |
 
 #### `protect` and `unprotect`
@@ -244,6 +249,7 @@ In `row`, `base` or `branch` is null for a side without the row. Long values are
 
 ```text
 {databases, startCopies,
+ unfinished: [{name, sizeBytes}],
  worktrees: [{path, branch, database, usesBase,
    about: {source, text, number}}]}
 ```
@@ -252,6 +258,7 @@ In `row`, `base` or `branch` is null for a side without the row. Long values are
 |---|---|
 | `databases` | A flat list with every database, also the snapshot. |
 | `startCopies` | The older copies of your dev database that a merge or an `undo` still needs. `usedBy` says which databases began with one. |
+| `unfinished` | What [a command that was stopped](clean-up.md#when-a-command-was-stopped) left. `branchkit prune` drops it. |
 | `worktrees` | Every linked worktree. One with `database: null` and `usesBase: false` has a user who has not chosen yet. |
 | `about` | [What the branch is about](find-branches.md#what-a-branch-is-about), or null. It is also in each of `databases`. |
 

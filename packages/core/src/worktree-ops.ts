@@ -41,7 +41,7 @@ import {
 } from "./db-meta";
 import { copyDbSettings } from "./db-settings";
 import { CodedError, messageOf, RefusalError } from "./errors";
-import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
+import type { DbLock, DbLockHeld, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
 import { assertNotTaken, type DbWithMeta, hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
@@ -90,6 +90,8 @@ export interface WorktreeOpsContext {
   migrations: MigrationAdapter;
   naming: NamingConfig;
   onEvent: OnEvent;
+  /** Whether a process works under {@link withLock} right now; without it nothing counts as locked. */
+  isLocked?: DbLockHeld;
   /** Moves the counters of `to`, a new base, on to where those of `from` are: branches have ids that one gave out. */
   keepCounters?: (from: string, to: string) => Promise<void>;
   /** Has a new branch take its ids from the counters of base. Without it every database counts for itself. */
@@ -161,8 +163,22 @@ export async function step<T>(ctx: Pick<WorktreeOpsContext, "onEvent">, id: stri
  * share. Not reentrant, so the functions called inside must be the unlocked ones.
  */
 function withSnapshotLock<T>(ctx: WorktreeOpsContext, fn: () => Promise<T>): Promise<T> {
-  return withDbLock(ctx, ctx.naming.snapshotDbName, "wait-snapshot", fn);
+  const { lockOf, waitStep } = snapshotLock(ctx.naming);
+
+  return withDbLock(ctx, lockOf, waitStep, fn);
 }
+
+/** The database whose lock something is made under, and the step that waits for that lock. */
+interface MadeUnder {
+  lockOf: string;
+  waitStep: string;
+}
+
+/** What {@link withSnapshotLock} takes. */
+const snapshotLock = (naming: NamingConfig): MadeUnder => ({ lockOf: naming.snapshotDbName, waitStep: "wait-snapshot" });
+
+/** What a backup is made under, by its staging name `staging`. A lock of its own: new branches don't have to wait for a backup. */
+const backupLock = (staging: string): MadeUnder => ({ lockOf: staging, waitStep: "wait-backup" });
 
 /**
  * Everything that copies or replaces the worktree DB `dbName`, or changes what it began with,
@@ -176,6 +192,9 @@ export async function withBranchLock<T>(ctx: WorktreeOpsContext, dbName: string,
   return withDbLock(ctx, dbName, "wait-branch", fn);
 }
 
+/** The key of the lock on `dbName`, for every process on this server. */
+const lockKeyOf = (dbName: string): string => `branchkit:${dbName}`;
+
 async function withDbLock<T>(ctx: WorktreeOpsContext, dbName: string, waitStep: string, fn: () => Promise<T>): Promise<T> {
   if (!ctx.withLock) {
     return fn();
@@ -185,7 +204,7 @@ async function withDbLock<T>(ctx: WorktreeOpsContext, dbName: string, waitStep: 
   let waited = false;
 
   return ctx.withLock(
-    `branchkit:${dbName}`,
+    lockKeyOf(dbName),
     () => {
       if (waited) {
         ctx.onEvent({ type: "step:done", ...waiting });
@@ -1104,7 +1123,7 @@ function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames>
   for (const name of Object.values(staging)) {
     assertSafeIdentifier("staging database", name);
 
-    if (collidesWithProject(naming, name) || name.startsWith(CHECKPOINT_DB_PREFIX)) {
+    if (isProjectName(naming, name)) {
       throw new RefusalError(`refusing to go on: the staging name "${name}" collides with this project's database naming`, {
         code: "NAME_TAKEN",
       });
@@ -1112,6 +1131,80 @@ function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames>
   }
 
   return staging;
+}
+
+/** Whether the staging name `name` is one of the project's other names too. */
+const isProjectName = (naming: NamingConfig, name: string): boolean =>
+  collidesWithProject(naming, name) || name.startsWith(CHECKPOINT_DB_PREFIX);
+
+/** Each name of `staging` with the lock that it is made under. */
+function stagingLocks(
+  naming: NamingConfig,
+  { backup, base, snapshot }: ReturnType<typeof stagingDbNames>
+): Array<MadeUnder & { name: string }> {
+  return [
+    { ...snapshotLock(naming), name: snapshot },
+    { ...snapshotLock(naming), name: base },
+    { ...backupLock(backup), name: backup },
+  ];
+}
+
+/**
+ * The copies that were never finished, because what made them was stopped: every database with a staging name while nothing
+ * works under its lock. Nothing of the user's is in one, and the next copy drops it. None where one of those names is the
+ * project's own: nothing is copied there.
+ */
+export async function listUnfinishedCopies({
+  connector,
+  isLocked,
+  naming,
+}: Pick<WorktreeOpsContext, "connector" | "isLocked" | "naming">): Promise<string[]> {
+  const staging = stagingLocks(naming, stagingDbNames(naming));
+
+  if (staging.some(({ name }) => isProjectName(naming, name))) {
+    return [];
+  }
+
+  const existing = await databasesExist(
+    connector,
+    staging.map(({ name }) => name)
+  );
+
+  const left = staging.filter(({ name }) => existing.has(name));
+  const inUse = await Promise.all(left.map(({ lockOf }) => isLocked?.(lockKeyOf(lockOf))));
+  const free = left.filter((_, index) => !inUse[index]).map(({ name }) => name);
+
+  if (free.length === 0) {
+    return [];
+  }
+
+  // A copy that was finished between the two looks gave up its lock, and has its own name by now.
+  const still = await databasesExist(connector, free);
+
+  return free.filter((name) => still.has(name));
+}
+
+/**
+ * Drop the unfinished copy called `name`, under the lock that its name goes with: a copy that is being made right now is waited
+ * for, and is no unfinished one after that. Resolves to whether it dropped one, which is never what has no staging name.
+ * Not forced: while something is connected to it, Postgres refuses ({@link isObjectInUse}).
+ */
+export async function dropUnfinishedCopy(ctx: WorktreeOpsContext, name: string): Promise<boolean> {
+  const staging = stagingLocks(ctx.naming, stagingTargets(ctx.naming)).find((candidate) => candidate.name === name);
+
+  if (staging === undefined) {
+    return false;
+  }
+
+  return withDbLock(ctx, staging.lockOf, staging.waitStep, async () => {
+    if (!(await databaseExists(ctx.connector, name))) {
+      return false;
+    }
+
+    await dropDatabase(ctx.connector, name, false);
+
+    return true;
+  });
 }
 
 /**
@@ -1145,9 +1238,9 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   }
 
   const staging = stagingTargets(ctx.naming).backup;
+  const { lockOf, waitStep } = backupLock(staging);
 
-  // A lock of its own: new branches don't have to wait for a backup.
-  return withDbLock(ctx, staging, "wait-backup", async () => {
+  return withDbLock(ctx, lockOf, waitStep, async () => {
     const name = await freeBackupDbName(ctx);
 
     await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, async () => {

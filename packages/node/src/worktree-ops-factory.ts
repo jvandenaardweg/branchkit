@@ -10,7 +10,14 @@ import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
 import { buildMigrationAdapter } from "./migration-factory";
-import { createDbLock, createPooledConnector, databaseSizeBytes, type DisposableConnector, serverMajorVersion } from "./pg-client";
+import {
+  createDbLock,
+  createDbLockHeld,
+  createPooledConnector,
+  databaseSizeBytes,
+  type DisposableConnector,
+  serverMajorVersion,
+} from "./pg-client";
 import { createPgToolRunnerAt, type NodePgToolRunner } from "./pg-tool-runner";
 
 interface LazyToolRunnerOptions {
@@ -87,6 +94,7 @@ export function createWorktreeOpsContext(opts: WorktreeOpsContextOptions): { con
       onEvent: opts.onEvent,
       onSnapshotRebuildStart: opts.onSnapshotRebuildStart,
       snapshotSync: opts.snapshotSync?.(opts.connectionString, tools.dumpSchema),
+      isLocked: createDbLockHeld(connector),
       withLock: createDbLock(opts.connectionString),
     },
   };

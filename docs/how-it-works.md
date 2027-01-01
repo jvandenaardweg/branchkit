@@ -91,8 +91,10 @@ Branchkit calls the base:
 | `ckpt_shop_dev_add_sale_before` | A [checkpoint](checkpoints.md) of that database, called `before`. |
 | `shop_dev_bak_20261229081843` | A backup of your dev database, made before a promote. |
 | `start_shop_dev_ffc9973dd9c7` | The data that a branch began with, which a [merge](merge.md) needs. It goes with the last database that began with it. |
+| `shop_snapshot_next` | What [a command that was stopped](clean-up.md#when-a-command-was-stopped) had copied so far. |
 
-`branchkit ls` lists them. The snapshot and the `start_` copies are together on the last line, with the room they take.
+`branchkit ls` lists them. The snapshot and the `start_` copies are together on one line below the list, with the room they
+take.
 
 ## Migrations
 

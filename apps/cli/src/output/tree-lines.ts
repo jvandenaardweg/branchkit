@@ -7,6 +7,7 @@ import { migrationPillLabel, type MigrationPillLabel, type MigrationStatus, type
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { NO_WORK } from "../about";
+import type { Unfinished } from "../actions/unfinished";
 import { isListed, type ListedRow, rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
 import { escaped, formatAge, lock, plural, shorten, tilde } from "./text";
 import { cut, type Paint, painter, textWidth } from "./text-width";
@@ -28,6 +29,7 @@ export interface RenderOptions {
   /** e.g. `localhost:5432 · PostgreSQL 18`. */
   server: string;
   startCopies: StartCopyRow[];
+  unfinished: Unfinished[];
 }
 
 export function glyph(db: TreeDb): { char: string; style: Style } {
@@ -147,17 +149,26 @@ export function treeLines(dbs: TreeDb[]): Array<{ db: ListedRow; prefix: string 
 const sizeOf = (rows: Array<{ sizeBytes: number | null }>): string =>
   formatSize(rows.reduce((total, { sizeBytes }) => total + (sizeBytes ?? 0), 0));
 
+/** `shop_snapshot and 2 more copies (6.0 GB)`. */
+function copies(rows: Array<{ name: string; sizeBytes: number | null }>): string {
+  const more = rows.length > 1 ? ` and ${plural(rows.length - 1, "more copy", "more copies")}` : "";
+
+  return `${rows[0].name}${more} (${sizeOf(rows)})`;
+}
+
 /** What the header says, one fact each and unstyled, for a caller that has to fit it to a width. */
 export function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
   const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
   const worktrees = dbs.filter((db) => db.role === "worktree").length;
+  // They have no row, and take space all the same.
+  const unlisted = [...options.startCopies, ...options.unfinished];
 
   return [
     escaped(options.project),
     // The server line can carry the Postgres version as a fact of its own.
     ...options.server.split("  ·  "),
-    `${plural(dbs.length - checkpoints - worktrees + options.startCopies.length, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
-    sizeOf([...dbs, ...options.startCopies]),
+    `${plural(dbs.length - checkpoints - worktrees + unlisted.length, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
+    sizeOf([...dbs, ...unlisted]),
   ];
 }
 
@@ -204,18 +215,22 @@ export function renderList(dbs: TreeDb[], options: RenderOptions): string {
 
   // They take space, so they are named, below the list they are no part of.
   const hidden = [...dbs.filter((db) => !isListed(db)), ...options.startCopies];
-  const copies = hidden.length > 1 ? ` and ${plural(hidden.length - 1, "more copy", "more copies")}` : "";
+  const { unfinished } = options;
+
+  const below = [
+    ...(hidden.length === 0 ? [] : [`Not listed: ${copies(hidden)}, which Branchkit needs for new databases and merges`]),
+    ...(unfinished.length === 0
+      ? []
+      : [
+          `Unfinished: ${copies(unfinished)}, left by a stopped command. \`branchkit prune\` drops ${unfinished.length > 1 ? "them" : "it"}.`,
+        ]),
+  ];
 
   return [
     headerLine(headerFacts(dbs, options), paint),
     "",
     ...rows.flatMap((r) => [drawRow(r), ...r.found.map(drawFound)]),
-    ...(hidden.length === 0 || found
-      ? []
-      : [
-          "",
-          paint("dim", `Not listed: ${hidden[0].name}${copies} (${sizeOf(hidden)}), which Branchkit needs for new databases and merges`),
-        ]),
+    ...(below.length === 0 || found ? [] : ["", ...below.map((line) => paint("dim", line))]),
   ].join("\n");
 }
 

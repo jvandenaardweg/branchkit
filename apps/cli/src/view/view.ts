@@ -243,6 +243,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       project: tree.project,
       server: tree.server,
       startCopies: tree.startCopies,
+      unfinished: tree.unfinished,
     });
 
     rows = view.rows.map((row) => row.db);

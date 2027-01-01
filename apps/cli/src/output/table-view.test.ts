@@ -52,6 +52,7 @@ const options: RenderOptions & { columns: number } = {
   project: "shop",
   server: "localhost:5432",
   startCopies: [],
+  unfinished: [],
 };
 
 describe("tableView", () => {

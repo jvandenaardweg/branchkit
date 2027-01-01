@@ -51,10 +51,10 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
     stdout.write(inline ? "\u001B[?25h" : "\u001B[?25h\u001B[?1049l");
   };
 
-  // Nor must a kill, which ends the process without its exit event. What else waits for the signal decides itself when
-  // to end: a promote first finishes.
+  // Nor must a kill, which ends the process without its exit event. What came to wait for the signal after this decides
+  // itself when to end: a promote first finishes. What listened before leaves the signal to this: see `sayWhenStopped`.
   const onKill = (signal: NodeJS.Signals): void => {
-    if (process.listenerCount(signal) === 1) {
+    if (process.listeners(signal).at(-1) === onKill) {
       process.exit(128 + constants.signals[signal]);
     }
   };

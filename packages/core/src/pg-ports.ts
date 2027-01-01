@@ -77,3 +77,6 @@ export interface SnapshotSync {
  * Not reentrant: `fn` must never take the same lock again.
  */
 export type DbLock = <T>(key: string, fn: () => Promise<T>, onWait: () => void) => Promise<T>;
+
+/** Whether a process holds the {@link DbLock} of `key` right now. It only looks: taking the lock would make another one wait. */
+export type DbLockHeld = (key: string) => Promise<boolean>;

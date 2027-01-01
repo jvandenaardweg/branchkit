@@ -27,6 +27,7 @@ vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: moc
 
 vi.mock("@branchkit/node/pg-client", () => ({
   createDbLock: vi.fn(),
+  createDbLockHeld: vi.fn(),
   connectionStringForDb: mocks.connectionStringForDb,
   createPooledConnector: mocks.createPooledConnector,
   serverMajorVersion: mocks.serverMajorVersion,

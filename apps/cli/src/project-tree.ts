@@ -31,6 +31,7 @@ import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connecti
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { type About, nameRows, type RepoWork } from "./about";
+import { lookForUnfinished, type Unfinished } from "./actions/unfinished";
 import { type CliContext, mainBranch } from "./context";
 import { escaped, otherUseText, tilde } from "./output/text";
 
@@ -440,6 +441,8 @@ export interface LoadedTree {
   server: string;
   /** The databases without a row: old snapshots that branches began with. */
   startCopies: StartCopyRow[];
+  /** What a copy that was stopped left: no row either, and nothing needs it. */
+  unfinished: Unfinished[];
   /** What git knows of the branch of each row, by the name of the row, for a search. */
   works: ReadonlyMap<string, BranchWork>;
   /** Every linked worktree, with the database it works on. */
@@ -499,10 +502,11 @@ export async function placeTree(
 export const loadTree = askingGitOnce(async (context: CliContext): Promise<LoadedTree> => {
   const { connector } = context.ctx;
 
-  const [{ checkout: _, dbs, ...placed }, work, starts, major, measured] = await Promise.all([
+  const [{ checkout: _, dbs, ...placed }, work, starts, unfinished, major, measured] = await Promise.all([
     placeTree(context),
     readBranchWork(context.mainWorktreeRoot),
     listStartCopies(connector, context.naming),
+    lookForUnfinished(context),
     serverMajorVersion(connector),
     // Last, as there is one connection: Postgres adds a size up from all of a database's files, and git is asked meanwhile.
     listDatabases(connector, context.naming),
@@ -541,6 +545,7 @@ export const loadTree = askingGitOnce(async (context: CliContext): Promise<Loade
     startCopies: await Promise.all(
       starts.map(async ({ dbName, usedBy }) => ({ name: dbName, sizeBytes: await databaseSizeBytes(connector, dbName), usedBy }))
     ),
+    unfinished,
     works,
     server: `${address}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };

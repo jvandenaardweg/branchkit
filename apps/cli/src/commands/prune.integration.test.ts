@@ -23,6 +23,7 @@ interface Result {
   failed: Array<{ code: string; error: string; name: string }>;
   orphans: Orphan[];
   skipped: Skipped[];
+  unfinished: Array<{ name: string; sizeBytes: number | null }>;
 }
 
 const major = systemPgMajor();
@@ -285,6 +286,7 @@ suite("prune against a real Postgres", () => {
       removeWorktree(await worktree(branch));
     }
 
+    await sql('CREATE DATABASE "shop_snapshot_next"');
     const client = new Client({ connectionString: uriFor("shop_dev_busy") });
 
     await client.connect();
@@ -306,16 +308,148 @@ suite("prune against a real Postgres", () => {
     };
 
     clearGitCaches();
-    const code = await runCli(["prune", "shop_dev_one", "shop_dev_two", "shop_dev_busy", "--worktree", repo], io);
+    const named = ["shop_dev_one", "shop_dev_two", "shop_dev_busy", "shop_snapshot_next"];
+    const code = await runCli(["prune", ...named, "--worktree", repo], io);
 
     clearInterval(timer);
     expect(code, err.join("\n")).toBe(0);
-    expect([...shown]).toEqual(["1 of 2: shop_dev_one", "2 of 2: shop_dev_two"]);
+    expect([...shown]).toEqual(["1 of 3: shop_dev_one", "2 of 3: shop_dev_two", "3 of 3: shop_snapshot_next"]);
     expect(line).toBeNull();
     expect(err.join("\n")).toContain("Left alone:\n  shop_dev_busy  1 open connection (unnamed)\n");
-    expect(out).toEqual(["dropped 2 databases\n  shop_dev_one\n  shop_dev_two"]);
+    expect(out).toEqual(["dropped 3 databases\n  shop_dev_one\n  shop_dev_two\n  shop_snapshot_next"]);
     await client.end();
   }, 60_000);
+
+  /** The snapshot, and what a copy left beside it. */
+  const snapshots = async (): Promise<string[]> =>
+    (await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop\\_snapshot%' ORDER BY datname")).map((row) => String(row.datname));
+
+  it("lists what a copy that was stopped left, and drops it with the rest on a yes", async () => {
+    removeWorktree(await worktree("old"));
+    await sql('CREATE DATABASE "shop_snapshot_next"');
+    await sql('CREATE DATABASE "shop_snapshot_next_bak"');
+
+    const listed = await prune("--dry-run");
+    const size = expect.any(Number) as number;
+
+    expect(listed).toMatchObject({ code: 0, dropped: [], orphans: [{ name: "shop_dev_old" }] });
+
+    expect(listed.unfinished).toEqual([
+      { name: "shop_snapshot_next", sizeBytes: size },
+      { name: "shop_snapshot_next_bak", sizeBytes: size },
+    ]);
+
+    const refused = await cli(["prune", "--worktree", repo]);
+
+    expect(refused).toMatchObject({ code: 2, out: "" });
+
+    expect(refused.err).toMatch(
+      /\n {4}worktree was .+\/old\n\n2 unfinished copies, left by a stopped command:\n\n {2}shop_snapshot_next\n {4}[\d.]+ MB\n {2}shop_snapshot_next_bak\n {4}[\d.]+ MB\n\nnote: `branchkit prune shop_dev_old shop_snapshot_next shop_snapshot_next_bak --yes` drops only these\. .+\nThis DROPS 1 database and 2 unfinished copies\. There is no backup of them\.\n/
+    );
+
+    // One that is named, and nothing else.
+    const one = await prune("shop_snapshot_next_bak", "--yes");
+
+    expect(one).toMatchObject({ code: 0, dropped: [{ checkpoints: [], name: "shop_snapshot_next_bak" }], orphans: [], skipped: [] });
+    expect(one.unfinished).toEqual([{ name: "shop_snapshot_next_bak", sizeBytes: size }]);
+    expect(await snapshots()).toEqual(["shop_snapshot", "shop_snapshot_next"]);
+
+    const done = await cli(["prune", "--yes", "--worktree", repo]);
+
+    expect(done).toMatchObject({ code: 0, out: "dropped 2 databases\n  shop_dev_old\n  shop_snapshot_next" });
+    expect(done.err).toMatch(/\n→ drop 1 database and 1 unfinished copy$/);
+    expect([await snapshots(), await branchDbs()]).toEqual([["shop_snapshot"], []]);
+  }, 90_000);
+
+  it("asks about an unfinished copy alone, and leaves one that is being made right now", async () => {
+    await worktree("first");
+    await sql('CREATE DATABASE "shop_snapshot_next"');
+
+    const refused = await cli(["prune", "--worktree", repo]);
+
+    expect(refused.err).toMatch(
+      /^1 unfinished copy, left by a stopped command:\n\n {2}shop_snapshot_next\n {4}[\d.]+ MB\n\nnote: .+\nThis DROPS 1 unfinished copy\.\n/
+    );
+
+    const line = /^Unfinished: shop_snapshot_next \([\d.]+ MB\), left by a stopped command\. `branchkit prune` drops it\.$/m;
+    const listOf = async (): Promise<string> => (await cli(["ls", "--worktree", repo])).out;
+
+    const list = await listOf();
+
+    expect(list).toMatch(line);
+    expect(list).toMatch(/ {2}· {2}4 databases {2}· /);
+
+    // As a command does while it copies: it holds the lock of the snapshot on a connection of its own.
+    const copying = new Client({ connectionString: uriFor("postgres") });
+
+    await copying.connect();
+    await copying.query("SELECT pg_advisory_lock(hashtextextended('branchkit:shop_snapshot', 0))");
+
+    try {
+      expect((await prune("--dry-run")).unfinished).toEqual([]);
+      const during = await listOf();
+
+      expect(during).not.toMatch(line);
+      expect(during).toMatch(/ {2}· {2}3 databases {2}· /);
+    } finally {
+      await copying.end();
+    }
+
+    const { unfinished } = JSON.parse((await cli(["ls", "--json", "--worktree", repo])).out) as Pick<Result, "unfinished">;
+
+    expect(unfinished).toEqual([{ name: "shop_snapshot_next", sizeBytes: expect.any(Number) as number }]);
+    expect(await snapshots()).toEqual(["shop_snapshot", "shop_snapshot_next"]);
+  }, 90_000);
+
+  it("says so when an unfinished copy is gone by the time of the yes, or can't be dropped", async () => {
+    await worktree("first");
+    await sql('CREATE DATABASE "shop_snapshot_next"');
+
+    const gone = await cli(["prune", "--worktree", repo], {
+      // The next copy drops it, while the question is open.
+      confirm: async () => {
+        await sql('DROP DATABASE "shop_snapshot_next"');
+
+        return true;
+      },
+    });
+
+    expect(gone).toMatchObject({ code: 0, out: "dropped 0 databases\n\nLeft alone:\n  shop_snapshot_next  it is no longer there" });
+
+    await sql('CREATE DATABASE "shop_snapshot_next"');
+    // Postgres refuses to drop a template.
+    await sql('ALTER DATABASE "shop_snapshot_next" IS_TEMPLATE true');
+    const failed = await prune("--yes");
+
+    expect(failed).toMatchObject({
+      code: 1,
+      dropped: [],
+      failed: [{ code: "POSTGRES_ERROR", error: "cannot drop a template database", name: "shop_snapshot_next" }],
+    });
+
+    await sql('ALTER DATABASE "shop_snapshot_next" IS_TEMPLATE false');
+  }, 90_000);
+
+  it("leaves an unfinished copy alone while something is connected to it", async () => {
+    await worktree("first");
+    await sql('CREATE DATABASE "shop_snapshot_next"');
+
+    const looking = new Client({ connectionString: uriFor("shop_snapshot_next") });
+
+    await looking.connect();
+
+    try {
+      const result = await prune("--yes");
+
+      expect(result).toMatchObject({ code: 0, dropped: [], failed: [] });
+      expect(result.skipped).toEqual([{ message: "something is connected to it", name: "shop_snapshot_next", reason: "in-use" }]);
+      expect((await looking.query("SELECT 1 AS still")).rows).toEqual([{ still: 1 }]);
+    } finally {
+      await looking.end();
+    }
+
+    expect(await snapshots()).toEqual(["shop_snapshot", "shop_snapshot_next"]);
+  }, 90_000);
 
   it("drops only the databases that are named", async () => {
     for (const branch of ["a", "b"]) {
