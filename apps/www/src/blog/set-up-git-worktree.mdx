@@ -1,0 +1,464 @@
+{/* Every command here was run as written. Run them again before you change one, and set `updated` in articles.ts. */}
+
+export const contents = [
+  { id: "takeaways", name: "Key takeaways" },
+  { id: "problem", name: "What is missing" },
+  { id: "shared", name: "The same database", inside: true },
+  { id: "by-hand", name: "Set it up by hand" },
+  { id: "script", name: "Put it in a script", inside: true },
+  { id: "compose", name: "Docker Compose", inside: true },
+  { id: "clean", name: "Clean up", inside: true },
+  { id: "run-script", name: "Let your agent run it" },
+  { id: "hook", name: "Add a hook", inside: true },
+  { id: "line", name: "Add a line", inside: true },
+  { id: "start", name: "Start your agent", inside: true },
+  { id: "branchkit", name: "Add the database" },
+  { id: "setup", name: "Set up Branchkit", inside: true },
+  { id: "new", name: "Copy the database", inside: true },
+  { id: "agents", name: "What your agents do", inside: true },
+  { id: "prune", name: "Delete the copy", inside: true },
+  { id: "compare", name: "Both ways compared" },
+];
+
+<H2 id="takeaways">Key takeaways</H2>
+
+- To run your app in a new git worktree, copy `.env`, install the packages, change the port, and give it its own database with `createdb` or `branchkit new`.
+- One short script does the first three, and Claude Code, Codex and most other agents can run it by themselves.
+- A copied `.env` still has the address of your dev database, so every worktree changes the same data.
+- Branchkit, the free command-line tool I made, gives each worktree its own database, so a migration in one doesn’t touch the others.
+
+I run several coding agents at once, each in its own git worktree, and the same things kept going wrong. The app didn’t start, because `.env` was missing. Ports were constantly taken by another dev server. And all agents used one database, which became a problem as soon as one of them worked on a migration.
+
+They all have the same cause. Git puts your code in the new folder, but your app needs more than that.
+
+<Ways
+  byHand={{
+    to: "#by-hand",
+    picture: "one-copy",
+    title: "Set it up by hand",
+    text: "Copy .env, install the packages, and change the port and the database. A script does most of it.",
+  }}
+  branchkit={{
+    picture: "many-copies",
+    title: "Let Branchkit do the database",
+    text: "One command copies it and changes .env. A script does the packages and the port.",
+  }}
+/>
+
+<H2 id="problem">What a new git worktree is missing</H2>
+
+A new [git worktree](https://git-scm.com/docs/git-worktree) has only the files that are in git. Your `.env` and `node_modules` aren’t there, because `.gitignore` keeps them out. And once you copy `.env`, the worktree has the same port and database as your main folder, the one you cloned the project into.
+
+Say your project is a shop, in the folder `shop`. An agent gets the branch `add-sale` in a worktree next to it, and runs `npm run dev`. This is what goes wrong, in the order you meet it:
+
+<Table
+  caption="What goes wrong in a new worktree, and what fixes it"
+  firstColumn="What you see"
+  head={["What is missing", "What fixes it"]}
+  rows={[
+    [<code>Cannot find package 'dotenv'</code>, "The packages", "Install them in the worktree"],
+    [<code>DATABASE_URL is missing</code>, "The env file", "Copy it from your main folder"],
+    [<code>EADDRINUSE: address already in use :::3000</code>, "A free port", "Give the worktree its own"],
+    ["No error at all", "Its own database", "Give the worktree a copy"],
+  ]}
+/>
+
+The second message comes from the shop itself, so yours may be worded differently. Other services in your `.env`, such as Redis, are shared in the same way as the database. This guide doesn’t cover those.
+
+<Figure of="new-worktree" title="What git puts in a worktree">
+
+The worktree of `add-sale` gets the code. The packages and `.env` stay behind in `shop`.
+
+</Figure>
+
+<H3 id="shared">A copied .env still points to the same database</H3>
+
+A copied `.env` has the same `DATABASE_URL`, so the worktree writes to your dev database, the one that your main branch uses. Nothing warns you about that.
+
+In the shop, the Notebook costs 15.00 and the Stapler 8.00. The agent on `add-sale` lowers them to 12.00 and 6.00, to test its work. Now ask the app in your main folder, where nobody changed anything. `jq` only makes the answer easier to read:
+
+```sh
+curl -s localhost:3000/products | jq
+```
+
+```ansi
+[
+  {
+    "name": "Pencil",
+    "price": "3.00"
+  },
+  {
+    "name": "Notebook",
+    "price": "\e[31m12.00\e[0m"
+  },
+  {
+    "name": "Stapler",
+    "price": "\e[31m6.00\e[0m"
+  },
+  {
+    "name": "Tape",
+    "price": "2.00"
+  }
+]
+```
+
+Prices are easy to put back. A migration is worse: when an agent on `fix-tax` renames the column `price` to `net_price`, the app breaks in every folder that still asks for `price`. And if you use Prisma, it may want to [reset your database](/blog/prisma-reset-keep-your-data) at the next migration.
+
+<H2 id="by-hand">Set up a git worktree by hand</H2>
+
+Copy the env file, install the packages, and give the worktree a port and a database of its own. The examples are for a Node app with npm, which reads `PORT` and `DATABASE_URL` from `.env`, and for a Postgres on your own computer.
+
+1. Create the worktree, from your main folder:
+
+   ```sh
+   git worktree add -b add-sale ../shop-add-sale
+   ```
+
+   If the branch already exists, use `git worktree add ../shop-add-sale add-sale`.
+
+2. Copy the env file, and go to the new folder. If you have more of them, such as `.env.local`, copy those too:
+
+   ```sh
+   cp .env ../shop-add-sale/.env
+   cd ../shop-add-sale
+   ```
+
+3. Install the packages with `npm ci`. It installs exactly what is in `package-lock.json`.
+
+4. Open `.env` in the new folder, and change `PORT` to a free one, such as `3001`. If another setting has the port in it, such as a login address with `localhost:3000`, change that too. Next.js and Vite don’t read `PORT` from `.env`, so start those with `npm run dev -- --port 3001`.
+
+5. Stop everything that uses your dev database, here `shop_dev`. Postgres refuses to copy it this way while something is connected. If you can’t stop everything, use `createdb shop_add_sale && pg_dump shop_dev | psql shop_add_sale` in step 6 instead.
+
+6. Copy the database:
+
+   ```sh
+   createdb --template=shop_dev shop_add_sale
+   ```
+
+7. Change `shop_dev` to `shop_add_sale` in the `.env` of the new folder.
+
+8. Start both apps with `npm run dev`, and with Next.js or Vite add the port from step 4. It worked if you change a price in one, and the other still shows the old price.
+
+Our guide about [a database for every worktree](/blog/postgres-database-per-git-worktree) has more about step 6: what to do when the copy fails, how much disk space it takes, and how to get data back from it.
+
+You could link `node_modules` to the one in your main folder instead of step 3. Then both branches use the same packages, even when one of them needs another version. In our test with npm 12, the first `npm install` replaced that link with a real folder anyway.
+
+<H3 id="script">Use one script for .env, the packages and the port</H3>
+
+This script does steps 2, 3 and 4, so you don’t repeat them for every agent. Save it as `scripts/setup-worktree.sh`:
+
+```sh
+#!/bin/sh
+# Gets a new worktree ready. In your main folder it does nothing.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+if [ "$main" = "$PWD" ]; then exit 0; fi
+
+# Some agents copy .env themselves.
+[ -f .env ] || cp "$main/.env" .env
+
+# A port from 3001 to 3999, always the same one for this folder.
+# If you pick another one yourself, the script leaves it alone.
+port_in() { sed -n 's/^PORT=//p' "$1"; }
+if [ -z "$(port_in .env)" ] || [ "$(port_in .env)" = "$(port_in "$main/.env")" ]; then
+  port=$((3001 + $(printf %s "$PWD" | cksum | cut -d ' ' -f 1) % 999))
+  grep -q '^PORT=' .env || printf '\nPORT=\n' >> .env
+  sed -i.bak "s/^PORT=.*/PORT=$port/" .env
+  rm .env.bak
+fi
+
+[ -d node_modules ] || npm ci
+echo "Ready: this worktree uses port $(port_in .env)"
+```
+
+Commit it on your main branch, so every worktree you make from there has it. A branch from before that commit gets it once you merge your main branch into it. Then run it in the folder of a new worktree:
+
+```sh
+sh scripts/setup-worktree.sh
+```
+
+Your agents can do that for you: further down, you [let them run it by themselves](#run-script). The last line the script prints has the port, such as `Ready: this worktree uses port 3455`. Two folders can get the same port, but with 999 to pick from that’s rare. If it happens, change `PORT` in one of them.
+
+With Next.js or Vite, start the app with this command. It reads the port from `.env`, so it works in every worktree:
+
+```sh
+npm run dev -- --port "$(sed -n 's/^PORT=//p' .env)"
+```
+
+The script handles one `.env`, in the top folder. Add a line for each other env file, and for each other setting that has the port in it. For pnpm, change `npm ci` to `pnpm install --frozen-lockfile`.
+
+The database isn’t in this script. For a copy with `createdb`, everything that uses `shop_dev` has to stop first, including the apps of the other agents.
+
+<H3 id="compose">Share one Postgres with Docker Compose</H3>
+
+If your Postgres runs in Docker Compose, use that one Postgres for all your worktrees. Compose names a project after its folder, so `docker compose up` in `shop-add-sale` makes a second container. That one wants the same port:
+
+```ansi
+\e[31mError response from daemon:\e[0m failed to set up container networking: […] Bind for 0.0.0.0:5432 failed: port is already allocated
+```
+
+With another port it does start, but on a new volume, so your tables aren’t there. Give the project a fixed name at the top of `compose.yaml` instead. While your Postgres runs, `docker compose ls` shows the name it has now. Use that one, and Compose keeps the data you have:
+
+```yaml
+name: shop
+```
+
+Commit that line. Every worktree that has it now finds the container that’s already running, and one Postgres can hold a database for every branch. For step 6, run `createdb` in that container, here the service `db`:
+
+```sh
+docker compose exec db createdb -U postgres --template=shop_dev shop_add_sale
+```
+
+If you can’t stop everything first, use this one instead:
+
+```sh
+docker compose exec db sh -c 'createdb -U postgres shop_add_sale && pg_dump -U postgres shop_dev | psql -U postgres shop_add_sale'
+```
+
+Be careful, now that all your worktrees use the same container:
+
+- `docker compose down` in one worktree stops Postgres for all of them. With `-v`, it also deletes their data.
+- If the service mounts a file from your project, such as `./init.sql`, `up` in another folder replaces the running container. That breaks the connections of your other apps.
+- If Compose also runs your app, leave the name out. With one name, you can’t run the app of two branches at once. This guide doesn’t cover that setup.
+
+<H3 id="clean">Remove a worktree you no longer need</H3>
+
+`git worktree remove` deletes the folder, but the branch and the database stay. Stop the app in the worktree, and run these in your main folder, one at a time:
+
+```sh
+git worktree remove ../shop-add-sale
+git branch -d add-sale
+dropdb shop_add_sale
+```
+
+With Docker Compose, the last command is this one:
+
+```sh
+docker compose exec db dropdb -U postgres shop_add_sale
+```
+
+Git refuses to remove the folder if it has changes you didn’t commit, or new files that you didn’t add to git. It says nothing about files that git ignores, such as `.env` or uploads, and deletes those too. The second command refuses if the branch isn’t merged yet. After a squash merge it does that too, and then you need `-D`.
+
+A worktree that Claude Code made is in `.claude/worktrees/add-sale`, on the branch `worktree-add-sale`. If git says that it’s locked, run `git worktree unlock .claude/worktrees/add-sale` first.
+
+If you already deleted the folder yourself, `git worktree prune` removes what git still remembers about it.
+
+<H2 id="run-script">Let Claude Code, Codex and other agents run the script</H2>
+
+Your coding agent can run [the script](#script) by itself in each new worktree. One hook does that if you use Claude Code, GitHub Copilot, Codex or Grok Build (formerly Cursor) in a terminal. OpenCode and the apps of Codex and Grok Build have [a setting for it](#start). For other agents, there’s one line in `AGENTS.md`, a file with instructions that most agents read.
+
+After that, the worktree still uses your dev database. Give it a copy before an agent changes any data: use [Branchkit](#branchkit), or do steps 5 to 7 [by hand](#by-hand). For those you need the folder of the worktree, which `git worktree list` shows.
+
+<H3 id="hook">Add one hook for four agents</H3>
+
+A `SessionStart` hook runs the script when you start an agent in a new worktree, before it begins. This one works in the command-line versions of all four.
+
+1. Add this to `.claude/settings.json`. GitHub Copilot and Grok Build read that file too:
+
+   ```json
+   {
+     "hooks": {
+       "SessionStart": [
+         {
+           "matcher": "startup|new",
+           "hooks": [
+             {
+               "type": "command",
+               "command": "cd \"$(jq -r .cwd)\" && sh \"$(git rev-parse --show-toplevel)/scripts/setup-worktree.sh\"",
+               "timeout": 600
+             }
+           ]
+         }
+       ]
+     }
+   }
+   ```
+
+   The `matcher` has two words for a new session, because Grok Build calls it `new`. Keep the `timeout`, which is in seconds. Without it, Grok Build stops the script after 5 seconds and Copilot after 30, and `npm ci` can take longer.
+
+   The part with `jq` goes to the folder of the worktree, because the desktop app of Claude Code runs hooks in your main folder, according to its documentation. macOS 27 comes with `jq`. If your system doesn’t have it, install it first.
+
+2. For Codex, save the same text as `.codex/hooks.json`.
+
+3. Add `.claude/worktrees/` to `.gitignore`, because Claude Code makes its worktrees there.
+
+4. Commit all of it on your main branch, and push. Claude Code starts a new worktree from the main branch on your remote, not from what’s only on your computer.
+
+5. Start your agent once in your main folder, and accept that you trust the project. Otherwise it skips the hook. In Codex you also approve the hook with `/hooks`, and in Grok Build with `/hooks-trust`.
+
+6. Start the agent in a new worktree, for Claude Code with `claude --worktree add-sale`. The commands of the others are [further down](#start).
+
+7. Ask it which port is in `.env`. If that isn’t the port of your main folder, the hook worked. If it is, do step 5 again.
+
+<H3 id="line">Add a line for worktrees that the hook misses</H3>
+
+The hook only runs when you start a session. It misses a worktree that you ask for halfway through one, and the worktree of a subagent, a helper that an agent starts for part of the work. Add this line to `AGENTS.md` in the top folder of your project, and the agent runs the script there itself:
+
+```text
+In a new git worktree, run `sh scripts/setup-worktree.sh` before you start the app.
+```
+
+Claude Code skips `AGENTS.md` if your project has a `CLAUDE.md`, so then put the line in there too. Commit and push it.
+
+We tried this three times for each of those two kinds of worktree in Claude Code. Every time, it ran the script before it started the app. GitHub Copilot and OpenCode followed the line too, but we tried those only once or twice.
+
+<H3 id="start">Start your agent in a new worktree</H3>
+
+In a terminal, most agents need one option to start in a new worktree. In an app, you choose it when you start a chat:
+
+<Table
+  caption="How to start six coding agents in a new worktree, and what runs the script there"
+  firstColumn="Agent"
+  head={["Start it in a new worktree", "What runs the script"]}
+  rows={[
+    ["Claude Code", <code>claude --worktree add-sale</code>, "The hook"],
+    ["GitHub Copilot CLI", <code>copilot --worktree=add-sale</code>, "The hook"],
+    ["Codex CLI", <code>codex --worktree</code>, "The hook"],
+    ["Codex app", "Choose Worktree", "A local environment"],
+    ["Grok Build CLI", <code>grok --worktree=add-sale</code>, "The hook"],
+    ["Grok Build app", "Choose New worktree", <code>.cursor/worktrees.json</code>],
+    ["OpenCode 2", <code>opencode run --worktree=add-sale "Your task"</code>, "A setting of the project"],
+    [
+      "Antigravity app",
+      "Choose New worktree mode",
+      <>
+        The line in <code>AGENTS.md</code>
+      </>,
+    ],
+  ]}
+/>
+
+Three of them need a setup of their own:
+
+- In the Codex app, which is part of the ChatGPT desktop app, add a [local environment](https://learn.chatgpt.com/docs/environments/local-environment) for your project, with `sh scripts/setup-worktree.sh` as its setup script. Pick it when you start a chat.
+- In the desktop app of OpenCode 2, open the settings of your project, and put `sh scripts/setup-worktree.sh` in the field “Worktree startup script”. It then also runs when you start OpenCode in a terminal. OpenCode saves it on your own computer, so everyone in your team does this once.
+- For the Grok Build app, save this as `.cursor/worktrees.json`, and commit it:
+
+  ```json
+  {
+    "setup-worktree": ["sh scripts/setup-worktree.sh"]
+  }
+  ```
+
+We tested the command-line versions, and OpenCode in a terminal. What we say about the apps comes from their documentation of 30 December 2026, and the field in OpenCode from its source code. We didn’t look at agents inside an editor, such as Copilot in Visual Studio Code. If yours isn’t in the table, add the line to `AGENTS.md`.
+
+Claude Code and the Codex app can also copy `.env` if you list it in a file called `.worktreeinclude`. You don’t need that here, because the script copies `.env` for every agent.
+
+<Opening>
+
+<H2 id="branchkit">Give each worktree its own database with Branchkit</H2>
+
+Branchkit copies your dev database for a worktree, and puts the address of the copy in its `.env`. Your app and your other agents can stay on, because it keeps a second copy of your dev database, [the snapshot](/docs/how-it-works#why-there-is-a-snapshot), that no app connects to. It updates the snapshot first, and then copies that.
+
+</Opening>
+
+It’s free and open source, and it only does the database. For the env files, the packages and the port, you still need [the script](#script). You need macOS or Linux, and Postgres 13 or newer. Postgres in Docker works too.
+
+<H3 id="setup">Set up Branchkit once for your project</H3>
+
+1. Install Branchkit. Let your coding agent do it, or run the command yourself. Both also add a skill, which tells [your agents](#agents) when to use Branchkit:
+
+   <Install />
+
+2. Open a new terminal in your main folder, and run:
+
+   ```sh
+   branchkit init
+   ```
+
+3. Press Enter if it found the right dev database, or `e` to pick another one.
+
+4. It then asks if you use an AI coding agent. If you do, press Enter again. That also adds a note for agents to `AGENTS.md`, `CLAUDE.md` or both. Commit and push it, so that new worktrees have it too.
+
+<H3 id="new">Copy the database for a worktree</H3>
+
+Run `branchkit new` in the worktree, after [the script](#script). This is the worktree of `fix-tax`, where a second agent works:
+
+```sh
+branchkit new
+```
+
+```text
+created shop_dev_fix_tax
+  a copy of shop_dev as of just now
+  DATABASE_URL written to ~/code/shop-fix-tax/.env
+  Restart your app, or start it with: branchkit run <command>
+```
+
+The script goes first, because it copies `.env`. Without that file, Branchkit makes one with only the settings for the database, and then the rest of your settings are missing.
+
+Start the app, and open a page that reads from the database. Then ask Branchkit which database the app really uses, in a second terminal in the same folder:
+
+```sh
+branchkit status
+```
+
+The line `App` has the answer:
+
+```text
+  App          ✓ node (pid 76373) uses shop_dev_fix_tax
+```
+
+With Postgres in Docker, Branchkit can’t see that while your other apps are connected too. The line then says what to do.
+
+`branchkit new` also works in a worktree you already have. If you made a copy by hand for it, first change its `.env` back to `shop_dev`. Branchkit then makes a new copy, and your changes stay in the old one. Restart its app afterwards.
+
+<H3 id="agents">Your agents take their own database</H3>
+
+An agent with Branchkit’s skill asks you a question before it changes your dev database: a branched database, or the shared one? Pick the branched one, and it runs `branchkit new` by itself. If nobody can answer, for example when you start it with `claude -p`, it takes a branched one too.
+
+We tested this with two Claude Code agents at the same time, both in a worktree with [the hook](#hook) from this article. One renamed the column `price` to `net_price`, and the other added a column `on_sale`. We told them that nobody could answer questions. This is what happened:
+
+- Both ran `branchkit new` before they changed a table.
+- Both apps worked, each on its own port and its own database.
+- `shop_dev` still had its old columns.
+
+In the terminal, Codex, Grok Build and OpenCode start a worktree without a branch. We ran `branchkit new` in such a worktree ourselves, and it works. If an agent’s sandbox can’t reach your Postgres, Branchkit says so, and its docs have [the setting for Codex](/docs/ai-agents#if-your-agent-cant-reach-postgres).
+
+<H3 id="prune">Delete the copies of worktrees that are gone</H3>
+
+Removing a worktree doesn’t delete its database. Claude Code can remove a worktree by itself, when you leave a session without any work in it. Codex keeps your 15 most recent worktrees by default. Run this in your main folder now and then:
+
+```sh
+branchkit prune
+```
+
+It lists the [databases of worktrees](/docs/clean-up) and branches that are gone, and asks before it deletes them. Read that list first, because there’s no backup of what’s only in those copies. An agent has to ask you too before it runs this. The copies you made with `createdb` aren’t on the list.
+
+<H2 id="compare">Setting up a worktree by hand and with Branchkit</H2>
+
+Set it up by hand if you rarely have more than one worktree, or if your app has no database. Use Branchkit when several agents work at once, so you don’t have to stop them or make each copy yourself.
+
+<Table
+  caption="Each part of the setup, by hand and with Branchkit"
+  firstColumn="What a worktree needs"
+  head={["By hand", "With Branchkit"]}
+  rows={[
+    ["The env files, packages and port", "The script", "The same script"],
+    [
+      "A database",
+      <>
+        <code>createdb</code>, and change <code>.env</code>
+      </>,
+      <code>branchkit new</code>,
+    ],
+    [
+      "Your other apps and agents",
+      <>
+        Stop them, or copy with <code>pg_dump</code>
+      </>,
+      "They keep running",
+    ],
+    ["An agent that needs a database", "Uses your dev database, until you make a copy", "Asks you, or takes a copy"],
+    [
+      "Delete the database",
+      <>
+        Remember it, and run <code>dropdb</code>
+      </>,
+      <code>branchkit prune</code>,
+    ],
+  ]}
+/>
+
+We tested this on 30 December 2026 and 1 January 2027, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358, GitHub Copilot 1.0.129, Grok Build 2.0.31, OpenCode 2.7.0 and Branchkit 0.14.0, and on Linux with Codex 0.180.0. In Codex and Grok Build we only tested that the hook runs the script. What we say about the desktop apps, Antigravity, and how Claude Code and Codex clean up worktrees, comes from their documentation, and the field in OpenCode from its source code.

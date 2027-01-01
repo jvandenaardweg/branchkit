@@ -163,7 +163,7 @@ It’s our own command-line tool, free and open source. You need macOS or Linux,
    branchkit init
    ```
 
-Branchkit shows you the dev database it found. Press Enter if that’s the right one. It then asks if you use an AI coding agent. If you do, press Enter again: that also adds a note for agents to `AGENTS.md` and `CLAUDE.md`. At the end you see that it built the snapshot, `shop_snapshot`.
+Branchkit shows you the dev database it found. Press Enter if that’s the right one. It then asks if you use an AI coding agent. If you do, press Enter again: that also adds a note for agents to `AGENTS.md`, `CLAUDE.md` or both. At the end you see that it built the snapshot, `shop_snapshot`.
 
 <H3 id="agents">Your agents take their own database</H3>
 
@@ -171,16 +171,13 @@ From now on, an agent asks you a question before it changes your dev database: a
 
 We tried both ways twice, each time with two Claude Code agents at once: one for the rename, and one for a new column. On one shared database, the agent with the rename stopped halfway, because its migration would break the other apps. With Branchkit both finished, each in a database of its own, and `shop_dev` didn’t change.
 
-Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings.
+Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. Git leaves `.env` out of a new worktree, and `branchkit new` only adds the settings for the database, not the rest. So let a setup script copy that file. Our guide about [setting up a git worktree](/blog/set-up-git-worktree) has one, which most coding agents can run by themselves.
 
 <H3 id="new">Start a branch with its own database</H3>
 
-Run `branchkit new` in a worktree, and that branch gets its own copy of your dev database. This is how you start on `add-sale` yourself, from the folder of your main branch:
+Your agents run `branchkit new` themselves. If you work in a worktree yourself, run it there once, after [the setup script](#agents). This is `add-sale`:
 
 ```sh
-git worktree add -b add-sale ../shop-add-sale
-cp .env ../shop-add-sale/.env
-cd ../shop-add-sale
 branchkit new
 ```
 
@@ -191,7 +188,7 @@ created shop_dev_add_sale
   Restart your app, or start it with: branchkit run <command>
 ```
 
-Install the packages in the new folder, start the app on its own port, and open a page there. Then open a second terminal in the same folder, and ask Branchkit which database the app really uses:
+Start the app in the worktree, and open a page there. Then open a second terminal in the same folder, and ask Branchkit which database the app really uses:
 
 ```sh
 branchkit status
@@ -202,6 +199,8 @@ The line `App` has the answer:
 ```text
   App          ✓ node (pid 13939) uses shop_dev_add_sale
 ```
+
+With Postgres in Docker, Branchkit can’t see that while your other apps are connected too. The line then says what to do.
 
 <Figure of="own-copies" title="Every branch has its own copy">
 
@@ -242,10 +241,9 @@ The two lower prices go to your dev database. Its other rows stay as they are.
 
 <H3 id="clean">Delete the databases you no longer need</H3>
 
-`branchkit prune` deletes the [databases of worktrees](/docs/clean-up) that are gone. If you merged the data of one, first read what `branchkit merge` reported: rows that stayed behind are only in the branch’s copy. Then stop the app in the worktree, and run this in the folder of your main branch:
+`branchkit prune` deletes the [databases of worktrees](/docs/clean-up) that are gone. If you merged the data of one, first read what `branchkit merge` reported: rows that stayed behind are only in the branch’s copy. Stop the app in a worktree before you remove it. Once the worktree is gone, run this in the folder of your main branch:
 
 ```sh
-git worktree remove ../shop-add-sale
 branchkit prune
 ```
 

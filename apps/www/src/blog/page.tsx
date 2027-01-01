@@ -147,8 +147,8 @@ function Table({ caption, firstColumn = caption, head, rows }: TableProps) {
         </tr>
       </thead>
       <tbody>
-        {rows.map(([name, ...cells]) => (
-          <tr key={String(name)}>
+        {rows.map(([name, ...cells], row) => (
+          <tr key={row}>
             <th scope="row">{name}</th>
             {cells.map((cell, i) => (
               <td data-name={head[i]} key={head[i]}>

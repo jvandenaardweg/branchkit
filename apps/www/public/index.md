@@ -98,6 +98,7 @@ Each page is about one thing. `branchkit help <command>` has the options of one 
 ## More
 
 - [Agent skill](https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/skills/branchkit/SKILL.md): what `branchkit skill` prints
+- [How to set up a git worktree: .env, ports and database](https://branchkit.dev/blog/set-up-git-worktree.md): an article about the env files, packages, port and database of a new worktree, for plain git, Claude Code, Codex and other coding agents
 - [A separate Postgres database for every git worktree](https://branchkit.dev/blog/postgres-database-per-git-worktree.md): an article that shows how to do it by hand, and how to do it with Branchkit
 - [Prisma wants to reset your database: how to keep your data](https://branchkit.dev/blog/prisma-reset-keep-your-data.md): an article about the five causes, with how to fix each one by hand, and how Branchkit keeps other branches from causing it
 - [About Branchkit](https://branchkit.dev/about.md): why it was built, and who makes it

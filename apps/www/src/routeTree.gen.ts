@@ -25,6 +25,8 @@ import { Route as BlogPostgresDatabasePerGitWorktreeRouteImport } from './routes
 import { Route as BlogPostgresDatabasePerGitWorktreeDotmdRouteImport } from './routes/blog_.postgres-database-per-git-worktree[.]md'
 import { Route as BlogPrismaResetKeepYourDataRouteImport } from './routes/blog_.prisma-reset-keep-your-data'
 import { Route as BlogPrismaResetKeepYourDataDotmdRouteImport } from './routes/blog_.prisma-reset-keep-your-data[.]md'
+import { Route as BlogSetUpGitWorktreeRouteImport } from './routes/blog_.set-up-git-worktree'
+import { Route as BlogSetUpGitWorktreeDotmdRouteImport } from './routes/blog_.set-up-git-worktree[.]md'
 import { Route as DocsAiAgentsRouteImport } from './routes/docs_.ai-agents'
 import { Route as DocsCheckpointsRouteImport } from './routes/docs_.checkpoints'
 import { Route as DocsCleanUpRouteImport } from './routes/docs_.clean-up'
@@ -125,6 +127,17 @@ const BlogPrismaResetKeepYourDataDotmdRoute =
   BlogPrismaResetKeepYourDataDotmdRouteImport.update({
     id: '/blog_/prisma-reset-keep-your-data.md',
     path: '/blog/prisma-reset-keep-your-data.md',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const BlogSetUpGitWorktreeRoute = BlogSetUpGitWorktreeRouteImport.update({
+  id: '/blog_/set-up-git-worktree',
+  path: '/blog/set-up-git-worktree',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogSetUpGitWorktreeDotmdRoute =
+  BlogSetUpGitWorktreeDotmdRouteImport.update({
+    id: '/blog_/set-up-git-worktree.md',
+    path: '/blog/set-up-git-worktree.md',
     getParentRoute: () => rootRouteImport,
   } as any)
 const DocsAiAgentsRoute = DocsAiAgentsRouteImport.update({
@@ -231,6 +244,8 @@ export interface FileRoutesByFullPath {
   '/blog/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/blog/set-up-git-worktree': typeof BlogSetUpGitWorktreeRoute
+  '/blog/set-up-git-worktree.md': typeof BlogSetUpGitWorktreeDotmdRoute
   '/docs/ai-agents': typeof DocsAiAgentsRoute
   '/docs/checkpoints': typeof DocsCheckpointsRoute
   '/docs/clean-up': typeof DocsCleanUpRoute
@@ -266,6 +281,8 @@ export interface FileRoutesByTo {
   '/blog/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/blog/set-up-git-worktree': typeof BlogSetUpGitWorktreeRoute
+  '/blog/set-up-git-worktree.md': typeof BlogSetUpGitWorktreeDotmdRoute
   '/docs/ai-agents': typeof DocsAiAgentsRoute
   '/docs/checkpoints': typeof DocsCheckpointsRoute
   '/docs/clean-up': typeof DocsCleanUpRoute
@@ -302,6 +319,8 @@ export interface FileRoutesById {
   '/blog_/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog_/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog_/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/blog_/set-up-git-worktree': typeof BlogSetUpGitWorktreeRoute
+  '/blog_/set-up-git-worktree.md': typeof BlogSetUpGitWorktreeDotmdRoute
   '/docs_/ai-agents': typeof DocsAiAgentsRoute
   '/docs_/checkpoints': typeof DocsCheckpointsRoute
   '/docs_/clean-up': typeof DocsCleanUpRoute
@@ -339,6 +358,8 @@ export interface FileRouteTypes {
     | '/blog/postgres-database-per-git-worktree.md'
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
+    | '/blog/set-up-git-worktree'
+    | '/blog/set-up-git-worktree.md'
     | '/docs/ai-agents'
     | '/docs/checkpoints'
     | '/docs/clean-up'
@@ -374,6 +395,8 @@ export interface FileRouteTypes {
     | '/blog/postgres-database-per-git-worktree.md'
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
+    | '/blog/set-up-git-worktree'
+    | '/blog/set-up-git-worktree.md'
     | '/docs/ai-agents'
     | '/docs/checkpoints'
     | '/docs/clean-up'
@@ -409,6 +432,8 @@ export interface FileRouteTypes {
     | '/blog_/postgres-database-per-git-worktree.md'
     | '/blog_/prisma-reset-keep-your-data'
     | '/blog_/prisma-reset-keep-your-data.md'
+    | '/blog_/set-up-git-worktree'
+    | '/blog_/set-up-git-worktree.md'
     | '/docs_/ai-agents'
     | '/docs_/checkpoints'
     | '/docs_/clean-up'
@@ -445,6 +470,8 @@ export interface RootRouteChildren {
   BlogPostgresDatabasePerGitWorktreeDotmdRoute: typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   BlogPrismaResetKeepYourDataRoute: typeof BlogPrismaResetKeepYourDataRoute
   BlogPrismaResetKeepYourDataDotmdRoute: typeof BlogPrismaResetKeepYourDataDotmdRoute
+  BlogSetUpGitWorktreeRoute: typeof BlogSetUpGitWorktreeRoute
+  BlogSetUpGitWorktreeDotmdRoute: typeof BlogSetUpGitWorktreeDotmdRoute
   DocsAiAgentsRoute: typeof DocsAiAgentsRoute
   DocsCheckpointsRoute: typeof DocsCheckpointsRoute
   DocsCleanUpRoute: typeof DocsCleanUpRoute
@@ -576,6 +603,20 @@ declare module '@tanstack/react-router' {
       path: '/blog/prisma-reset-keep-your-data.md'
       fullPath: '/blog/prisma-reset-keep-your-data.md'
       preLoaderRoute: typeof BlogPrismaResetKeepYourDataDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/set-up-git-worktree': {
+      id: '/blog_/set-up-git-worktree'
+      path: '/blog/set-up-git-worktree'
+      fullPath: '/blog/set-up-git-worktree'
+      preLoaderRoute: typeof BlogSetUpGitWorktreeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/set-up-git-worktree.md': {
+      id: '/blog_/set-up-git-worktree.md'
+      path: '/blog/set-up-git-worktree.md'
+      fullPath: '/blog/set-up-git-worktree.md'
+      preLoaderRoute: typeof BlogSetUpGitWorktreeDotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs_/ai-agents': {
@@ -719,6 +760,8 @@ const rootRouteChildren: RootRouteChildren = {
     BlogPostgresDatabasePerGitWorktreeDotmdRoute,
   BlogPrismaResetKeepYourDataRoute: BlogPrismaResetKeepYourDataRoute,
   BlogPrismaResetKeepYourDataDotmdRoute: BlogPrismaResetKeepYourDataDotmdRoute,
+  BlogSetUpGitWorktreeRoute: BlogSetUpGitWorktreeRoute,
+  BlogSetUpGitWorktreeDotmdRoute: BlogSetUpGitWorktreeDotmdRoute,
   DocsAiAgentsRoute: DocsAiAgentsRoute,
   DocsCheckpointsRoute: DocsCheckpointsRoute,
   DocsCleanUpRoute: DocsCleanUpRoute,

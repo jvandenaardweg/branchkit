@@ -130,6 +130,7 @@ export const PAGES = {
     description:
       "Give every coding agent its own copy of your local Postgres database. With a real session, what you can ask, and when your agent asks you.",
     updated: "2026-12-29T13:36:00+01:00",
+    article: ARTICLES.setUpWorktree,
   },
   json: {
     path: "/docs/json-output",

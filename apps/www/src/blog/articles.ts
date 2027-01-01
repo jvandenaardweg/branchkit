@@ -52,6 +52,16 @@ export const FEED_PATH = "/feed.xml";
 
 /** Newest first. An article is an .mdx file here, with a route for its page and one for its markdown in src/routes. */
 export const ARTICLES = {
+  setUpWorktree: {
+    slug: "set-up-git-worktree",
+    title: "How to set up a git worktree: .env, ports and database",
+    description:
+      "A new git worktree has no .env and no packages, and it shares your port and database. Set it up by hand, or let Claude Code or Codex run one script.",
+    summary: "What a new worktree is missing, and how to set it up: by hand, or with one script that your coding agent runs.",
+    subject: "Branches",
+    published: "2027-01-04T09:00:00+01:00",
+    updated: "2027-01-04T09:00:00+01:00",
+  },
   prismaReset: {
     slug: "prisma-reset-keep-your-data",
     title: "Prisma wants to reset your database: how to keep your data",
