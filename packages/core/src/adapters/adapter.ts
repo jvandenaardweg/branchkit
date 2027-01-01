@@ -139,10 +139,10 @@ export interface MigrationAdapter {
    */
   hasMigrationsSource(worktreeDir: string): Promise<boolean>;
   /**
-   * What ran on `dbName` and is in none of the files in `journalDirs`. For a tool that notes the migrations of packages too, whose files
-   * are not in the repo: what the base has of those counts as what the main branch has. Throws when it can't be read.
+   * Whether the tool also notes the migrations of packages that a project uses, whose files are not in the repo: what the base ran of those counts as
+   * what the main branch has.
    */
-  listWithoutFile?(connector: PgConnector, dbName: string, journalDirs: readonly string[]): Promise<string[]>;
+  readonly notesPackages?: boolean;
   /** The migration `name` in the first of the checkouts `dirs` that has it; null when none has. */
   locate?(dirs: readonly string[], name: string): Promise<LocatedMigration | null>;
   /**

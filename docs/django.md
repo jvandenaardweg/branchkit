@@ -23,7 +23,7 @@ projects do that in `settings.py` with `dj-database-url`, which reads `DATABASE_
 DATABASES = {"default": dj_database_url.config()}
 ```
 
-Separate variables, such as `DB_HOST` and `DB_NAME`, work too.
+Separate variables, such as `DB_HOST` and `DB_NAME`, work too, when they are in your env file ([how that works](env-files.md#when-your-app-reads-separate-settings)).
 
 **If the name of the database itself is in `settings.py`, every migration runs on that database**, also when you start it with
 `branchkit run`. That is usually your dev database. Branchkit can't see that, so change the file first.
@@ -77,7 +77,7 @@ A coding agent does all of this by itself. It first asks you which database to u
 
 ## Undo a migration
 
-`python manage.py migrate shop 0001` puts your tables back, but not the rows of a column or table that the migration deleted. So before
+`branchkit run -- python manage.py migrate shop 0001` puts your tables back, but not the rows of a column or table that the migration deleted. So before
 a migration that you aren't sure about, commit your code and save a [checkpoint](checkpoints.md):
 
 ```bash
@@ -90,7 +90,7 @@ If it goes wrong, go back to it:
 branchkit checkpoint restore before-migration
 ```
 
-Your tables, your rows and the list of migrations are now as they were. The file of the migration is still in your code, so delete
+Your tables, your rows and the list of migrations are now as they were, so what you added after the checkpoint is gone. The file of the migration is still in your code, so delete
 that too, correct your models, and make the migration again. Restoring closes the connections to the branch's database for a
 moment. If your app runs on it, you may have to start it again.
 
@@ -129,7 +129,7 @@ branchkit run -- python manage.py migrate
 Django only runs the migration that was missing, so the branch keeps its rows. Commit the new file, and [bring it all to your main
 branch](#bring-the-migration-to-your-main-branch).
 
-Don't give a migration that already ran another name to solve this. Django then runs it once more.
+Don't rename a migration that already ran to solve this. Django then runs it once more.
 
 ## Details
 
@@ -137,7 +137,7 @@ Don't give a migration that already ran another name to solve this. Django then 
 
 After a migration, Django adds rows for each new model to `django_content_type` and `auth_permission`. When your main branch and your
 branch both got a new model, those rows can have other ids in the two databases. `branchkit merge` never changes an id, so it says that they
-stay in the branch's database, because their `number is taken`. You don't need them: your dev database has its own.
+stay in the branch's database, because another row in your dev database has that id. You don't need them: your dev database has its own.
 
 A row that points at one of those stays behind too, such as a permission that you gave to a group on the branch. Give that permission
 again on your dev database.
@@ -145,8 +145,8 @@ again on your dev database.
 ### A package with migrations
 
 Packages such as `django.contrib.auth` bring their own migrations, and Branchkit compares those as well. It only knows them from
-the databases, because their files aren't in your repo. So a new version of a package shows up after you ran `migrate`, and not
-before that as `pending`.
+the databases, because their files aren't in your repo. So a new version of a package shows up after you ran `migrate`.
+Before that, `branchkit ls` doesn't say that a migration is still to be run, as it does for your own.
 
 When such a migration ran on a branch, `promote` refuses until it also ran on your dev database. Merge the code first, and run
 `branchkit run -- python manage.py migrate` on your main branch.
@@ -154,6 +154,13 @@ When such a migration ran on a branch, `promote` refuses until it also ran on yo
 ### Squashed migrations
 
 Branchkit follows `replaces`, as Django does. A branch that ran the old migrations counts as having the squashed one.
+
+### Two migrations with the same name
+
+Django numbers migrations, so two branches can each make a `0002_alter_product_price` that does something else. `branchkit ls` then
+shows the one of the branch as `not on main`, with `not the same file` behind its name in `status --json`, and `promote` refuses. Changing only a
+comment in a migration makes no difference. When you get this after a merge of the code, delete the one of your branch, go back to a
+checkpoint from before it, and make it again.
 
 ### A migration that you made again
 
@@ -168,10 +175,16 @@ Branchkit looks for a `manage.py` of Django and the folders called `migrations` 
 and never starts Django. Apps that your settings don't name are left out, such as one that is only there for tests. A folder with
 another name, which `MIGRATION_MODULES` can point to, isn't read. Its migrations then count as those of a package.
 
-If your settings only name another database than Postgres, such as SQLite, Branchkit doesn't check your migrations.
+If your settings name SQLite or another database, and nothing in them points to Postgres or the environment, Branchkit doesn't check your
+migrations.
 
-If your project has more than one `manage.py`, or migrations of another tool, [the same goes as for Prisma and
-Drizzle](prisma-and-drizzle.md#several-folders-with-migrations).
+If your project has more than one `manage.py`, or migrations of another tool, `merge`, `sync` and `diff` [compare all of
+them](prisma-and-drizzle.md#several-folders-with-migrations). `promote` refuses.
+
+### A schema for each tenant
+
+With a package such as `django-tenants`, every schema has its own list of migrations. `promote` compares all of them. `merge` can't bring over
+rows after a migration, because it runs `migrate` and not `migrate_schemas`.
 
 ### Versions
 

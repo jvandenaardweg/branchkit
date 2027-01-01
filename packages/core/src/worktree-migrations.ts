@@ -186,6 +186,27 @@ export interface MigrationReference {
 }
 
 /**
+ * What ran on `baseDbName` of packages, for a tool that notes those: what is in none of the files in `journalDirs`, so also a migration that was
+ * deleted. Null when that can't be read.
+ */
+export async function listPackageMigrations(
+  { connector, migrations }: { connector: PgConnector; migrations: MigrationAdapter },
+  baseDbName: string,
+  journalDirs: string[]
+): Promise<string[] | null> {
+  if (!migrations.notesPackages) {
+    return [];
+  }
+
+  const [applied, ...files] = await Promise.all([
+    migrations.listAppliedMigrations(connector, baseDbName, journalDirs),
+    ...journalDirs.map((dir) => migrations.listOnDiskMigrations(dir)),
+  ]);
+
+  return applied && missingFrom(files.flat(), applied);
+}
+
+/**
  * Read what is applied in `database` (null: there is none) and what is on disk in its worktree, and judge that: for the
  * promote guard and for everything that shows whether a promote is safe, so that these can't differ. `unknown` when the
  * applied migrations can't be read.
@@ -202,7 +223,7 @@ export async function readMigrationStatus(
   const [inCode, lacksUpgrade = false, beside] = await Promise.all([
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
     mainBranch ? mainBranch.lacksUpgrade : mainWorktreePath !== null && migrations.lacksUpgrade?.(mainWorktreePath),
-    database === null ? [] : (migrations.listWithoutFile?.(connector, naming.baseDbName, journalDirs).catch(() => null) ?? []),
+    database === null ? [] : listPackageMigrations({ connector, migrations }, naming.baseDbName, journalDirs),
   ]);
 
   // Without it, what a package added on this branch can't be told from what the base has too.

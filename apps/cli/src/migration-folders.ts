@@ -41,7 +41,8 @@ async function foldersAt(root: string): Promise<MigrationFolder[]> {
   // Without those in a hidden folder, and those that were deleted: git lists them until that is committed.
   let files = (listed ?? "").split("\0").filter((file) => file !== "" && !/(^|[/])[.]/.test(file) && existsSync(join(root, file)));
   const folders: MigrationFolder[] = [];
-  const list = (): ListDirEntries => listForPostgres(root, listing(root, files));
+  const projects = new Map<string, Promise<boolean>>();
+  const list = (): ListDirEntries => listForPostgres(root, listing(root, files), projects);
 
   for (const tool of FOLDER_TOOLS) {
     const { find } = TOOLS[tool];

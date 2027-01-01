@@ -33,6 +33,7 @@ import {
   type FolderTool,
   type FoundMigrations,
   listForPostgres,
+  TOOL_NAMES,
   toolOf,
   TOOLS,
 } from "./migration-tools";
@@ -252,28 +253,26 @@ export async function detectMigration(repoDir: string, folder?: string): Promise
 
   const { migrationsPath, tool } = first;
 
-  switch (tool) {
-    case "prisma8": {
+  const settings: Record<FolderTool, () => FoundMigrations | Promise<FoundMigrations>> = {
+    alembic: () => ({ command: alembicCommand(repoDir, migrationsPath), migrationsPath, type: "alembic" }),
+    django: () => ({ command: djangoCommand(repoDir, migrationsPath), migrationsPath, type: "django" }),
+    drizzle: () => ({ migrationsPath, type: "drizzle" }),
+    prisma7: () => ({ migrationsPath, type: "prisma" }),
+    prisma8: async () => {
       // Those of Prisma 7, that the project comes from, are in a folder of their own.
       const prisma7 = found.find((other) => other.tool === "prisma7")?.migrationsPath ?? (await findPrismaMigrationsPath(repoDir, memo));
 
       return { migrationsPath, prisma7MigrationsPath: prisma7 ?? undefined, type: "prisma", version: 8 };
-    }
-    case "prisma7":
-      return { migrationsPath, type: "prisma" };
-    case "drizzle":
-      return { migrationsPath, type: "drizzle" };
-    case "alembic":
-      return { command: alembicCommand(repoDir, migrationsPath), migrationsPath, type: "alembic" };
-    default:
-      return { command: djangoCommand(repoDir, migrationsPath), migrationsPath, type: "django" };
-  }
+    },
+  };
+
+  return settings[tool]();
 }
 
 /** Why nothing can be checked with the migrations that the project names; null when it can, or when it names none. */
 export const migrationsProblem = (migration: FoundMigrations, { migrations }: CheckoutSettings): string | null =>
   migrations !== undefined && migration.type === "none"
-    ? `there are no Prisma, Drizzle, Alembic or Django migrations for Postgres in ${migrations}, which ${SETTINGS_FILENAME} names as their folder`
+    ? `there are no ${TOOL_NAMES} migrations for Postgres in ${migrations}, which ${SETTINGS_FILENAME} names as their folder`
     : null;
 
 /** What `config` and `init` call the migration tool. */

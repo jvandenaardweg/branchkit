@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,12 +42,17 @@ const connect = (databases: Record<string, string[] | null>): PgConnector => ({
 
     return fakeConnector((sql) => {
       const names = databases[dbName];
+      const from = /^SELECT app .* FROM (\w+)\./.exec(sql)?.[1];
+      // `acme:shop.0001` is in the table of the schema `acme`.
+      const split = (names ?? []).map((name) => (name.includes(":") ? name.split(":") : ["public", name]));
 
-      if (sql.startsWith("SELECT app")) {
-        return Promise.resolve({ rows: (names ?? []).map((name) => ({ name })) });
+      if (from !== undefined) {
+        return Promise.resolve({ rows: split.filter(([schema]) => schema === from).map(([, name]) => ({ name })) });
       }
 
-      return Promise.resolve({ rows: names === null ? [] : [{ name: "public.django_migrations" }] });
+      const schemas = names === null ? [] : new Set(["public", ...split.map(([schema]) => schema)]);
+
+      return Promise.resolve({ rows: [...schemas].map((schema) => ({ name: `${schema}.django_migrations`, schema })) });
     }).withClient(dbName, run);
   },
 });
@@ -71,7 +76,7 @@ describe("the migrations of a Django project", () => {
       "apps/stock/migrations/_draft.py": made(3),
       "apps/stock/migrations/helpers.py": "def fill(): pass\n",
       "blog/apps.py": "class BlogConfig(AppConfig):\n    name = 'blog'\n",
-      "blog/migrations/0001_by_hand.py": "class Migration(migrations.Migration):\n    pass\n",
+      "blog/migrations/0001_by_hand.py": "if True:\n    class Migration(migrations.Migration):\n        pass\n",
     });
 
     const names = ["blog.0001_by_hand", "shop.0001_initial", "shop.0002_add_price", "warehouse.0001_initial"];
@@ -92,7 +97,7 @@ describe("the migrations of a Django project", () => {
       "backend/manage.py": PROGRAM,
       "backend/shop/migrations/0001_initial.py": made(1),
       "config/settings/base.py":
-        "INSTALLED_APPS = ['shop.apps.ShopConfig', 'project.stock', # 'blog'\n  # 'old',\n]\nMIGRATION_MODULES = {'sites': 'project.sites.migrations'}\n",
+        "INSTALLED_APPS = ['shop.config.ShopConfig', f'{PROJECT}.stock', # 'blog'\n  # 'old',\n]\nMIGRATION_MODULES = {'sites': 'project.sites.migrations'}\n",
       "old/migrations/0001_initial.py": made(1),
       "project/sites/migrations/0001_initial.py": made(1),
       "project/stock/migrations/0001_initial.py": made(1),
@@ -102,6 +107,7 @@ describe("the migrations of a Django project", () => {
 
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["shop.0001_initial", "sites.0001_initial", "stock.0001_initial"]);
     expect(await new DjangoMigrationAdapter("backend").hasMigrationsSource(join(root, "gone"))).toBe(false);
+    expect(await adapter.listOnDiskMigrations(join(root, "gone"))).toEqual([]);
     expect(await new DjangoMigrationAdapter("backend").listOnDiskMigrations(root)).toEqual(["shop.0001_initial"]);
   });
 
@@ -112,28 +118,49 @@ describe("the migrations of a Django project", () => {
     await expect(adapter.listOnDiskMigrations(root)).rejects.toThrow("ls-files");
   });
 
-  it("are read from a commit, with only the files that this checkout lacks from there", async () => {
-    const root = await repo(TWO);
+  it("are read from a commit, with only the files that are not the same here from there", async () => {
+    const root = await repo({ ...TWO, "shop/apps.py": "", "shop/migrations/0003_tax.py": made(3), "shop/migrations/0004_x.py": made(4) });
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
+
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x");
     const read: string[] = [];
 
     const reader: RefTreeReader = {
       listTreeDirectories: () => Promise.resolve([]),
       listTreeEntries: () => Promise.resolve([]),
-      listTreeFiles: () => Promise.resolve([...Object.keys(TWO), "README.md", "shop/migrations/0003_tax.py", "shop/migrations/0004_x.py"]),
-      readTreeFile: (_repo, _ref, path) => {
+      listTreeFiles: () => Promise.resolve([...git("ls-tree", "-r", "--name-only", "HEAD").trim().split("\n"), "README.md"]),
+      readTreeFile: (_repo, ref, path) => {
         read.push(path);
 
-        return Promise.resolve(path.includes("0003") ? made(3) : null);
+        return Promise.resolve(ref === "HEAD" ? git("show", `HEAD:${path}`) : null);
       },
     };
 
-    expect(await adapter.listMigrationsOnRef(reader, root, "origin/main")).toEqual([
-      "shop.0001_initial",
-      "shop.0002_add_price",
-      "shop.0003_tax",
+    const names = ["shop.0001_initial", "shop.0002_add_price", "shop.0003_tax", "shop.0004_x"];
+
+    expect(await adapter.listMigrationsOnRef(reader, root, "HEAD")).toEqual(names);
+    expect(read).toEqual([]);
+
+    await rm(join(root, "shop/migrations/0003_tax.py"));
+    await writeFile(join(root, "shop/migrations/0004_x.py"), `${made(4)}    atomic = False\n`);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(names.filter((name) => name !== "shop.0003_tax"));
+
+    expect(await adapter.listMigrationsOnRef(reader, root, "HEAD")).toEqual([
+      ...names.slice(0, 3),
+      expect.stringMatching(/^shop\.0004_x \(not the same file: [\da-f]{7}\)$/),
     ]);
 
     expect(read).toEqual(["shop/migrations/0003_tax.py", "shop/migrations/0004_x.py"]);
+    // One with a number counts, also when it can't be read.
+    expect(await adapter.listMigrationsOnRef(reader, root, "gone")).toHaveLength(4);
+  });
+
+  it("stop everything when one can't be read", async () => {
+    const root = await repo(TWO);
+
+    await chmod(join(root, "shop/migrations/0002_add_price.py"), 0);
+    await expect(adapter.listOnDiskMigrations(root)).rejects.toThrow("could not read the migration");
   });
 });
 
@@ -144,7 +171,6 @@ describe("what Django ran", () => {
     expect(await adapter.listAppliedMigrations(connector, "empty")).toEqual([]);
     expect(await adapter.listAppliedMigrations(connector, "shop")).toEqual(["auth.0001_initial"]);
     expect(await adapter.listAppliedMigrations(connector, "gone")).toBeNull();
-    await expect(adapter.listWithoutFile(connector, "gone", [])).rejects.toThrow("could not read which migrations were run on gone");
     expect(await hasDjangoTable(connector, "empty")).toBe(false);
     expect(await hasDjangoTable(connector, "shop")).toBe(true);
   });
@@ -193,6 +219,31 @@ describe("the migrations of a branch against those of main", () => {
     expect(await judge(TWO, SQUASHED, both, [...both, "shop.0001_squashed"])).toMatchObject({ ahead: ["shop.0001_squashed"] });
   });
 
+  it("takes two that got the same name on two branches for two migrations, but not for a comment", async () => {
+    const own = (day: number, body = "") => ({ ...INIT, "shop/migrations/0002_add_price.py": `${made(day)}${body}` });
+    const both = [ONE, "shop.0002_add_price"];
+
+    expect(await judge(own(2), own(3, "\n    # Why\n"), both, both)).toMatchObject({ state: "in_sync" });
+
+    expect(await judge(own(2), own(3, "    atomic = False\n"), both, both)).toMatchObject({
+      ahead: [expect.stringContaining("shop.0002_add_price (not the same file: ")],
+      pending: [],
+      promotable: false,
+    });
+  });
+
+  it("compares what each tenant ran, when those have a schema of their own", async () => {
+    const rows = (...tenants: string[]) => [ONE, ...tenants.map((tenant) => `${tenant}:${ONE}`)];
+
+    expect(await judge(INIT, INIT, rows("acme"), rows("acme"))).toMatchObject({ state: "in_sync" });
+    expect(await judge(INIT, INIT, rows("acme"), rows())).toMatchObject({ promotable: false });
+  });
+
+  it("holds back the first migration of a project", async () => {
+    expect(await judge({}, INIT, [AUTH], [AUTH, ONE])).toMatchObject({ ahead: [ONE], promotable: false });
+    expect(await adapter.hasMigrationsSource(await repo({}))).toBe(true);
+  });
+
   it("is unknown when the base can't be read", async () => {
     const root = await repo(INIT);
     const context = { connector: connect({ own: [] }), migrations: adapter, naming: { baseDbName: "base" } };
@@ -217,20 +268,24 @@ describe("finding a Django project", () => {
     expect(await findDjangoPath(root)).toBeNull();
   });
 
-  it("needs migrations and Django in that file, and settings that don't name another database", async () => {
-    const root = await repo({ ...INIT, "shopsite/settings.py": SETTINGS });
+  it("needs Django in that file, and settings that don't name another database", async () => {
+    const root = await repo({ "shopsite/settings.py": SETTINGS });
     const settings = (text: string) => writeFile(join(root, "shopsite/settings.py"), text);
 
     expect(await isDjangoProject(root, ".")).toBe(true);
     await settings("# env\nENGINE = 'django.db.backends.sqlite3'\n");
     expect(await isDjangoProject(root, ".")).toBe(false);
-    await settings("ENGINE = os.environ.get('ENGINE', 'django.db.backends.sqlite3')\n");
-    expect(await isDjangoProject(root, ".")).toBe(true);
-    await rm(join(root, "shop"), { recursive: true });
-    expect(await isDjangoProject(root, ".")).toBe(false);
+
+    for (const text of [
+      "ENGINE = os.environ.get('ENGINE', 'django.db.backends.sqlite3')\n",
+      "'django.db.backends.sqlite3'\nfrom .local import *\n",
+    ]) {
+      await settings(text);
+      expect(await isDjangoProject(root, ".")).toBe(true);
+    }
 
     // Flask's old scripts have that name too.
-    expect(await isDjangoProject(await repo({ ...INIT, "manage.py": "from flask_script import Manager\n" }), ".")).toBe(false);
+    expect(await isDjangoProject(await repo({ "manage.py": "from flask_script import Manager\n" }), ".")).toBe(false);
     expect(await isDjangoProject(root, "gone")).toBe(false);
   });
 });

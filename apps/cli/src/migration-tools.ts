@@ -34,10 +34,11 @@ interface Tool {
   telltales: string[];
 }
 
-export type FolderTool = "alembic" | "django" | "drizzle" | "prisma7" | "prisma8";
-
-/** The first that a repo has is the one that is checked. */
-export const TOOLS: Record<FolderTool, Tool> = {
+/**
+ * The first that a repo has is the one that is checked. What else a new one needs: an adapter in core with its table in `data-diff.ts`, a place in
+ * `migration-factory.ts` and `package-dir.ts` of node, and here its settings in `detectMigration` and its tables in `migration-logs.ts`.
+ */
+const ALL = {
   prisma8: { command: "prisma", find: findPrisma8MigrationsPath, label: "Prisma 8", telltales: ["migration.json"] },
   prisma7: {
     command: "prisma",
@@ -62,7 +63,14 @@ export const TOOLS: Record<FolderTool, Tool> = {
   },
   // Last: the folder of its program has the whole project in it, also what is another tool's.
   django: { command: "django", find: findDjangoPath, hasRun: hasDjangoTable, label: "Django", telltales: [DJANGO_PROGRAM] },
-};
+} satisfies Record<string, Tool>;
+
+export type FolderTool = keyof typeof ALL;
+
+export const TOOLS: Record<FolderTool, Tool> = ALL;
+
+/** How a message names all of them. */
+export const TOOL_NAMES = "Prisma, Drizzle, Alembic or Django";
 
 export const FOLDER_TOOLS = Object.keys(TOOLS) as FolderTool[];
 
@@ -118,9 +126,9 @@ async function isForOtherDatabase(root: string, path: string, entries: DirEntry[
   return false;
 }
 
-/** `list` for a search after migrations in the checkout at `root`: a folder of them that is for another database than Postgres looks empty. */
+/** `list` for a search after migrations in the checkout at `root`: a folder of them that is for another database than Postgres looks empty. `projects`: what is known already of Django, to share between lists. */
 export const listForPostgres =
-  (root: string, list: ListDirEntries): ListDirEntries =>
+  (root: string, list: ListDirEntries, projects = new Map<string, Promise<boolean>>()): ListDirEntries =>
   async (path) => {
     const entries = await list(path);
 
@@ -128,8 +136,14 @@ export const listForPostgres =
       return [];
     }
 
+    if (!entries.some(({ name }) => name === DJANGO_PROGRAM)) {
+      return entries;
+    }
+
+    const isProject = projects.get(path) ?? isDjangoProject(root, relative(root, path) || ".");
+
+    projects.set(path, isProject);
+
     // The folder of Django's program has other things in it, so only that one goes.
-    return entries.some(({ name }) => name === DJANGO_PROGRAM) && !(await isDjangoProject(root, relative(root, path) || "."))
-      ? entries.filter(({ name }) => name !== DJANGO_PROGRAM)
-      : entries;
+    return (await isProject) ? entries : entries.filter(({ name }) => name !== DJANGO_PROGRAM);
   };

@@ -18,6 +18,7 @@ import { promoteRequest } from "@branchkit/node/origin-migrations";
 import { type CliContext, migrationsProblem } from "../context";
 import { type BranchDiff, compareWithBase } from "../diff";
 import { migrationFolders } from "../migration-folders";
+import { TOOL_NAMES } from "../migration-tools";
 import { escapedLines, formatAge, plural } from "../output/text";
 import { assertStillOn } from "./branch-db";
 
@@ -85,7 +86,7 @@ export async function planPromote(
   });
 
   if (!ctx.migrations.guardsPromote) {
-    notes.push("warning: no Prisma, Drizzle, Alembic or Django migrations found, so nothing checks that its schema fits the main checkout");
+    notes.push(`warning: no ${TOOL_NAMES} migrations found, so nothing checks that its schema fits the main checkout`);
   }
 
   const question = `This REPLACES ${naming.baseDbName} with a copy of ${source} and disconnects its clients. ${naming.baseDbName} is backed up first.`;

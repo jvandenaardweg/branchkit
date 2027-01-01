@@ -63,7 +63,10 @@ function worksOf(rows: TreeDb[], { dbs, naming, work }: Known): Map<string, Bran
  * random number, and some projects put the day before that: `2026_12_01-27594b0185f6_add_price`. Django has its app first: `shop.0002_add_price`.
  */
 const migrationText = (name: string): string =>
-  name.replace(/^(?:\w+\.(?=\d{4}_))?(?:(?:\d+[_-]+)*[\da-f]{12}|\d+(?:T\d+)?)[_-]+/, "").replaceAll(/[_-]+/g, " ");
+  name
+    .replace(/ \(.*\)$/, "")
+    .replace(/^(?:\w+\.(?=\d{4}_))?(?:(?:\d+[_-]+)*[\da-f]{12}|\d+(?:T\d+)?)[_-]+/, "")
+    .replaceAll(/[_-]+/g, " ");
 
 /** What stands for a migration whose name isn't known: a hash of what is in it, or of what it leads to, or the number that Alembic gave it. */
 const isHash = (name: string): boolean => /^(?:(?:sha256:)?[\da-f]{32,}|[\da-f]{12})$/i.test(name);
