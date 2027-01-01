@@ -104,9 +104,10 @@ branchkit run -- mix ecto.migrate
 `branchkit new` looks through all env files of your worktree, also those of packages in a monorepo. Every setting that leads
 to your dev database, or to the database of another branch, then leads to the database of this branch.
 
-In the files that are there, it goes by the value and not by the name. So it finds a URL under any name, and also separate
-parts such as `PGDATABASE` or `DB_NAME`. Only for a new env file does it need [the name of your
-variable](settings.md#when-your-app-reads-another-variable). Passwords, parameters, quotes and comments stay as they are.
+In the files that are there, it goes by the value and not by the name. So it finds a URL under any name, a connection string
+that is written as `host=localhost dbname=shop_dev`, and separate parts such as `PGDATABASE` or `DB_NAME`. Only for a new env
+file does it need [the name of your variable](settings.md#when-your-app-reads-another-variable). Passwords, parameters, quotes
+and comments stay as they are.
 
 A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
 But [`run` overrides `.env.test`](#tests-with-their-own-database).
@@ -135,6 +136,10 @@ stays as it is. Nothing else comes along, such as the key of another service.
 What is in your `.env` goes in the worktree's `.env`, because your app looks for it there. These lines hold your password, so
 `new` copies them only to a file that git ignores. Nothing is copied from or to an `.envrc`: there it writes only the name of
 the database.
+
+A connection string that is written as `host=localhost dbname=shop_dev` comes along too, whole and under its own name, with
+the database of this branch in it. It goes in the worktree's `.env` when git ignores that file, and otherwise in the env file
+that gets `DATABASE_URL`. That can be an `.envrc`.
 
 ### Files that it doesn't write
 
@@ -167,9 +172,9 @@ without `run`.
 Next to your own variable, they set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, as far as the URL says them.
 If the URL asks for encryption or turns it off, they also set `PGSSLMODE` and the variables for the certificates.
 
-These `PG…` variables can get in the way of a setting of yours, such as another `PGDATABASE` in `.env.test`, or a second URL
-without a role or without `sslmode`. Then `run` and `env` leave all of them out. Only a command that is `psql` or `pg_dump`
-itself always gets them.
+These `PG…` variables can get in the way of a setting of yours, such as another `PGDATABASE` in `.env.test`, or a second
+connection string without a role or without `sslmode`. Then `run` and `env` leave all of them out. Only a command that is
+`psql` or `pg_dump` itself always gets them.
 
 `run` also sets `PGAPPNAME`, unless you did, and it passes on the exit code of your command.
 

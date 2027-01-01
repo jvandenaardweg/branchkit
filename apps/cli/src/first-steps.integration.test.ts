@@ -243,6 +243,35 @@ suite("the first commands in a project", () => {
       expect((await at(repo, "init", "--yes", "--no-snapshot")).out).not.toContain("The base is");
     }, 60_000);
 
+    it("init finds the base in a connection string of keywords, and each checkout gets its own database in it", async () => {
+      const { hostname, password, port, username } = new URL(uriFor("shop_development"));
+      const dsn = (db: string): string => `LIBPQ_DSN="host=${hostname} port=${port} user=${username} password=${password} dbname=${db}"\n`;
+
+      write(join(repo, ".env"), `APP_NAME=Shop\n${dsn("shop_development")}`);
+      const { code, out } = await at(repo, "init", "--yes", "--no-snapshot");
+
+      expect(code).toBe(0);
+      expect(out).toMatch(/^The base is shop_development, found by LIBPQ_DSN in \.env\n/);
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "DATABASE_URL" }, url: uriFor("shop_development") });
+
+      // A worktree that has no env file yet gets the line as the project has it, in the one file.
+      const path = worktree();
+      const made = await at(path, "new");
+
+      expect(made).toMatchObject({ code: 0, err: expect.stringContaining(`.env: LIBPQ_DSN → ${SALE}`) });
+      expect(read(path, ".env")).toBe(`${url(SALE)}${dsn(SALE)}`);
+
+      // What a command is started with leads there too.
+      const ran = await shop.cli(["--worktree", path, "run", "--", process.execPath, "-e", "0"]);
+
+      expect(ran.err).toContain(`runs on ${SALE} (LIBPQ_DSN, DATABASE_URL, PGDATABASE)`);
+
+      // A branch in the primary checkout changes the name in the line that is there.
+      git(repo, "switch", "-q", "-c", "fix-tax");
+      expect((await at(repo, "new")).code).toBe(0);
+      expect(read(repo, ".env")).toBe(`APP_NAME=Shop\n${dsn("shop_dev_fix_tax")}`);
+    }, 60_000);
+
     it("a worktree gets the parts where the app reads them, also after a branch in the primary checkout", async () => {
       write(join(repo, ".env"), parts("shop_development"));
       expect((await at(repo, "init", "--yes", "--no-snapshot")).code).toBe(0);
