@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
+import { writeFiles } from "@branchkit/core/testing/write-files";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { savedSettingsOnly } from "./checkout-settings";
@@ -221,6 +222,37 @@ describe("detectMigration", () => {
       rmSync(join(root, "app", "alembic.ini"));
       writeFileSync(join(root, "alembic.ini"), "sqlalchemy.url = sqlite:///shop.db\n");
       expect(await detectMigration(root)).toEqual({ type: "none" });
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
+  it("finds Django by its manage.py, at the top or in a folder, and only when nothing else is there", async () => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
+    try {
+      execFileSync("git", ["init", "-q", root]);
+
+      const files = (at: string) => ({
+        [`${at}manage.py`]: "import django\n",
+        [`${at}shop/migrations/0001_initial.py`]: "class Migration:\n",
+      });
+
+      await writeFiles(root, files("api/"));
+      const found = { command: "python manage.py migrate", migrationsPath: "api", type: "django" } as const;
+
+      expect(migrationToolName(found)).toBe("Django");
+      expect(await detectMigration(root)).toEqual(found);
+      expect(await detectMigration(root, "api")).toEqual(found);
+      await writeFiles(root, files(""));
+      expect(await detectMigration(root)).toEqual({ ...found, migrationsPath: "." });
+      expect(await detectMigration(root, ".")).toEqual({ ...found, migrationsPath: "." });
+      expect(await detectMigration(root, "api")).toEqual(found);
+
+      await writeFiles(root, { "shopsite/settings.py": "ENGINE = 'django.db.backends.sqlite3'\n" });
+      expect(await detectMigration(root, ".")).toEqual({ type: "none" });
+      await writeFiles(root, { "api/drizzle/meta/_journal.json": "{}" });
+      expect(await detectMigration(root)).toEqual({ migrationsPath: "api/drizzle", type: "drizzle" });
     } finally {
       rmSync(root, { recursive: true });
     }

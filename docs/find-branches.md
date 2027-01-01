@@ -122,7 +122,7 @@ If there is nothing either, it says `no unmerged commits`.
 
 ## See which branch is missing a migration
 
-With Prisma (7 and 8), Drizzle and Alembic, the last column of `branchkit ls` compares the migrations of each database with your main
+With Prisma (7 and 8), Drizzle, Alembic and Django, the last column of `branchkit ls` compares the migrations of each database with your main
 branch:
 
 | It says | What it means |
@@ -139,8 +139,8 @@ and run your migrations as you always do, on the database of the branch:
 branchkit run -- npx prisma migrate dev
 ```
 
-Prisma 8 and Drizzle have [other commands](prisma-and-drizzle.md#get-the-migration-on-your-other-branches), and so does
-[Alembic](alembic.md#get-the-migration-on-your-other-branches). Those pages also say what to do when both branches have a
+Prisma 8 and Drizzle have [other commands](prisma-and-drizzle.md#get-the-migration-on-your-other-branches), and so do
+[Alembic](alembic.md#get-the-migration-on-your-other-branches) and [Django](django.md#get-the-migration-on-your-other-branches). Those pages also say what to do when both branches have a
 migration. With another migration tool, this column stays empty, and [some other
 commands do less](prisma-and-drizzle.md).
 

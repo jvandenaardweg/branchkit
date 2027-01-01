@@ -1,10 +1,11 @@
 import type { MigrationAdapter, RefTreeReader } from "@branchkit/core/adapters/adapter";
+import { namesBeside } from "@branchkit/core/worktree-migrations";
 import type { PromoteRequest } from "@branchkit/core/worktree-ops";
 
-import { defaultBranchRef, findMainBranch, lastFetchAt, listTreeDirectories, listTreeEntries, readTreeFile } from "./git";
+import { defaultBranchRef, findMainBranch, lastFetchAt, listTreeDirectories, listTreeEntries, listTreeFiles, readTreeFile } from "./git";
 import { readWorktreeIdentity } from "./worktree-link";
 
-const reader: RefTreeReader = { listTreeDirectories, listTreeEntries, readTreeFile };
+const reader: RefTreeReader = { listTreeDirectories, listTreeEntries, listTreeFiles, readTreeFile };
 
 export interface OriginMigrations {
   /** Origin's default branch (e.g. "origin/main"), or null when unresolvable. */
@@ -31,10 +32,8 @@ export async function resolveOriginMigrations(adapter: MigrationAdapter, mainWor
     return UNRESOLVED;
   }
 
-  const [origin, mainBranch] = await Promise.all([
-    resolveOrigin(adapter, mainWorktreePath).catch(() => UNRESOLVED),
-    resolveMainBranch(adapter, mainWorktreePath),
-  ]);
+  const reading = resolveMainBranch(adapter, mainWorktreePath);
+  const [origin, mainBranch] = await Promise.all([resolveOrigin(adapter, mainWorktreePath, reading).catch(() => UNRESOLVED), reading]);
 
   return { ...origin, mainBranch };
 }
@@ -54,16 +53,26 @@ export async function promoteRequest(
   return { defaultBranch, mainBranch, mainWorktreePath, originMigrations: migrations, source, worktreePath };
 }
 
-async function resolveOrigin(adapter: MigrationAdapter, mainWorktreePath: string): Promise<OriginMigrations> {
+async function resolveOrigin(
+  adapter: MigrationAdapter,
+  mainWorktreePath: string,
+  mainBranch: Promise<OriginMigrations["mainBranch"]>
+): Promise<OriginMigrations> {
   const [defaultBranch, lastFetchedAt] = await Promise.all([defaultBranchRef(mainWorktreePath), lastFetchAt(mainWorktreePath)]);
 
   if (!defaultBranch) {
     return { ...UNRESOLVED, lastFetchedAt };
   }
 
-  const migrations = await adapter.listMigrationsOnRef(reader, mainWorktreePath, defaultBranch);
+  const main = await mainBranch;
 
-  return { defaultBranch, lastFetchedAt, migrations };
+  const [migrations, contents = {}, mainContents = {}] = await Promise.all([
+    adapter.listMigrationsOnRef(reader, mainWorktreePath, defaultBranch),
+    adapter.readContents?.(mainWorktreePath, { reader, ref: defaultBranch }),
+    main ? main.contents : adapter.readContents?.(mainWorktreePath),
+  ]);
+
+  return { defaultBranch, lastFetchedAt, migrations: namesBeside(migrations, contents, mainContents) };
 }
 
 /**
@@ -79,13 +88,18 @@ export async function resolveMainBranch(adapter: MigrationAdapter, mainWorktreeP
 
   const main = await findMainBranch(mainWorktreePath);
 
-  const [migrations, lacksUpgrade] = main
-    ? await Promise.all([
-        // oxlint-disable-next-line branchkit/no-error-as-empty -- as above: nothing counts as merged then
-        adapter.listMigrationsOnRef(reader, mainWorktreePath, main.ref).catch(() => []),
-        adapter.lacksUpgrade?.(mainWorktreePath, { reader, ref: main.ref }),
-      ])
-    : [[]];
+  if (!main) {
+    return { migrations: [], name: "main" };
+  }
 
-  return { lacksUpgrade, migrations, name: main?.name ?? "main" };
+  const on = { reader, ref: main.ref };
+
+  const [[migrations, contents], lacksUpgrade] = await Promise.all([
+    Promise.all([adapter.listMigrationsOnRef(reader, mainWorktreePath, main.ref), adapter.readContents?.(mainWorktreePath, on)]).catch(
+      (): [string[]] => [[]]
+    ),
+    adapter.lacksUpgrade?.(mainWorktreePath, on),
+  ]);
+
+  return { contents, lacksUpgrade, migrations, name: main.name };
 }

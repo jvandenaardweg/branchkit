@@ -32,6 +32,8 @@ export interface RefTreeReader {
   listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   /** Also the files, for a tool that has no folder for each migration. */
   listTreeEntries(repoDir: string, ref: string, treePath: string): Promise<string[]>;
+  /** Every file below it, as a path from the top of the repo. */
+  listTreeFiles(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
 }
 
@@ -79,6 +81,16 @@ export interface PromoteTarget {
   lacksUpgrade: boolean;
   /** The migrations of that branch. */
   migrations: string[];
+}
+
+/** What a database ran that no checkout has a file of, each in the order in which it ran. */
+export interface WithoutFile {
+  /** Of the project itself, and a later one of the same app has its file: somebody removed it, such as after squashing. */
+  deleted: string[];
+  /** Of an app without files in the repo. */
+  packages: string[];
+  /** Of the project itself, and the last of its app: some other branch has the file. */
+  unmerged: string[];
 }
 
 export interface MigrationAdapter {
@@ -136,6 +148,13 @@ export interface MigrationAdapter {
    * to refuse the latter instead of failing open.
    */
   hasMigrationsSource(worktreeDir: string): Promise<boolean>;
+  /** Of `applied`, those without a file in `known`. Only there for a tool that also notes the migrations of packages, whose files are not in the repo. */
+  withoutFile?(applied: readonly string[], known: readonly string[]): WithoutFile;
+  /**
+   * What tells by its name whether two migrations are the same: a hash of what is in each of those of the checkout at `repoDir`, or of those
+   * `on` a git ref of it. Only there for a tool that numbers them, so that two branches can give one name to two.
+   */
+  readContents?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<Record<string, string>>;
   /** The migration `name` in the first of the checkouts `dirs` that has it; null when none has. */
   locate?(dirs: readonly string[], name: string): Promise<LocatedMigration | null>;
   /**
@@ -154,7 +173,7 @@ export interface MigrationAdapter {
    */
   lacksUpgrade?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean>;
   /** Whose config says in which folder {@link migrateCommand} runs. That of Prisma when it is not there. */
-  readonly commandTool?: "alembic";
+  readonly commandTool?: "alembic" | "django";
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

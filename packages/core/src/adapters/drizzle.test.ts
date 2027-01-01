@@ -702,6 +702,7 @@ describe("DrizzleMigrationAdapter.listMigrationsOnRef", () => {
     const adapter = new DrizzleMigrationAdapter("drizzle");
 
     const reader: RefTreeReader = {
+      listTreeFiles: () => Promise.resolve([]),
       listTreeEntries: () => Promise.resolve([]),
       listTreeDirectories: () => Promise.resolve(["meta"]),
       readTreeFile: (repoDir, ref, filePath) => {
@@ -727,6 +728,7 @@ describe("DrizzleMigrationAdapter.listMigrationsOnRef", () => {
     const adapter = new DrizzleMigrationAdapter("drizzle");
 
     const reader: RefTreeReader = {
+      listTreeFiles: () => Promise.resolve([]),
       listTreeEntries: () => Promise.resolve([]),
       listTreeDirectories: () => Promise.resolve([]),
       readTreeFile: () => Promise.resolve(null),

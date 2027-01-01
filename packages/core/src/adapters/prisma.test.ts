@@ -89,6 +89,7 @@ describe("PrismaMigrationAdapter.listMigrationsOnRef", () => {
     let readTreeFileCalled = false;
 
     const reader: RefTreeReader = {
+      listTreeFiles: () => Promise.resolve([]),
       listTreeEntries: () => Promise.resolve([]),
       listTreeDirectories: (repoDir, ref, treePath) => {
         expect(repoDir).toBe("/repo");
@@ -158,6 +159,7 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
 
     const reader: RefTreeReader = {
       listTreeDirectories: async () => [...names, "0x_notes"],
+      listTreeFiles: () => Promise.resolve([]),
       listTreeEntries: async () => [],
       readTreeFile: async () => null,
     };

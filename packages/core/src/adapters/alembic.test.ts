@@ -191,6 +191,7 @@ describe("the migrations on a ref", () => {
 
     const reader: RefTreeReader = {
       listTreeDirectories: () => Promise.resolve([]),
+      listTreeFiles: () => Promise.resolve([]),
       listTreeEntries: (_repo, _ref, path) =>
         Promise.resolve(path === "alembic/versions" ? [`${INIT}.py`, `${SALE}.py`, "gone.py", "__init__.py", "notes.md"] : []),
       readTreeFile: (_repo, _ref, path) => {

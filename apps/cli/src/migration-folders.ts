@@ -7,28 +7,12 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, join, posix, relative } from "node:path";
 
 import { type DirEntry, type ListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
-import { ALEMBIC_TEMPLATE, findAlembicPath, hasAlembicTable } from "@branchkit/core/adapters/alembic";
-import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
-import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
-import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
+import { DJANGO_PROGRAM } from "@branchkit/core/adapters/django";
 import { askGit } from "@branchkit/node/git";
 import { alembicConfigs } from "@branchkit/node/package-dir";
 
-import { type CliContext, listForPostgres } from "./context";
-
-/**
- * What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, Drizzle's journal, or its snapshots since 1.0, and
- * Alembic's template beside its migrations.
- */
-const TELLTALES = [
-  "migration_lock.toml",
-  "migration.sql",
-  "migration.json",
-  "_journal.json",
-  "snapshot.json",
-  ALEMBIC_TEMPLATE,
-  "versions/*.py",
-];
+import type { CliContext } from "./context";
+import { FOLDER_TOOLS, type FolderTool, listForPostgres, toolOf, TOOLS } from "./migration-tools";
 
 /** The directories that `files` are in, listed as from disk. */
 function listing(root: string, files: string[]): ListDirEntries {
@@ -48,28 +32,24 @@ function listing(root: string, files: string[]): ListDirEntries {
 /** A folder with migrations, relative to the top of the checkout. */
 export interface MigrationFolder {
   path: string;
-  tool: "alembic" | "drizzle" | "prisma7" | "prisma8";
+  tool: FolderTool;
 }
 
-const FINDS = [
-  { find: findPrisma8MigrationsPath, tool: "prisma8" },
-  { find: findPrismaMigrationsPath, tool: "prisma7" },
-  { find: findDrizzleMigrationsPath, tool: "drizzle" },
-  { find: findAlembicPath, tool: "alembic" },
-] as const;
-
 async function foldersAt(root: string): Promise<MigrationFolder[]> {
-  const patterns = TELLTALES.map((name) => `:(glob)**/${name}`);
+  const patterns = FOLDER_TOOLS.flatMap((tool) => TOOLS[tool].telltales).map((name) => `:(glob)**/${name}`);
   const listed = await askGit(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns);
   // Without those in a hidden folder, and those that were deleted: git lists them until that is committed.
   let files = (listed ?? "").split("\0").filter((file) => file !== "" && !/(^|[/])[.]/.test(file) && existsSync(join(root, file)));
   const folders: MigrationFolder[] = [];
-  const list = (): ListDirEntries => listForPostgres(root, listing(root, files));
+  const projects = new Map<string, Promise<boolean>>();
+  const list = (): ListDirEntries => listForPostgres(root, listing(root, files), projects);
 
-  for (const { find, tool } of FINDS) {
+  for (const tool of FOLDER_TOOLS) {
+    const { find } = TOOLS[tool];
+
     // Each finds the first one only: look again without that, until there is none left.
     for (let found = await find(root, list(), true); found !== null; found = await find(root, list(), true)) {
-      const inside = `${found}/`;
+      const inside = tool === "django" ? posix.join(found, DJANGO_PROGRAM) : `${found}/`;
 
       folders.push({ path: found, tool });
       files = files.filter((file) => !file.startsWith(inside));
@@ -120,30 +100,41 @@ interface MigrationFolders {
 }
 
 /**
- * `folders` without those of Alembic, when the project goes by another tool and none of `databases` has a table of it: then they are for the
- * database of another program.
+ * `folders` without those of a tool such as Alembic, when the project goes by another one and none of `databases` has its table: then they are
+ * for the database of another program. A database that can't be read counts as having it.
  */
-export async function withoutUnusedAlembic(
-  { ctx, migration }: Pick<CliContext, "ctx" | "migration">,
+export async function withoutUnused(
+  { ctx: { connector }, migration }: Pick<CliContext, "ctx" | "migration">,
   folders: MigrationFolder[],
   databases: string[]
 ): Promise<MigrationFolder[]> {
-  const isUnused =
-    !["alembic", "none"].includes(migration.type) && folders.some(({ tool }) => tool === "alembic") && !(await usesAlembic(ctx, databases));
+  if (migration.type === "none") {
+    return folders;
+  }
 
-  return isUnused ? folders.filter(({ tool }) => tool !== "alembic") : folders;
-}
+  const own = toolOf(migration);
 
-/** Whether one of `databases` has a table of Alembic. One that can't be read counts as having it. */
-async function usesAlembic({ connector }: CliContext["ctx"], databases: string[]): Promise<boolean> {
-  const found = await Promise.all(databases.map((name) => hasAlembicTable(connector, name).catch(() => true)));
+  const isUnused = async (tool: FolderTool): Promise<boolean> => {
+    const { hasRun } = TOOLS[tool];
 
-  return found.includes(true);
+    if (tool === own || hasRun === undefined) {
+      return false;
+    }
+
+    const ran = await Promise.all(databases.map((name) => hasRun(connector, name).catch(() => true)));
+
+    return !ran.includes(true);
+  };
+
+  const tools = [...new Set(folders.map(({ tool }) => tool))];
+  const unused = await Promise.all(tools.map(isUnused));
+
+  return folders.filter(({ tool }) => !unused[tools.indexOf(tool)]);
 }
 
 /**
  * The folder whose migrations are checked, and those that are not: in the primary checkout, or in the one at `worktreePath`. `databases`: as
- * in {@link withoutUnusedAlembic}.
+ * in {@link withoutUnused}.
  */
 export async function migrationFolders(
   { ctx, mainWorktreeRoot, migration }: Pick<CliContext, "ctx" | "mainWorktreeRoot" | "migration">,
@@ -156,7 +147,7 @@ export async function migrationFolders(
 
   const checked = new Set([migration.migrationsPath, "prisma7MigrationsPath" in migration ? migration.prisma7MigrationsPath : undefined]);
   const roots = [...new Set([mainWorktreeRoot, worktreePath])];
-  const folders = await withoutUnusedAlembic({ ctx, migration }, await foldersIn(roots), databases);
+  const folders = await withoutUnused({ ctx, migration }, await foldersIn(roots), databases);
   const alembic = [...new Set(folders.filter(({ tool }) => tool === "alembic").map(({ path }) => path))];
   const beside = await Promise.all(roots.flatMap((root) => alembic.map((folder) => alembicVersionsBeside(root, folder))));
   const found = [...folders.map(({ path }) => path), ...beside.flat()];

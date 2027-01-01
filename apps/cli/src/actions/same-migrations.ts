@@ -9,6 +9,7 @@ import { type CliContext, mainBranch, primaryOnBase } from "../context";
 import { compareHistories, type Lacked } from "../diff";
 import type { MigrationFolder } from "../migration-folders";
 import type { MigrationLogs } from "../migration-logs";
+import { TOOLS } from "../migration-tools";
 import { inDoubleQuotes, quoted } from "../output/text";
 import type { Place } from "./merge";
 
@@ -29,26 +30,27 @@ interface Side {
  * Where in `checkout` to run the command of a migration: where the config of its tool is. `dirs`: the checkouts that say that, as `checkout`
  * can lack the folder until the code is merged.
  */
-function whereToRun({ folder, name }: Lacked, checkout: string, dirs: string[], folders: MigrationFolder[]): string {
-  if (folder === undefined) {
+function whereToRun(name: string, folder: string | false | null, checkout: string, dirs: string[], folders: MigrationFolder[]): string {
+  if (!folder) {
     return `in the package of ${checkout} that ${name} comes from`;
   }
 
   const root = checkoutWith(dirs, folder) as string;
-  const tool = folders.find(({ path }) => path === folder)?.tool;
 
-  const find = (path: string): ReturnType<typeof commandDir> =>
-    commandDir(root, path, tool === "drizzle" || tool === "alembic" ? tool : "prisma");
+  const own = folders.filter(({ path }) => path === folder);
+  const [command] = own.map(({ tool }) => TOOLS[tool].command);
+
+  const find = (path: string): ReturnType<typeof commandDir> => commandDir(root, path, command);
 
   const { configs, dir } = find(folder);
 
   // Prisma can do without one. Where the config of Drizzle is, nothing else tells.
-  if (tool === "drizzle" && configs === 0) {
+  if (command === "drizzle" && configs === 0) {
     return `in the folder of ${checkout} with the Drizzle config of ${folder}`;
   }
 
   const isShared = folders.some(
-    ({ path, tool: other }) => other === tool && path !== folder && existsSync(join(root, path)) && find(path).dir === dir
+    ({ path, tool }) => own.some((one) => one.tool === tool) && path !== folder && existsSync(join(root, path)) && find(path).dir === dir
   );
 
   const option = configs === 0 ? "schema" : "config";
@@ -85,14 +87,18 @@ async function describeLacking(
   }
 
   /** The files of psql are relative to the top of the checkout. */
-  const placeOf = (one: Lacked): string => (byHand.has(one) ? `in ${checkout}` : whereToRun(one, checkout, dirs, folders));
+  const placeOf = (one: Lacked, folder: string | false | null): string =>
+    byHand.has(one) ? `in ${checkout}` : whereToRun(one.name, folder, checkout, dirs, folders);
 
   const commands = new Map(
     lacked.map((one) => {
       const command = byHand.get(one) ?? one.adapter.migrateCommand;
-      // Alembic only finds its config in the folder that the command runs in. The commands of the others are found from any.
-      const runsAnywhere = one.folder === undefined || one.adapter.commandTool !== "alembic";
-      const place = one.adapter === migrations && runsAnywhere ? here : placeOf(one);
+      // Alembic and Django only work from the folder of their config. The commands of the others are found from any.
+      const fromConfig = one.adapter.commandTool !== undefined;
+      // One of a package has no folder of its own.
+      const folder = one.folder ?? (fromConfig && one.adapter.migrationsRelativePath);
+      const runsAnywhere = !(folder && fromConfig);
+      const place = one.adapter === migrations && runsAnywhere ? here : placeOf(one, folder);
 
       return [`${command} ${place}`, { command, place }];
     })

@@ -460,7 +460,7 @@ describe("config", () => {
         saved: false,
         warnings: [
           `url in ${file} does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``,
-          "there are no Prisma, Drizzle or Alembic migrations for Postgres in db, which branchkit.json names as their folder",
+          "there are no Prisma, Drizzle, Alembic or Django migrations for Postgres in db, which branchkit.json names as their folder",
         ],
       });
 

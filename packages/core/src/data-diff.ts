@@ -14,6 +14,7 @@
  * catalog but are still defensively quoted via {@link quoteIdent}.
  */
 import { ALEMBIC_VERSION_TABLE } from "./adapters/alembic";
+import { DJANGO_MIGRATIONS_TABLE } from "./adapters/django";
 import { DRIZZLE_MIGRATIONS_TABLE } from "./adapters/drizzle";
 import { PRISMA_MIGRATIONS_TABLE } from "./adapters/prisma";
 import { PRISMA_8_SCHEMA, PRISMA_8_TABLES } from "./adapters/prisma-8";
@@ -33,7 +34,7 @@ const PK_LIST_CAP = 5000;
  * diff's story (and promote is already guarded on it), so their rows would only
  * pollute the "base rows will be lost" headline.
  */
-const EXCLUDED_TABLE_NAMES = new Set([ALEMBIC_VERSION_TABLE, PRISMA_MIGRATIONS_TABLE, DRIZZLE_MIGRATIONS_TABLE]);
+const EXCLUDED_TABLE_NAMES = new Set([ALEMBIC_VERSION_TABLE, DJANGO_MIGRATIONS_TABLE, PRISMA_MIGRATIONS_TABLE, DRIZZLE_MIGRATIONS_TABLE]);
 
 /** Whether a table is a migration tool's own: one of {@link EXCLUDED_TABLE_NAMES}, or Prisma 8's, which are told by their schema. */
 export const isBookkeepingTable = ({ schema, table }: DataDiffTableRef): boolean =>

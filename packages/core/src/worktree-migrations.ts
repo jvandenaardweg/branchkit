@@ -175,15 +175,19 @@ export function assessMigrationStatus({
 export interface MigrationReference {
   /**
    * What is committed on the main branch, when the primary checkout has a branch with a database of its own checked
-   * out: its files are that branch's then. Null or absent when they are what the base goes by. `lacksUpgrade`: as the adapter's.
+   * out: its files are that branch's then. Null or absent when they are what the base goes by. `contents` and `lacksUpgrade`: as the adapter has them.
    */
-  mainBranch?: { lacksUpgrade?: boolean; migrations: string[]; name: string } | null;
+  mainBranch?: { contents?: Record<string, string>; lacksUpgrade?: boolean; migrations: string[]; name: string } | null;
   /** What is on the primary checkout's disk, for a caller that has read it: the same for every worktree. */
   mainOnDisk?: string[];
   mainWorktreePath: string | null;
   /** Migration names committed on origin's default branch (as last fetched); null/undefined when unresolvable. */
   originMigrations?: string[] | null;
 }
+
+/** `names`, where one of `own` that has something else in it than in `main` counts as another migration. */
+export const namesBeside = (names: string[], own: Record<string, string>, main: Record<string, string>): string[] =>
+  names.map((name) => (name in own && name in main && own[name] !== main[name] ? `${name} (not the same file: ${own[name]})` : name));
 
 /**
  * Read what is applied in `database` (null: there is none) and what is on disk in its worktree, and judge that: for the
@@ -199,23 +203,36 @@ export async function readMigrationStatus(
   // The primary checkout first: what `mainOnDisk` and the others have is named as it is there.
   const journalDirs = mainWorktreePath === null ? [worktreePath] : [mainWorktreePath, worktreePath];
 
-  const [main, lacksUpgrade = false] = await Promise.all([
+  const [inCode, lacksUpgrade = false, worktreeOnDisk, ownContents = {}, mainContents = {}] = await Promise.all([
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
     mainBranch ? mainBranch.lacksUpgrade : mainWorktreePath !== null && migrations.lacksUpgrade?.(mainWorktreePath),
-  ]);
-
-  const onto = { baseDbName: naming.baseDbName, lacksUpgrade, migrations: main };
-
-  const [applied, worktreeOnDisk] = await Promise.all([
-    database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs, onto),
     migrations.listOnDiskMigrations(worktreePath, journalDirs[0]),
+    migrations.readContents?.(worktreePath),
+    mainBranch ? mainBranch.contents : migrations.readContents?.(journalDirs[0]),
   ]);
+
+  const onto = { baseDbName: naming.baseDbName, lacksUpgrade, migrations: inCode };
+
+  const [applied, onBase] = await Promise.all([
+    database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs, onto),
+    migrations.withoutFile && migrations.listAppliedMigrations(connector, naming.baseDbName, journalDirs),
+  ]);
+
+  // Without those of the base, what a package added on this branch can't be told from what the base has too.
+  if (applied === null || onBase === null) {
+    return UNKNOWN_ASSESSMENT;
+  }
+
+  const beside = onBase && migrations.withoutFile?.(onBase, [...inCode, ...worktreeOnDisk]);
+  // Nobody can merge these, so they are never one that the branch lacks. And the base loses nothing when the branch has them too.
+  const onBoth = [...(beside?.deleted ?? []), ...(beside?.unmerged ?? [])].filter((name) => applied.includes(name));
+  const named = (names: string[]): string[] => namesBeside(names, ownContents, mainContents);
 
   return assessMigrationStatus({
-    applied,
-    mainOnDisk: main,
+    applied: named(applied),
+    mainOnDisk: [...inCode, ...(beside?.packages ?? []), ...onBoth],
     originMigrations: originMigrations ?? undefined,
-    worktreeOnDisk,
+    worktreeOnDisk: named(worktreeOnDisk),
   });
 }
 

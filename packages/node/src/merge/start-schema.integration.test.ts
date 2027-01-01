@@ -1163,6 +1163,23 @@ suite("the start of a branch, and migrations", () => {
     }
   });
 
+  it("stops when the command of a tool without SQL files runs more than the branch did", async () => {
+    const db = await create();
+    const ran = (name: string): string => `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`;
+
+    await db.run("base", ran("20260207000000_note"));
+    await db.run("branch", ran("20260207000000_note"));
+
+    await expect(
+      bringAlong(db, withoutSql(new PrismaMigrationAdapter(), runs(`${ran("20260207000000_note")}; ${ran("20260208000000_more")}`)))
+    ).rejects.toMatchObject({
+      code: "MIGRATIONS_FAILED",
+      message: expect.stringContaining(
+        `also ran 20260208000000_more on the data the branch began with, which ${db.names.branch} lacks. Run it there first, and on ${db.names.base}`
+      ),
+    });
+  });
+
   it("has a tool without SQL files run its own command", async () => {
     const db = await create();
     const sql = "ALTER TABLE orders ADD COLUMN note text; INSERT INTO _prisma_migrations (migration_name) VALUES ('20260207000000_note')";

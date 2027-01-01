@@ -83,6 +83,7 @@ Each page is about one thing. `branchkit help <command>` has the options of one 
 - [Env files](https://branchkit.dev/docs/env-files.md): how your app, migrations and tests get the right `DATABASE_URL`
 - [Prisma and Drizzle](https://branchkit.dev/docs/prisma-and-drizzle.md): run a migration on a branch, undo it, bring it to `main`, and what to do when two branches have one
 - [Alembic](https://branchkit.dev/docs/alembic.md): the same for Alembic and Flask-Migrate, and how to join two heads
+- [Django](https://branchkit.dev/docs/django.md): the same for Django, and what a merge does with the rows that Django makes itself
 - [Settings](https://branchkit.dev/docs/settings.md): `init`, sharing `branchkit.json` with a team, how the dev database is found
 - [Switch branches](https://branchkit.dev/docs/switch-branches.md): the git hook, and what to do when the app shows another branch's data
 - [Find a branch](https://branchkit.dev/docs/find-branches.md): what the words in `ls` mean, missing migrations, which database the app uses

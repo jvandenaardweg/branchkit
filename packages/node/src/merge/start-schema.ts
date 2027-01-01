@@ -215,7 +215,7 @@ function withoutKnown(missing: Missing[], notes: Note[]): Missing[] {
 
 /** Where the own command of a tool without SQL files runs in the checkout `dir`. */
 const cwdOf = ({ commandTool, migrationsRelativePath }: MigrationAdapter, dir: string): string =>
-  join(dir, commandDir(dir, migrationsRelativePath as string, commandTool ?? "prisma").dir);
+  join(dir, commandDir(dir, migrationsRelativePath as string, commandTool).dir);
 
 /** Refuses when the checkout has a migration that the branch's database lacks: the tool's own command would run that on the start too. */
 async function assertNoneAhead({ applied, history: { adapter } }: Missing, dir: string, branch: string): Promise<void> {
@@ -286,6 +286,7 @@ export async function migrateStart(
   /** Runs the tool's own command on the start. */
   const runCommand = async (client: Client, { applied, history: { adapter } }: Missing, several: boolean): Promise<void> => {
     const before = await readBefore(client);
+    const ranBefore = await listApplied(adapter, start.dbName);
 
     await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
 
@@ -300,7 +301,10 @@ export async function migrateStart(
     );
 
     await noteCommand(client, before, several);
-    const left = missingFrom(await listApplied(adapter, start.dbName), applied);
+    const ran = await listApplied(adapter, start.dbName);
+    const left = missingFrom(ran, applied);
+    // Such as those of a package that is newer in this checkout than what ran on the branch.
+    const more = missingFrom([...applied, ...ranBefore], ran);
 
     if (left.length > 0) {
       throw new RefusalError(
@@ -308,6 +312,13 @@ export async function migrateStart(
         {
           code: "MIGRATIONS_FAILED",
         }
+      );
+    }
+
+    if (more.length > 0) {
+      throw new RefusalError(
+        `${adapter.migrateCommand} also ran ${more.join(", ")} on the data the branch began with, which ${databases.branch} lacks. Run it there first, and on ${databases.base}`,
+        { code: "MIGRATIONS_FAILED" }
       );
     }
   };
