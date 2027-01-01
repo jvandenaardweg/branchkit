@@ -109,11 +109,6 @@ describe("nameRows", () => {
 
     expect(sale(null, { meta: recorded, migrations: ["20261201T0930_add_price", ...hashes] })?.text).toBe("add price");
     expect(sale(work("add-sale", ["First"]), { meta: recorded, migrations: hashes })?.text).toBe("First");
-
-    // Alembic's, without and with the day before it, and one of which the file is gone.
-    for (const name of ["27594b0185f6_add_price", "2026_12_01-27594b0185f6_add_price", "2026_12_01_0930-27594b0185f6_add_price"]) {
-      expect(sale(null, { meta: recorded, migrations: [name, "ca0b729065ad"] })?.text).toBe("add price");
-    }
   });
 
   it("says nothing of a fork by the migrations of the branch that it is a copy of", () => {

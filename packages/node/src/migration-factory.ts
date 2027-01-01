@@ -1,5 +1,4 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
-import { AlembicMigrationAdapter, type AlembicSettings } from "@branchkit/core/adapters/alembic";
 import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
@@ -12,10 +11,8 @@ export const prismaSchemaOf = (connectionString: string): string | undefined =>
   new URL(connectionString).searchParams.get("schema") || undefined;
 
 /** Build the migration adapter a project's config asks for, to read databases that are reached with `connectionString`. */
-export function buildMigrationAdapter(migration: AlembicSettings | MigrationSettings, connectionString?: string): MigrationAdapter {
+export function buildMigrationAdapter(migration: MigrationSettings, connectionString?: string): MigrationAdapter {
   switch (migration.type) {
-    case "alembic":
-      return new AlembicMigrationAdapter(migration.migrationsPath, migration.command);
     case "prisma": {
       const schema = connectionString ? prismaSchemaOf(connectionString) : undefined;
 

@@ -819,17 +819,10 @@ describe("the variables for a command", () => {
     const own = { file: "apps/api/.env", key: "DATABASE_URL" };
     const api = join(root, "apps", "api");
 
-    expect(await envIn(root, api)).toEqual({ astray: [], env: {}, kept: own, overridden: [] });
-    expect(await envIn(root)).toEqual({ astray: [], env: { DATABASE_URL: url }, kept: null, overridden: [] });
-
+    expect(await envIn(root, api)).toEqual({ env: {}, kept: own, overridden: [] });
+    expect(await envIn(root)).toEqual({ env: { DATABASE_URL: url }, kept: null, overridden: [] });
     // A shell that has the base in it beats the file already.
-    expect(await envIn(root, api, { DATABASE_URL: BASE })).toEqual({
-      astray: [],
-      env: { DATABASE_URL: url },
-      kept: null,
-      overridden: [own],
-    });
-
+    expect(await envIn(root, api, { DATABASE_URL: BASE })).toEqual({ env: { DATABASE_URL: url }, kept: null, overridden: [own] });
     expect((await envIn(root, api, { DATABASE_URL: "postgres://elsewhere/x" })).env).toEqual({});
     // One that is empty there is no setting.
     expect((await envIn(checkout({ ".env": `URL=${BASE}\n` }), undefined, { URL: "" })).env).toHaveProperty("URL", url);
@@ -838,7 +831,7 @@ describe("the variables for a command", () => {
     const keywords = (dsn: string): string => checkout({ ".env": `DATABASE_URL=${BASE}\n`, "apps/api/.env": `DATABASE_URL="${dsn}"\n` });
     const analytics = keywords("host=localhost dbname=analytics");
 
-    expect(await envIn(analytics, join(analytics, "apps", "api"))).toEqual({ astray: [], env: {}, kept: own, overridden: [] });
+    expect(await envIn(analytics, join(analytics, "apps", "api"))).toEqual({ env: {}, kept: own, overridden: [] });
     const open = keywords("host=$DB_HOST dbname=analytics");
 
     expect((await envIn(open, join(open, "apps", "api"))).overridden).toEqual([own]);
@@ -852,12 +845,7 @@ describe("the variables for a command", () => {
       "apps/api/.env": `DATABASE_URL=${BASE}\nREPORTS_URL=${elsewhere}\n`,
     });
 
-    expect(await envIn(root, join(root, "apps", "api"))).toEqual({
-      astray: [],
-      env: { DATABASE_URL: url, ...libpq },
-      kept: null,
-      overridden: [],
-    });
+    expect(await envIn(root, join(root, "apps", "api"))).toEqual({ env: { DATABASE_URL: url, ...libpq }, kept: null, overridden: [] });
   });
 
   it("overrides the configured variable where the env file does not say in full where it leads, and at the root", async () => {

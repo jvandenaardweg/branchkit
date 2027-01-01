@@ -26,7 +26,6 @@ import { Route as BlogPostgresDatabasePerGitWorktreeDotmdRouteImport } from './r
 import { Route as BlogPrismaResetKeepYourDataRouteImport } from './routes/blog_.prisma-reset-keep-your-data'
 import { Route as BlogPrismaResetKeepYourDataDotmdRouteImport } from './routes/blog_.prisma-reset-keep-your-data[.]md'
 import { Route as DocsAiAgentsRouteImport } from './routes/docs_.ai-agents'
-import { Route as DocsAlembicRouteImport } from './routes/docs_.alembic'
 import { Route as DocsCheckpointsRouteImport } from './routes/docs_.checkpoints'
 import { Route as DocsCleanUpRouteImport } from './routes/docs_.clean-up'
 import { Route as DocsCommandsRouteImport } from './routes/docs_.commands'
@@ -133,11 +132,6 @@ const DocsAiAgentsRoute = DocsAiAgentsRouteImport.update({
   path: '/docs/ai-agents',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DocsAlembicRoute = DocsAlembicRouteImport.update({
-  id: '/docs_/alembic',
-  path: '/docs/alembic',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DocsCheckpointsRoute = DocsCheckpointsRouteImport.update({
   id: '/docs_/checkpoints',
   path: '/docs/checkpoints',
@@ -238,7 +232,6 @@ export interface FileRoutesByFullPath {
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
   '/docs/ai-agents': typeof DocsAiAgentsRoute
-  '/docs/alembic': typeof DocsAlembicRoute
   '/docs/checkpoints': typeof DocsCheckpointsRoute
   '/docs/clean-up': typeof DocsCleanUpRoute
   '/docs/commands': typeof DocsCommandsRoute
@@ -274,7 +267,6 @@ export interface FileRoutesByTo {
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
   '/docs/ai-agents': typeof DocsAiAgentsRoute
-  '/docs/alembic': typeof DocsAlembicRoute
   '/docs/checkpoints': typeof DocsCheckpointsRoute
   '/docs/clean-up': typeof DocsCleanUpRoute
   '/docs/commands': typeof DocsCommandsRoute
@@ -311,7 +303,6 @@ export interface FileRoutesById {
   '/blog_/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog_/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
   '/docs_/ai-agents': typeof DocsAiAgentsRoute
-  '/docs_/alembic': typeof DocsAlembicRoute
   '/docs_/checkpoints': typeof DocsCheckpointsRoute
   '/docs_/clean-up': typeof DocsCleanUpRoute
   '/docs_/commands': typeof DocsCommandsRoute
@@ -349,7 +340,6 @@ export interface FileRouteTypes {
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
     | '/docs/ai-agents'
-    | '/docs/alembic'
     | '/docs/checkpoints'
     | '/docs/clean-up'
     | '/docs/commands'
@@ -385,7 +375,6 @@ export interface FileRouteTypes {
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
     | '/docs/ai-agents'
-    | '/docs/alembic'
     | '/docs/checkpoints'
     | '/docs/clean-up'
     | '/docs/commands'
@@ -421,7 +410,6 @@ export interface FileRouteTypes {
     | '/blog_/prisma-reset-keep-your-data'
     | '/blog_/prisma-reset-keep-your-data.md'
     | '/docs_/ai-agents'
-    | '/docs_/alembic'
     | '/docs_/checkpoints'
     | '/docs_/clean-up'
     | '/docs_/commands'
@@ -458,7 +446,6 @@ export interface RootRouteChildren {
   BlogPrismaResetKeepYourDataRoute: typeof BlogPrismaResetKeepYourDataRoute
   BlogPrismaResetKeepYourDataDotmdRoute: typeof BlogPrismaResetKeepYourDataDotmdRoute
   DocsAiAgentsRoute: typeof DocsAiAgentsRoute
-  DocsAlembicRoute: typeof DocsAlembicRoute
   DocsCheckpointsRoute: typeof DocsCheckpointsRoute
   DocsCleanUpRoute: typeof DocsCleanUpRoute
   DocsCommandsRoute: typeof DocsCommandsRoute
@@ -598,13 +585,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsAiAgentsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/docs_/alembic': {
-      id: '/docs_/alembic'
-      path: '/docs/alembic'
-      fullPath: '/docs/alembic'
-      preLoaderRoute: typeof DocsAlembicRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/docs_/checkpoints': {
       id: '/docs_/checkpoints'
       path: '/docs/checkpoints'
@@ -740,7 +720,6 @@ const rootRouteChildren: RootRouteChildren = {
   BlogPrismaResetKeepYourDataRoute: BlogPrismaResetKeepYourDataRoute,
   BlogPrismaResetKeepYourDataDotmdRoute: BlogPrismaResetKeepYourDataDotmdRoute,
   DocsAiAgentsRoute: DocsAiAgentsRoute,
-  DocsAlembicRoute: DocsAlembicRoute,
   DocsCheckpointsRoute: DocsCheckpointsRoute,
   DocsCleanUpRoute: DocsCleanUpRoute,
   DocsCommandsRoute: DocsCommandsRoute,

@@ -85,7 +85,6 @@ const refOf = (names: Name[], isUpgraded: boolean): RefTreeReader => {
   const files: Record<string, string> = isUpgraded ? {} : { "drizzle/meta/_journal.json": journalOf(names) };
 
   return {
-    listTreeEntries: () => Promise.resolve([]),
     listTreeDirectories: (_repo, _ref, path) => Promise.resolve(path === "drizzle" ? folders : []),
     readTreeFile: (_repo, _ref, path) => Promise.resolve(files[path] ?? null),
   };

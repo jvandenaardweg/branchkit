@@ -40,8 +40,6 @@ interface StartMigrations {
   connector: PgConnector;
   /** The checkouts to look for migrations in. A tool's own command runs in the first one, in the package with its config. */
   dirs: string[];
-  /** The variables that lead a command in the folder `cwd`, which is in the first of `dirs`, to a database. */
-  envOf?(database: string, cwd: string): Promise<Record<string, string>>;
   /** None in a project without migrations. */
   histories: MigrationHistory[];
   logs?: CatalogOptions["logs"];
@@ -212,9 +210,9 @@ function withoutKnown(missing: Missing[], notes: Note[]): Missing[] {
   );
 }
 
-/** Where the own command of a tool without SQL files runs in the checkout `dir`. */
-const cwdOf = ({ commandTool, migrationsRelativePath }: MigrationAdapter, dir: string): string =>
-  join(dir, commandDir(dir, migrationsRelativePath as string, commandTool ?? "prisma").dir);
+/** Where the own command of a tool without SQL files runs in the checkout `dir`: only Prisma 8 is one. */
+const cwdOf = ({ migrationsRelativePath }: MigrationAdapter, dir: string): string =>
+  join(dir, commandDir(dir, migrationsRelativePath as string, "prisma").dir);
 
 /** Refuses when the checkout has a migration that the branch's database lacks: the tool's own command would run that on the start too. */
 async function assertNoneAhead({ applied, history: { adapter } }: Missing, dir: string, branch: string): Promise<void> {
@@ -238,7 +236,7 @@ export async function migrateStart(
   start: MergeStart,
   databases: { base: string; branch: string }
 ): Promise<MergeStart> {
-  const { checkedFolder, connectionString, connector, dirs, envOf, histories, logs, onEvent, severalFolders } = migrations;
+  const { checkedFolder, connectionString, connector, dirs, histories, logs, onEvent, severalFolders } = migrations;
 
   /** What is left when a migration can't be run on the start. */
   const otherWay = severalFolders ? ". `branchkit diff` shows the rows, to bring them over by hand" : ". A promote works without";
@@ -288,13 +286,10 @@ export async function migrateStart(
 
     await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
 
-    const cwd = cwdOf(adapter, dirs[0]);
-
     await runMigrateCommand({
       command: adapter.migrateCommand as string,
       connectionString: connectionStringForDb(connectionString, start.dbName),
-      cwd,
-      env: await envOf?.(start.dbName, cwd),
+      cwd: cwdOf(adapter, dirs[0]),
       onEvent,
     });
 
