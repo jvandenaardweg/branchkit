@@ -24,7 +24,7 @@ export const PAGES = {
     title: "Branchkit documentation: install and get started",
     description:
       "Install Branchkit yourself or let your coding agent do it, give a git branch its own Postgres database, and work with several AI agents at once.",
-    updated: "2026-12-29T14:44:00+01:00",
+    updated: "2026-12-30T15:50:00+01:00",
     article: ARTICLES.worktrees,
   },
   install: {
@@ -66,7 +66,7 @@ export const PAGES = {
     title: "Switch your database with your git branch | Branchkit",
     description:
       "Give a git branch its own local Postgres database, and have your env file and app follow when you switch branches in one folder.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-30T15:50:00+01:00",
   },
   find: {
     path: "/docs/find-branches",
@@ -129,7 +129,7 @@ export const PAGES = {
     title: "Use Branchkit with Claude Code, Codex and other AI agents",
     description:
       "Give every coding agent its own copy of your local Postgres database. With a real session, what you can ask, and when your agent asks you.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-30T15:50:00+01:00",
   },
   json: {
     path: "/docs/json-output",

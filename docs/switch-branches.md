@@ -102,6 +102,9 @@ cd ../shop-fix-tax
 branchkit new
 ```
 
+A coding agent can make the worktree for you, and asks you before it runs `branchkit new` there. [Run several agents at
+once](ai-agents.md#run-several-agents-at-once) shows how.
+
 Every worktree has its own env file, so there is nothing to switch and no hook to install. The article [a separate Postgres
 database for every git worktree](https://branchkit.dev/blog/postgres-database-per-git-worktree) explains this way of working,
 also without Branchkit.
