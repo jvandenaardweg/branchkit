@@ -110,7 +110,8 @@ file does it need [the name of your variable](settings.md#when-your-app-reads-an
 and comments stay as they are.
 
 A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
-But [`run` overrides `.env.test`](#tests-with-their-own-database).
+But [`run` overrides `.env.test`](#tests-with-their-own-database). And `new` says so when the other server is
+[the one that a container sees](#when-your-app-runs-in-a-container).
 
 ### When your app reads separate settings
 
@@ -140,6 +141,19 @@ the database.
 A connection string that is written as `host=localhost dbname=shop_dev` comes along too, whole and under its own name, with
 the database of this branch in it. It goes in the worktree's `.env` when git ignores that file, and otherwise in the env file
 that gets `DATABASE_URL`. That can be an `.envrc`.
+
+### When your app runs in a container
+
+An app in a container reaches your Postgres by another name than you do, such as `db` in Docker Compose. Branchkit can't
+tell whether a setting with such a host is for the same server. So `new` leaves that setting as it is, and says so:
+
+```text
+note: DATABASE_URL in .env was left alone: it leads to shop_dev on the host "db"
+```
+
+A container that reads that line keeps using your dev database. To give it the database of this branch, change the name in
+that line yourself, here to `shop_dev_add_sale`. `branchkit status` shows the line for as long as it names your dev database
+or the database of another branch.
 
 ### Files that it doesn't write
 

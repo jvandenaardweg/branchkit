@@ -11,12 +11,14 @@ import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktre
 
 import { familyAt } from "./actions/env-files";
 import type { CliContext } from "./context";
-import { type EnvRef, isOtherMode, type LookedAt, scanEnvFiles } from "./env-refs";
+import { type EnvRef, inOtherContainers, isOtherMode, type LookedAt, onHost, scanEnvFiles } from "./env-refs";
 
 /** A setting that leads to another database of the project than the one this worktree uses. */
 export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> {
   /** The other branch whose database that is; null for the base, and when there is no telling. */
   branch: string | null;
+  /** The host that it names the database on, when that is one that a container knows: such a setting is never changed. */
+  host?: string;
 }
 
 interface OtherSettings {
@@ -72,7 +74,11 @@ export async function otherSettings(context: CliContext, expected: string, famil
 
   const settingOf = ({ database, file, key }: EnvRef): OtherSetting => ({ branch: owners.get(database) ?? null, database, file, key });
 
-  return { here, onBase: onBase.map(settingOf), settings: refs.map(settingOf) };
+  return {
+    here,
+    onBase: onBase.map(settingOf),
+    settings: [...refs.map(settingOf), ...inOtherContainers(scans.values(), expected).map((ref) => ({ ...ref, branch: null }))],
+  };
 }
 
 /** `DATABASE_URL and DIRECT_URL in .env lead`. */
@@ -89,6 +95,15 @@ function placesOf(refs: OtherSetting[]): string {
 /** What to say of the settings that lead to the base (`onBase`) in a worktree that has a database of its own: one line, or none. */
 export function onBaseLines(onBase: OtherSetting[]): string[] {
   return onBase.length === 0 ? [] : [`${placesOf(onBase)} to the shared ${onBase[0].database}`];
+}
+
+/** What to say of the settings for a container that lead to another database: `new` leaves those alone. A line for each database on a host. */
+export function inContainerLines(settings: OtherSetting[]): string[] {
+  const refs = settings.filter(({ host }) => host !== undefined);
+
+  return [...new Set(refs.map(onHost))].map(
+    (place) => `${placesOf(refs.filter((ref) => onHost(ref) === place))} to ${place}, which Branchkit leaves alone`
+  );
 }
 
 /** What to say of the settings that lead to `dbName`, which was dropped: one line, or none. */
