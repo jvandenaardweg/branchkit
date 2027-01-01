@@ -113,6 +113,17 @@ suite("a project with Alembic, against a real Postgres", () => {
     rmSync(join(repo, "branchkit.json"));
     await writeFiles(repo, { "api/.env": "POSTGRES_DB=elsewhere\n" });
     expect(await run("merge", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("POSTGRES_DB in api/.env leads them") });
+
+    // Another setting before it that is no problem doesn't hide it.
+    await writeFiles(repo, {
+      ".env.local": `DATABASE_URL=${uriFor(BASE)}\n`,
+      "api/.env": `DATABASE_URL=${uriFor("elsewhere")}\nPOSTGRES_DB=elsewhere\n`,
+      "branchkit.json": '{ "envKey": "SHOP_URL" }',
+    });
+
+    expect(await run("merge", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("POSTGRES_DB in api/.env leads them") });
+    rmSync(join(repo, "branchkit.json"));
+    rmSync(join(repo, ".env.local"));
     vi.stubEnv("POSTGRES_DB", "elsewhere");
     rmSync(join(repo, "api/.env"));
     expect(await run("merge", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("POSTGRES_DB in your environment leads") });

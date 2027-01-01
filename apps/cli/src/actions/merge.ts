@@ -191,7 +191,7 @@ export async function openMerge<Takes extends Take[], T>(
       const { astray, env, kept } = await envToReach(context, database, { cwd, worktreePath: dirs[0] });
 
       // DATABASE_URL is always set for the command. With any other variable it could write to the database that this one names.
-      const leads = [kept, astray].find((setting) => setting && setting.key !== "DATABASE_URL");
+      const leads = [kept, ...astray].find((setting) => setting && setting.key !== "DATABASE_URL");
 
       if (leads) {
         throw new RefusalError(

@@ -762,12 +762,12 @@ describe("the variables for a command", () => {
     const own = { file: "apps/api/.env", key: "DATABASE_URL" };
     const api = join(root, "apps", "api");
 
-    expect(await envIn(root, api)).toEqual({ astray: null, env: {}, kept: own, overridden: [] });
-    expect(await envIn(root)).toEqual({ astray: null, env: { DATABASE_URL: url }, kept: null, overridden: [] });
+    expect(await envIn(root, api)).toEqual({ astray: [], env: {}, kept: own, overridden: [] });
+    expect(await envIn(root)).toEqual({ astray: [], env: { DATABASE_URL: url }, kept: null, overridden: [] });
 
     // A shell that has the base in it beats the file already.
     expect(await envIn(root, api, { DATABASE_URL: BASE })).toEqual({
-      astray: null,
+      astray: [],
       env: { DATABASE_URL: url },
       kept: null,
       overridden: [own],
@@ -781,7 +781,7 @@ describe("the variables for a command", () => {
     const keywords = (dsn: string): string => checkout({ ".env": `DATABASE_URL=${BASE}\n`, "apps/api/.env": `DATABASE_URL="${dsn}"\n` });
     const analytics = keywords("host=localhost dbname=analytics");
 
-    expect(await envIn(analytics, join(analytics, "apps", "api"))).toEqual({ astray: null, env: {}, kept: own, overridden: [] });
+    expect(await envIn(analytics, join(analytics, "apps", "api"))).toEqual({ astray: [], env: {}, kept: own, overridden: [] });
     const open = keywords("host=$DB_HOST dbname=analytics");
 
     expect((await envIn(open, join(open, "apps", "api"))).overridden).toEqual([own]);
@@ -796,7 +796,7 @@ describe("the variables for a command", () => {
     });
 
     expect(await envIn(root, join(root, "apps", "api"))).toEqual({
-      astray: null,
+      astray: [],
       env: { DATABASE_URL: url, ...libpq },
       kept: null,
       overridden: [],

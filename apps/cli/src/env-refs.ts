@@ -913,10 +913,10 @@ function filesFrom(root: string, cwd: string, files: string[]): string[] {
 
 export interface RunEnv {
   /**
-   * A variable, not the configured one, that leads to the project in another env file, but elsewhere where the command runs: in the file of its package, or without
-   * `file`, in its environment.
+   * Variables, without the configured one, that lead to the project in another env file, but elsewhere where the command runs: in the
+   * file of its package, or without `file`, in its environment.
    */
-  astray: { file?: string; key: string } | null;
+  astray: Array<{ file?: string; key: string }>;
   /** Variables to set, so that they lead to the branch database. */
   env: Record<string, string>;
   /** The setting of the configured variable that is left alone: the package the command runs in has its own, for another database. */
@@ -1162,7 +1162,7 @@ export function envFor(opts: {
   }
 
   const ofProject = new Set([...scans.values()].flatMap(({ refs }) => refs.map(({ key }) => key)));
-  const astray = elsewhere.find(({ key }) => key !== opts.key && ofProject.has(key) && !env.has(key)) ?? null;
+  const astray = elsewhere.filter(({ key }) => key !== opts.key && ofProject.has(key) && !env.has(key));
 
   return { astray, env: Object.fromEntries(env), kept, overridden };
 }
