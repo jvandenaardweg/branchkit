@@ -272,6 +272,34 @@ suite("the first commands in a project", () => {
       expect(read(repo, ".env")).toBe(`APP_NAME=Shop\n${dsn("shop_dev_fix_tax")}`);
     }, 60_000);
 
+    it("new and status say which setting for a container's host still leads to the dev database", async () => {
+      const inContainer = `DATABASE_URL=${uriFor("shop_development").replace(/@[^/]+/, "@db:5432")}\n`;
+      const settings = async (): Promise<unknown> => JSON.parse((await at(repo, "status", "--json")).out).settings;
+
+      write(join(repo, ".env"), inContainer);
+      write(join(repo, ".env.test"), inContainer);
+      expect((await at(repo, "init", "--yes", "--no-snapshot", "--url", uriFor("shop_development"))).code).toBe(0);
+      // On the main branch that is the database this checkout uses.
+      expect(await settings()).toEqual([]);
+
+      git(repo, "switch", "-q", "-c", "add-sale");
+      const made = await at(repo, "new");
+      const where = 'shop_development on the host "db"';
+
+      expect(made).toMatchObject({
+        code: 0,
+        err: expect.stringContaining(`note: DATABASE_URL in .env was left alone: it leads to ${where}\n`),
+      });
+
+      expect(read(repo, ".env")).toBe(inContainer);
+      expect((await at(repo, "status")).out).toContain(`! DATABASE_URL in .env leads to ${where}, which Branchkit leaves alone\n`);
+      expect(await settings()).toEqual([{ branch: null, database: "shop_development", file: ".env", host: "db", key: "DATABASE_URL" }]);
+
+      expect(JSON.parse((await at(repo, "new", "--json")).out).left).toEqual([
+        { file: ".env", host: "db", key: "DATABASE_URL", overriddenIn: null, reason: `it leads to ${where}` },
+      ]);
+    }, 60_000);
+
     it("a worktree gets the parts where the app reads them, also after a branch in the primary checkout", async () => {
       write(join(repo, ".env"), parts("shop_development"));
       expect((await at(repo, "init", "--yes", "--no-snapshot")).code).toBe(0);

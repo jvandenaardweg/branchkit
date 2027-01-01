@@ -398,13 +398,23 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
     io.err(escaped(`${file}: ${keys.join(", ")} → ${dbName}`));
   }
 
-  for (const { file, key, overriddenIn, reason } of result.left) {
-    const line =
-      overriddenIn === null
-        ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run <command>\``
-        : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run <command>\``;
+  for (const { file, host, key, overriddenIn, reason } of result.left) {
+    const left = `note: ${key} in ${file} was left alone`;
 
-    io.err(escaped(line));
+    if (host !== undefined) {
+      // For a container, which `run` doesn't reach.
+      io.err(escaped(`${left}: ${reason}`));
+    } else if (overriddenIn === null) {
+      io.err(
+        escaped(`warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run <command>\``)
+      );
+    } else {
+      io.err(
+        escaped(
+          `${left} (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run <command>\``
+        )
+      );
+    }
   }
 }
 

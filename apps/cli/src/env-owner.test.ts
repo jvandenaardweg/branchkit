@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { onBaseLines, otherBranchLines, type OtherSetting } from "./env-owner";
+import { inContainerLines, onBaseLines, otherBranchLines, type OtherSetting } from "./env-owner";
 
 const setting = (fields: Partial<OtherSetting>): OtherSetting => ({
   branch: null,
@@ -33,6 +33,27 @@ describe("what is said of settings that lead elsewhere", () => {
     expect(otherBranchLines(null, settings.slice(3))).toEqual([
       "you're on a detached HEAD, but DATABASE_URL in .env.local leads to shop_dev_b, the database of b",
     ]);
+  });
+
+  it("one line for each database that a setting names on a container's host", () => {
+    const toBase = setting({ database: "shop", file: ".env", host: "db" });
+
+    const settings = [
+      toBase,
+      { ...toBase, key: "DIRECT_URL" },
+      setting({ database: "shop", host: "pgsql", key: "DB_DATABASE" }),
+      // One that `new` changes.
+      setting({}),
+    ];
+
+    expect(inContainerLines(settings)).toEqual([
+      'DATABASE_URL and DIRECT_URL in .env lead to shop on the host "db", which Branchkit leaves alone',
+      'DB_DATABASE in .env.local leads to shop on the host "pgsql", which Branchkit leaves alone',
+    ]);
+
+    expect(inContainerLines([setting({})])).toEqual([]);
+    // No line of the other kinds is about one of these.
+    expect(otherBranchLines("feature", settings.slice(0, 3))).toEqual([]);
   });
 
   it("one line for all that lead to the base, or none", () => {

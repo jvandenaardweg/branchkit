@@ -415,13 +415,59 @@ describe("redirecting a worktree's env files", () => {
 
   it("changes the name in a connection string of keywords, where it is", async () => {
     const text = (database: string): string =>
-      `LIBPQ_DSN="host=localhost dbname=${database} user=me" # psql\nGORM_DSN=user=me dbname='${database}' TimeZone=UTC\nCOMPOSE_DSN=host=db dbname=shop\n`;
+      `LIBPQ_DSN="host=localhost dbname=${database} user=me" # psql\nGORM_DSN=user=me dbname='${database}' TimeZone=UTC\nREMOTE_DSN=host=db.example.com dbname=shop\n`;
 
     const root = checkout({ ".env": text("shop") });
 
     expect((await redirect(root)).changed).toEqual([{ file: ".env", keys: ["LIBPQ_DSN", "GORM_DSN"] }]);
     expect(read(root, ".env")).toBe(text(BRANCH));
     expect(await redirect(root)).toEqual({ changed: [], left: [] });
+  });
+
+  it("leaves a setting for a container's host, and says which still lead to another database", async () => {
+    const lines = [
+      "COMPOSE_URL=postgres://me:pw@db:5432/shop",
+      "COMPOSE_DSN=host=postgres port=5433 dbname=shop",
+      "DB_HOST=pgsql",
+      "DB_DATABASE=shop",
+      "MAC_URL=postgres://me@host.docker.internal/shop",
+      // Not these: a server with a name of its own, another port here, another database, one for tests, and the database it uses.
+      "REMOTE_URL=postgres://db.example.com/shop",
+      "OTHER_PORT_URL=postgres://localhost:6543/shop",
+      "API_DB_PORT=6543",
+      "API_DB_NAME=shop",
+      "ANALYTICS_URL=postgres://db:5432/analytics",
+      "TEST_DATABASE_URL=postgres://db:5432/shop",
+      `BRANCH_URL=postgres://db:5432/${BRANCH}`,
+    ];
+
+    const text = `${lines.join("\n")}\n`;
+    const root = checkout({ ".env": text, ".env.test": "COMPOSE_URL=postgres://db:5432/shop\n" });
+
+    const left = (key: string, host: string) => ({
+      file: ".env",
+      host,
+      key,
+      overriddenIn: null,
+      reason: `it leads to shop on the host "${host}"`,
+    });
+
+    expect(await redirect(root)).toEqual({
+      changed: [],
+      left: [
+        left("COMPOSE_URL", "db"),
+        left("COMPOSE_DSN", "postgres"),
+        left("DB_DATABASE", "pgsql"),
+        left("MAC_URL", "host.docker.internal"),
+      ],
+    });
+
+    expect(read(root, ".env")).toBe(text);
+
+    // On the base, the first four name the database that it uses.
+    expect(
+      (await redirectWith({ database: "shop", family, injection: ANY_FILE, mainWorktreeRoot: root, worktreePath: root })).left
+    ).toEqual([{ ...left("BRANCH_URL", "db"), reason: `it leads to ${BRANCH} on the host "db"` }]);
   });
 
   it("writes one that only the primary checkout has with the quotes of its line, and a shell's file with its own", async () => {

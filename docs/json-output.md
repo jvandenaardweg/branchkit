@@ -86,7 +86,7 @@ Go to a command:
 | Field | What it has |
 |---|---|
 | `created` | False when the database was already there. |
-| `left` | The settings in files that could not be changed, and the file that overrides each. |
+| `left` | The settings in files that could not be changed, and the file that overrides each. One with a `host` is [for a container](env-files.md#when-your-app-runs-in-a-container), and is never changed. |
 | `description` | What `--about` recorded, or null without it. |
 | `dropped` | The databases of deleted branches and worktrees that it dropped now. |
 | `leftOver` | The databases whose worktree or branch is gone, and when `new` drops each. `dropsAt` is null when only `prune` does. |
@@ -193,7 +193,7 @@ The other fields:
 | `worktree` | Null for a branch that no folder has checked out. |
 | `migrations` | Those of `database`. Null without a migration tool, and for your dev database also while the folder you cloned is not on the main branch. |
 | `uncheckedMigrations` | Migration folders that `migrations` says nothing about. With one of those, `promote` refuses. |
-| `settings` | The settings in env files that lead to another database, and the `branch` that one belongs to. |
+| `settings` | The settings in env files that lead to another database, and the `branch` that one belongs to. One with a `host` is [for a container](env-files.md#when-your-app-runs-in-a-container), and `new` leaves it alone. |
 | `apps` | What your running apps use. Null when that can't be seen. |
 | `sharedIds` | False when the database gives out [ids](shared-ids.md) by itself. Null without a database of its own, or when that has no counters. |
 

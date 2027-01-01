@@ -13,7 +13,7 @@ import { isSharing } from "@branchkit/node/shared-counters";
 import type { About } from "../about";
 import type { Verdict } from "../connections";
 import { type CliContext, withContext } from "../context";
-import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
+import { inContainerLines, onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
 import { escaped, formatAge, lock, plural } from "../output/text";
@@ -192,7 +192,9 @@ export function statusLines(
       ? [`this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: ${command("sync")}`]
       : [];
 
-  const warnings = [...wrong, ...leftOver, ...unchecked, ...alone].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
+  const warnings = [...wrong, ...inContainerLines(status.settings), ...leftOver, ...unchecked, ...alone].map(
+    (line) => `${paint("yellow", "!")} ${escaped(line)}`
+  );
 
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
