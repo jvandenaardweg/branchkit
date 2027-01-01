@@ -4,7 +4,6 @@
  * about the user or the project.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -12,6 +11,7 @@ import { changesIn, changesSince, ownChangelog } from "./changelog";
 import { summaryOf } from "./output/changelog-lines";
 import { plural } from "./output/text";
 import { painter } from "./output/text-width";
+import { cacheFolder } from "./tools-cache";
 import { canBecomeProgram, fetchLatest, isManaged, isNewer, mayCheck, parseRelease, type Release } from "./update";
 import { VERSION } from "./version";
 
@@ -34,10 +34,11 @@ interface Seen {
 
 const NOTHING: Seen = { lookAt: 0, ran: [], release: null, told: {} };
 
-const cacheFile = (): string => join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit", "update.json");
+const cacheFile = (): string => join(cacheFolder(), "update.json");
 
 function readSeen(): Seen {
   try {
+    // oxlint-disable-next-line branchkit/no-json-cast -- what is in there is checked below
     const seen = { ...NOTHING, ...(JSON.parse(readFileSync(cacheFile(), "utf8")) as Partial<Seen>) };
 
     if (!(Array.isArray(seen.ran) && seen.told)) {

@@ -92,10 +92,14 @@ export async function worktreeStillAt(path: string, token: string): Promise<"clo
   }
 }
 
-const UNMARKED = { branchDeleted: false, usedElsewhere: false };
+const UNMARKED = { branchDeleted: false, madeElsewhere: false, usedElsewhere: false };
 
 /** The git dir in an id of a clone or a branch, `<id>@<shared git dir>`. */
-const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
+export const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
+
+/** The git folder of the clone that a database is recorded to be of; null when that is none or several. */
+export const cloneOf = ({ meta: { worktreeRepo } }: DbWithMeta): string | null =>
+  worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? null : gitDirIn(worktreeRepo);
 
 /**
  * `dbs`, as the clone at `repoDir` has to see them:
@@ -104,6 +108,7 @@ const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
  *   the primary checkout. Without one when that clone was deleted or moved, or can't be read: then it can be taken over;
  * - with a mark on each whose branch was deleted: git took its id out of the config, and no branch has the name. One that is made
  *   again with that name goes on with it. Without one when the id is from another place;
+ * - with a mark on each that was made for a branch of another clone: only a branch with the same name goes on with that;
  * - with the id its branch has here, when that was recorded before the clone was moved: an id has the place of the clone in it.
  *
  * As they are when git can't say.
@@ -121,8 +126,8 @@ export async function seenFromClone<D extends DbWithMeta>(dbs: readonly D[], rep
   // The records also have a branch without commits, which git does not list.
   const { localBranches, records } = branches;
 
-  const otherClone = ({ meta: { worktreeRepo } }: D): string | null => {
-    const clone = worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? here : gitDirIn(worktreeRepo);
+  const otherClone = (db: D): string | null => {
+    const clone = cloneOf(db);
 
     return clone === here ? null : clone;
   };
@@ -154,6 +159,8 @@ export async function seenFromClone<D extends DbWithMeta>(dbs: readonly D[], rep
     const movedId = id === undefined || existsSync(gitDirIn(id)) ? null : `${id.split("@")[0]}@${here}`;
     const isOurs = movedId !== null && carriersOf(movedId, localBranches).length > 0;
 
-    return { ...db, ...UNMARKED, meta: isOurs ? { ...meta, worktreeBranchId: movedId } : meta };
+    const madeElsewhere = id !== undefined && gitDirIn(id) !== here && !isOurs;
+
+    return { ...db, ...UNMARKED, madeElsewhere, meta: isOurs ? { ...meta, worktreeBranchId: movedId } : meta };
   });
 }

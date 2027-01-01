@@ -4,7 +4,7 @@
  * (never fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -302,12 +302,12 @@ suite("the setup against a real Postgres", () => {
         ...key("e", "return", "down", "down", "return"),
         clear,
         ...type(uriFor("other")),
-        ...key("return", "down", "return", "escape", "escape", "q"),
+        ...key("return", "n", "return", "escape", "escape", "q"),
       ],
       { worktree: feature }
     );
 
-    expect(frames.join("")).toContain("This leaves the databases of shop behind");
+    expect(frames.join("")).toContain("Leave the databases of shop behind?");
     expect(frames.filter((frame) => frame.includes("Which database do your branches start from?")).length).toBeGreaterThan(3);
     expect(saved).toBe(false);
     expect(settings()).toMatchObject({ url: uriFor("shop") });
@@ -355,7 +355,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
 
       const drawn = frames.join("");
 
-      expect(drawn).toContain(`Snapshots need pg_dump and pg_restore ${major} or newer`);
+      expect(drawn).toContain(`How do you want to get pg_dump and pg_restore ${major} or newer?`);
       expect(drawn).toContain(`None found. The server is ${major}.`);
       expect(drawn).toContain(`brew install postgresql@${major} exited with code 1`);
       expect(saved).toBe(true);
@@ -600,7 +600,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       onlyToolsIn(join(tmp, "none"));
       const keys = key("e", "down", "down", "down", "return", "down", "return");
 
-      const all = await guided([...keys, ...type(realTools()), ...key("return", "up", "return", "down", "return", "escape", "q")], {
+      const all = await guided([...keys, ...type(realTools()), ...key("return", "up", "return", "y", "return", "escape", "q")], {
         worktree: feature,
       });
 
@@ -798,6 +798,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       writeFileSync(join(repo, ".env"), text.join(""));
       // Nor of one that a test run still has to make.
       writeFileSync(join(repo, ".env.test"), `DIRECT_URL=${uriFor("shop_dev_test_2")}\n`);
+      writeFileSync(join(repo, ".env.testing"), `DIRECT_URL=${uriFor("shop_dev_test_3")}\n`);
       const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
 
       expect((await setup.summary()).alsoRedirected).toEqual({ files: [".env"], keys: ["DIRECT_URL", "OLD_URL"] });
@@ -865,7 +866,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     const setUp = { url: uriFor("other"), worktree: feature };
     const { frames, out } = await guided(key("return", "return"), setUp, { snapshot: false });
     const lines = (frames.at(-2) ?? "").split("\r\n");
-    const title = "Do you use an AI coding agent?";
+    const title = "? Do you use an AI coding agent?";
 
     expect(lines.slice(lines.indexOf(title), -2)).toEqual([
       title,
@@ -932,6 +933,58 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(isIgnored(feature, "[id]/app.env")).toBe(true);
   }, 60_000);
 
+  it("has git ignore the env file without a terminal too, where nobody sees the summary", async () => {
+    const exclude = join(repo, ".git", "info", "exclude");
+    const before = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+
+    // Nothing of the project ignores an env file.
+    writeFileSync(join(feature, ".gitignore"), "");
+    const { code, out } = await cli("init", "--url", uriFor("shop"), "--no-snapshot", "--yes");
+
+    expect(code).toBe(0);
+    expect(out).toContain(`Git now ignores .env.local, by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before}/.env.local\n`);
+    expect(isIgnored(feature, ".env.local")).toBe(true);
+
+    // With --json the object is all there is, and a second run has nothing left to change.
+    const again = await cli("init", "--url", uriFor("shop"), "--env-path", ".env.next", "--no-snapshot", "--json");
+
+    expect(Object.keys(JSON.parse(again.out) as object)).toEqual(["base", "envFile", "envKey", "file", "snapshotBuilt"]);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before}/.env.local\n/.env.next\n`);
+    expect((await cli("init", "--no-snapshot")).out).not.toContain("Git now ignores");
+  }, 60_000);
+
+  it("without a terminal, says what goes wrong with that and leaves a file that the project names to new", async () => {
+    const exclude = join(repo, ".git", "info", "exclude");
+    const setUp = ["init", "--url", uriFor("shop"), "--no-snapshot", "--yes"];
+
+    writeFileSync(join(feature, ".gitignore"), "");
+
+    // Git reads a rule without the space at its end, unless that is escaped.
+    expect((await cli(...setUp, "--env-path", ".env.mine ")).out).toContain(`Git now ignores .env.mine , by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toMatch(/^\/\.env\.mine\\ $/m);
+    expect([isIgnored(feature, ".env.mine "), isIgnored(feature, ".env.mine")]).toEqual([true, false]);
+
+    // The setup is saved by then, so the run goes on.
+    chmodSync(exclude, 0o444);
+    const failed = await cli(...setUp, "--env-path", ".env.other");
+
+    chmodSync(exclude, 0o644);
+    expect(failed.code).toBe(0);
+
+    expect(failed.out).toMatch(
+      /^Git does not ignore \.env\.other yet, which gets the connection string: EACCES.+\. Add it to \.gitignore/m
+    );
+
+    expect(settings()).toMatchObject({ injection: { targetFile: ".env.other" } });
+
+    // Nobody here chose the file that the project names: it has to be in .gitignore for everyone.
+    writeFileSync(join(feature, "branchkit.json"), JSON.stringify({ envFile: ".env.shared" }));
+    expect((await cli(...setUp)).out).not.toContain(".env.shared");
+    expect(readFileSync(exclude, "utf8")).not.toContain(".env.shared");
+    expect(await cli("new")).toMatchObject({ code: 2, err: expect.stringContaining("add it to .gitignore") });
+  }, 60_000);
+
   it("offers only the note in the next project, and begins a file for it where there is none", async () => {
     installSkill();
     allowCommands();
@@ -939,7 +992,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     const { frames } = await guided(key("return", "escape"), at, { snapshot: false });
 
     expect(frames.join("")).not.toContain("AI coding agent");
-    expect(lastWith({ frames }, "Add a note to")).toMatch(/Yes, add it +creates AGENTS\.md and CLAUDE\.md/);
+    expect(lastWith({ frames }, "Add a note to")).toContain("This creates AGENTS.md and CLAUDE.md.");
     expect(existsSync(join(feature, "AGENTS.md"))).toBe(false);
     const { out } = await guided(key("return", "return"), at, { snapshot: false });
 
@@ -948,7 +1001,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     writeFileSync(join(feature, "AGENTS.md"), "# Agents\n");
     const existing = await guided(key("return", "escape"), at, { snapshot: false });
 
-    expect(lastWith(existing, "Add a note to AGENTS.md?")).toMatch(/Yes, add it +eight lines at the end/);
+    expect(lastWith(existing, "Add a note to AGENTS.md?")).toContain("This adds eight lines at the end.");
   }, 60_000);
 
   it("leaves the menu about other machines as it was on esc", async () => {

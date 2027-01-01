@@ -35,10 +35,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useController, useForm } from "react-hook-form";
 
 import { useProjectsContext } from "../hooks/projects-context";
+import { messageOf, reportFailure } from "../lib/report-failure";
 import { namingForConnection, type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
 import { CircleCheckIcon, XIcon } from "./icons";
 import { OrmCards } from "./orm-cards";
 import { SetupStepIcon } from "./setup-step-icon";
+
+/** Never rejects: a test that could not run is a connection that does not work, with the reason. */
+const testConnection = (connection: string): Promise<TestConnectionResult> =>
+  window.api.projects.testConnection(connection).catch((error: unknown) => ({ ok: false, error: messageOf(error) }));
 
 export function SetupProjectStep({
   onCreated,
@@ -112,7 +117,7 @@ export function SetupProjectStep({
     const seq = ++testSeq.current;
 
     setCheckingConnection(true);
-    const result = await window.api.projects.testConnection(connection);
+    const result = await testConnection(connection);
 
     if (seq !== testSeq.current) {
       // The connection string changed while probing — a newer run owns the state now.
@@ -207,7 +212,7 @@ export function SetupProjectStep({
     }
 
     clearErrors("root");
-    const test = await window.api.projects.testConnection(values.connection);
+    const test = await testConnection(values.connection);
 
     if (!test.ok) {
       // Typed "connection" so the error notice offers Check again — nothing else re-runs
@@ -249,7 +254,7 @@ export function SetupProjectStep({
 
         projectId = project.id;
         // Point the tray + topology poll at the new project (add only; on update it's already active).
-        await window.api.projects.setActive(projectId).catch(() => {});
+        await window.api.projects.setActive(projectId).catch((error: unknown) => reportFailure("Could not open the project", error));
       }
 
       await onCreated(projectId, trimmedName, values.connection);

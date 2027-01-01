@@ -82,6 +82,13 @@ const Name = ({ text }: { text: string }) => (
   <span>{text.split("`").map((part, i) => (i % 2 === 0 ? part : <code key={part}>{part}</code>))}</span>
 );
 
+/** The name of a list next to the text, or of a group in one. Every such list uses it, so they all look the same. */
+export const ListName = ({ id, children }: { id?: string; children: ReactNode }) => (
+  <p className="list-name" id={id}>
+    {children}
+  </p>
+);
+
 /** What the reader is in is `aria-current`, and what is above it is `past`. */
 const Entry = ({ part: { id, name }, order }: { part: Part; order: number }) => (
   <a href={`#${id}`} className={order < 0 ? "past" : undefined} aria-current={order === 0 ? "true" : undefined}>
@@ -118,6 +125,7 @@ export function BarList({ id, label, className, says, children }: BarListProps) 
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} ref={button}>
         {says}
       </button>
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the links in it work with the keyboard */}
       <div className="list fades" id={id} hidden={!open} data-more={more} ref={list} onClick={() => setOpen(false)}>
         {children}
       </div>
@@ -169,9 +177,7 @@ function Graph({ parts, at, label }: NavProps) {
 
   return (
     <nav className="graph fades" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties} data-more={more} ref={graph}>
-      <p className="over" id="contents">
-        {label}
-      </p>
+      <ListName id="contents">{label}</ListName>
       <ul>
         {parts.map((part, i) => {
           const next = parts.at(i + 1);

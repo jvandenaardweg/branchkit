@@ -16,6 +16,7 @@
 import { DRIZZLE_MIGRATIONS_TABLE } from "./adapters/drizzle";
 import { PRISMA_MIGRATIONS_TABLE } from "./adapters/prisma";
 import { PRISMA_8_SCHEMA, PRISMA_8_TABLES } from "./adapters/prisma-8";
+import { CodedError } from "./errors";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { assertSafeIdentifier } from "./worktree-naming";
 
@@ -375,7 +376,7 @@ const LIST_ALL_PKS_SQL = [
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
-    throw new Error(DATA_DIFF_CANCELLED);
+    throw new CodedError(DATA_DIFF_CANCELLED, { code: "FAILED" });
   }
 }
 
@@ -508,6 +509,7 @@ async function scanRowHashes(
 }
 
 function cap(keys: string[], limit: number): string[][] {
+  // oxlint-disable-next-line branchkit/no-json-cast -- our own query made it
   return keys.slice(0, limit).map((key) => JSON.parse(key) as string[]);
 }
 

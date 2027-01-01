@@ -394,6 +394,27 @@ describe("beside another clone of the repo", () => {
     expect(await judged(copy)).toMatchObject({ dbName: "app_dev_feature", state: "own" });
   });
 
+  it("is refused what was made for another branch there whose name makes the same one, also when that is gone", async () => {
+    const { clone, theirs } = await otherClone();
+
+    git(clone, "worktree", "remove", theirs);
+    git(clone, "branch", "-q", "-D", "feat");
+    const before = { ...pg.comments.get("app_dev_feat") };
+    const wt = worktree("ours", "-b", "Feat");
+
+    await expect(settleCheckout(ctx, wt)).rejects.toThrow(
+      'refusing to use "app_dev_feat": it was made for the branch feat of another clone'
+    );
+
+    expect(await findBranchDb(ctx, repo, "Feat")).toMatchObject({ exists: false });
+    expect(await findBranchDb(ctx, repo, "app_dev_feat")).toMatchObject({ exists: true });
+    expect(pg.comments.get("app_dev_feat")).toEqual(before);
+    // The same name is the same work.
+    git(wt, "branch", "-m", "other");
+    git(wt, "branch", "-m", "feat");
+    expect(await judged(wt)).toMatchObject({ dbName: "app_dev_feat", state: "own" });
+  });
+
   it("goes on with one that several clones have used", async () => {
     await otherClone();
     database("app_dev_feat", { ...pg.comments.get("app_dev_feat"), worktreeRepo: "several" });

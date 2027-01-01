@@ -27,7 +27,7 @@ import { describedText, escaped, tilde } from "../output/text";
 import { isCheckpoint, type LoadedTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import type { Terminal } from "../terminal";
 import type { ActionId } from "./actions";
-import { writePlanned } from "./plans";
+import { command, writePlanned } from "./plans";
 
 /** Whether the checkout this view was opened in is still on the branch that `tree` was read for. */
 const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean =>
@@ -35,6 +35,18 @@ const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean 
 
 /** What is done here; a comparison is a page of the view. */
 export type Executed = Exclude<ActionId, "diff">;
+
+/** What to say of the settings that stayed as they were. One for a container has no advice: `run` doesn't reach an app there. */
+function leftNote({ left }: RedirectResult): string {
+  const keys = left.filter(({ host }) => host === undefined).map(({ key }) => key);
+  const unchanged = keys.length === 0 ? "" : ` — ${keys.join(", ")} could not be changed: start the app with \`branchkit run\``;
+
+  const inContainers = left
+    .filter(({ host }) => host !== undefined)
+    .map(({ key, reason }) => ` — ${key} was left alone: ${escaped(reason)}`);
+
+  return unchanged + inContainers.join("");
+}
 
 /** Run one action against the selected database; returns the line to show when it succeeds. `input`: a checkpoint's name, a description, or the plan that was shown. */
 export async function execute(
@@ -49,9 +61,6 @@ export async function execute(
   const home = homedir();
   const keyAt = (path: string): string => context.settings.at(path).envKey.value;
   const envNote = (path: string, file: string): string => ` — ${keyAt(path)} written to ${escaped(tilde(file, home))}`;
-
-  const leftNote = ({ left }: RedirectResult): string =>
-    left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
 
   // A worktree's row is no database: what it copies or writes is the base it shares.
   const worksOn = db.role === "worktree" ? context.naming.baseDbName : db.name;
@@ -106,7 +115,7 @@ export async function execute(
     case "promote": {
       const backup = await promoteBranchDb(context, db.name, worktreeOf(db));
 
-      return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}, and \`branchkit promote --undo\` puts it back`}`;
+      return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}, and \`${command("undo", db)}\` puts it back`}`;
     }
     case "merge":
     case "sync":

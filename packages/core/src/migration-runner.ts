@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
+import { CodedError } from "./errors";
+import { onAbort } from "./on-abort";
 import type { OnEvent } from "./pg-ports";
 import { killProcessGroup } from "./process-tree";
 
@@ -21,7 +23,7 @@ export function runMigrateCommand(opts: {
 
   return new Promise<void>((resolvePromise, reject) => {
     if (signal?.aborted) {
-      reject(new Error("migration cancelled"));
+      reject(new CodedError("migration cancelled", { code: "MIGRATIONS_FAILED" }));
 
       return;
     }
@@ -32,9 +34,7 @@ export function runMigrateCommand(opts: {
     // the base DB after we report the run as cancelled/failed.
     const child = spawn("sh", ["-c", command], { cwd: resolve(cwd), env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 
-    const onAbort = () => killProcessGroup(child);
-
-    signal?.addEventListener("abort", onAbort, { once: true });
+    const stopListening = onAbort(signal, () => killProcessGroup(child));
 
     let timedOut = false;
 
@@ -56,22 +56,22 @@ export function runMigrateCommand(opts: {
 
     child.on("error", (error) => {
       clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
+      stopListening();
       reject(error);
     });
 
     child.on("close", (code) => {
       clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
+      stopListening();
 
       if (timedOut) {
-        reject(new Error(`migration command timed out after ${timeoutMs / 1000}s: ${command}`));
+        reject(new CodedError(`migration command timed out after ${timeoutMs / 1000}s: ${command}`, { code: "MIGRATIONS_FAILED" }));
       } else if (signal?.aborted) {
-        reject(new Error("migration cancelled"));
+        reject(new CodedError("migration cancelled", { code: "MIGRATIONS_FAILED" }));
       } else if (code === 0) {
         resolvePromise();
       } else {
-        reject(new Error(`migration command exited with code ${code}: ${command}`));
+        reject(new CodedError(`migration command exited with code ${code}: ${command}`, { code: "MIGRATIONS_FAILED" }));
       }
     });
   });

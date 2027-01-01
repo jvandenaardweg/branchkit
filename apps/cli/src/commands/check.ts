@@ -1,5 +1,6 @@
 /**
- * `branchkit check`: which database the apps of this worktree, or of the branch that is named, really have open.
+ * Which database the apps of this worktree, or of the branch that is named, really have open. `status` shows it. `branchkit check` only
+ * says this, and is not in the help any more: scripts and agents have it from before `status --wait`.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -14,7 +15,7 @@ import { isProjectDb } from "../env-refs";
 import { type Globals, type Io, print } from "../io";
 import { whileLoading } from "../output/loading";
 import { escaped, plural } from "../output/text";
-import { decidedDb, holderOf, onBranch, pointBack, sameBranch } from "./target";
+import { decidedDb, holderOf, onBranch, pointBack, pointingTo, sameBranch } from "./target";
 
 /** Every connection to the server, as both ends of it see them now. */
 interface Connections {
@@ -79,6 +80,17 @@ export async function waitForApp(look: () => Promise<Verdict>, deadline: number)
   return seen;
 }
 
+/** {@link waitForApp} for `seconds`, and says so. */
+export const waitingForApp = (io: Io, worktree: string, seconds: number, look: () => Promise<Verdict>): Promise<Verdict> => {
+  const deadline = Date.now() + seconds * 1000;
+
+  return whileLoading(
+    io,
+    `waiting up to ${seconds}s for an app in ${escaped(worktree)} to connect — start it now, or open a page of it that reads the database`,
+    () => waitForApp(look, deadline)
+  );
+};
+
 /**
  * `check` — ask the server which database the processes of this worktree really have
  * open. Resolves to the exit code: 1 unless they are on the one this worktree uses; `wait` (seconds) gives
@@ -88,7 +100,6 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
   return onBranch(globals, io, name, async (target) => {
     const { mainWorktreeRoot, naming, worktreePath: worktree } = target;
     const expected = await decidedDb(target, io);
-    const deadline = Date.now() + (opts.wait ?? 0) * 1000;
     const listed = listWorktreesWithTokens(mainWorktreeRoot).then((worktrees) => worktrees.map(({ path }) => path));
 
     const look = async (): Promise<Verdict> => {
@@ -97,13 +108,7 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
       return judgeApps(target, expected, checkouts, connections);
     };
 
-    const looked = opts.wait
-      ? whileLoading(
-          io,
-          `waiting up to ${opts.wait}s for an app in ${escaped(worktree)} to connect — start it now, or open a page of it that reads the database`,
-          () => waitForApp(look, deadline)
-        )
-      : look();
+    const looked = opts.wait ? waitingForApp(io, worktree, opts.wait, look) : look();
 
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise. They can be changed during a wait.
     const said = opts.wait ? looked.then(() => otherSettings(target, expected)) : otherSettings(target, expected);
@@ -111,10 +116,10 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
     const holder = holderOf(target);
 
     const answer = {
-      none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`${sameBranch("check", target)} --wait 30\` waits for that`,
+      none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`${sameBranch("status", target)} --wait 30\` waits for that`,
       ok: `${expected} is what ${holder} really uses`,
       unknown: `${holder} is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run <command>\``,
-      wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run \`${sameBranch(expected === naming.baseDbName ? "use-base" : "new", target)}\` and restart the app, or start it with \`branchkit run <command>\``,
+      wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run ${pointingTo(expected, naming.baseDbName, target)} and restart the app, or start it with \`branchkit run <command>\``,
     }[verdict.state];
 
     const lines = [

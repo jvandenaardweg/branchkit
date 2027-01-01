@@ -39,6 +39,26 @@ function squaresFor(canvas: HTMLCanvasElement, slug?: string) {
   return squaresOf({ slug, pile: pile as Pile, width, height, texts: textsOf(place).map(inCanvas) });
 }
 
+/** How long the line takes to come back after the last square, in pixels. */
+const FADES = 60;
+
+/** The squares on the author's page become the line that the photo lies on. So it is hidden behind them, as far as they are there. */
+function hideLine(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, squares: Square[], time: number) {
+  const place = canvas.parentElement as HTMLElement;
+  const { left, top } = canvas.getBoundingClientRect();
+  const from = $(".author", place).getBoundingClientRect().right - left;
+  const last = squares.reduce((most, { x, size }) => Math.max(most, x + size), from);
+  const to = from + (last - from) * time;
+  const ground = getComputedStyle(canvas).getPropertyValue("--ground").trim();
+  const fade = context.createLinearGradient(to, 0, to + FADES, 0);
+
+  fade.addColorStop(0, ground);
+  fade.addColorStop(1, `${ground}00`);
+  context.globalAlpha = Math.min(1, time * 5);
+  context.fillStyle = fade;
+  context.fillRect(from, $(".person", place).getBoundingClientRect().top - top, to + FADES - from, 1);
+}
+
 /** Draws the squares. They come in once, when the canvas comes into view. */
 function start(canvas: HTMLCanvasElement, slug?: string) {
   const context = canvas.getContext("2d");
@@ -55,6 +75,11 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
 
   const draw = () => {
     context.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (slug === undefined && time > 0) {
+      hideLine(canvas, context, squares, time);
+    }
+
     paint(context, squares, time);
   };
 
@@ -114,7 +139,7 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
 /**
  * Green squares in the corner of a card, here and on the homepage, and at the top of an article or a page of the docs, behind the text.
  * Every one has its own.
- * Without a slug they come off the photo of the author, on the author's page.
+ * Without a slug they come off the photo of the author and become the line behind it, on the author's page.
  */
 export function GreenSquares({ slug }: { slug?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);

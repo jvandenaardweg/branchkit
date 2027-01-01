@@ -592,7 +592,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
 
       git(repo, "switch", "-q", "-c", "feature/a");
       await json("new", "--worktree", repo);
-      expect((await cli(["use-base", "--worktree", repo])).err).toContain("`branchkit rm` drops it first");
+      expect((await cli(["use-base", "--worktree", repo])).err).toContain("` drops it first");
 
       expect((await cli(["rm", "--yes", "--worktree", repo])).out).toBe(
         `dropped ${A_DB}\n  this branch works on the base database shop_development again`

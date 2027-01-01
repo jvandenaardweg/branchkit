@@ -80,6 +80,7 @@ export async function resolveMainBranch(adapter: MigrationAdapter, mainWorktreeP
 
   const [migrations, lacksUpgrade] = main
     ? await Promise.all([
+        // oxlint-disable-next-line branchkit/no-error-as-empty -- as above: nothing counts as merged then
         adapter.listMigrationsOnRef(reader, mainWorktreePath, main.ref).catch(() => []),
         adapter.lacksUpgrade?.(mainWorktreePath, { reader, ref: main.ref }),
       ])

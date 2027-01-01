@@ -3,7 +3,18 @@
  * the CLI so the skill and the binary can never be different versions — the
  * installer just runs `branchkit skill install`.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -35,6 +46,26 @@ interface SkillInstall {
   skipped: string[];
 }
 
+/** The folder that agents share, and those of Codex and OpenCode. */
+const agentHomes = (home: string, env: Record<string, string | undefined>): string[] => [
+  join(home, ".agents"),
+  env.CODEX_HOME || join(home, ".codex"),
+  join(home, ".config", "opencode"),
+];
+
+/** Where the skill is, the links to it first: links, also those that lead nowhere, and folders with nothing else in them. */
+export function skillPlaces(home: string, env: Record<string, string | undefined>): string[] {
+  const places = [...agentHomes(home, env).map((dir) => join(dir, "skills", "branchkit")), dirname(skillPath(home))];
+  const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+
+  const isOurs = (path: string): boolean =>
+    existsSync(path) &&
+    readdirSync(path).join(",") === "SKILL.md" &&
+    readFileSync(join(path, "SKILL.md"), "utf8").startsWith("---\nname: branchkit\n");
+
+  return [...places.filter(isLink), ...places.filter((path) => !isLink(path) && isOurs(path))];
+}
+
 /**
  * Write the skill for Claude Code and link the same directory into `~/.agents/skills`,
  * the folder Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot share. That one
@@ -56,9 +87,9 @@ export function installSkill(home: string = homedir(), env: Record<string, strin
 
   const linked: string[] = [];
   const skipped: string[] = [];
-  const agentHomes = [env.CODEX_HOME || join(home, ".codex"), join(home, ".config", "opencode")].filter((dir) => existsSync(dir));
+  const [shared, ...others] = agentHomes(home, env);
 
-  for (const agentHome of [join(home, ".agents"), ...agentHomes]) {
+  for (const agentHome of [shared, ...others.filter((dir) => existsSync(dir))]) {
     const link = join(agentHome, "skills", "branchkit");
 
     if (existsSync(link) && realpathSync(link) === realpathSync(skillDir)) {

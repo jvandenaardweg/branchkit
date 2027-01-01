@@ -5,7 +5,8 @@
 import type { VersionChanges } from "../changelog";
 import { fieldText } from "../field";
 import { changeLayout } from "../output/changelog-lines";
-import { clip, keyLine, shorten, wrap } from "../output/text";
+import { questionText, yesNoLines, yesNoText } from "../output/question";
+import { clip, keyLine, sentence, shorten, wrap } from "../output/text";
 import { cut, type Paint, painter, textWidth } from "../output/text-width";
 import { headerLine } from "../output/tree-lines";
 import type { ToolsIssue } from "../pg-tools";
@@ -18,7 +19,7 @@ import { DETAIL_HEIGHT, NO_VALUE } from "./details";
 export function toolsIssueText(issue: ToolsIssue): string {
   const fix = issue.install ? `press i to install them with Homebrew` : "install them, or set BRANCHKIT_PG_DIR";
 
-  return `Postgres ${issue.serverMajor} client tools missing (${issue.found}) — backup and promote can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
+  return `Postgres ${issue.serverMajor} client tools missing (${issue.found}) — backup and promote can't run. ${sentence(fix)}`;
 }
 
 /** What the footer shows under the tree. */
@@ -92,7 +93,7 @@ export function updatePage(
 ): { fits: number; lines: string[]; top: number } {
   const paint = painter(color);
   const title = paint("bold", `Branchkit ${release.version}`) + paint("dim", `  (you have ${current})`);
-  const question = `${paint("yellow", "Install it now?")} ${paint("bold", "[y/N]")}`;
+  const question = yesNoText("Install it now?", paint);
   const changes = changeLayout(release.changes, color, Math.max(20, lineWidth(width) - 2));
   // The title, the question and a blank line at both take four lines, the keys that scroll one more.
   const isWhole = changes.length <= height - 4;
@@ -345,16 +346,14 @@ const TONE = { error: "red", info: "dim", loading: "cyan", ok: "green" } as cons
 function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
   switch (prompt.kind) {
     case "confirm": {
-      const lines = wrap(`${prompt.question} [y/N]`, width);
-      const last = (lines.pop() as string).slice(0, -"[y/N]".length);
-
-      return [...lines.map((line) => paint("yellow", line)), `${paint("yellow", last)}${paint("bold", "[y/N]")}`];
+      return yesNoLines(prompt.question, width, paint);
     }
     case "input": {
       const help = prompt.help ?? INPUT_HELP;
-      const room = Math.max(1, width - textWidth(prompt.label) - 3);
-      const typed = `${prompt.label}: ${fieldText(prompt.value, prompt.cursor ?? prompt.value.length, room + 1, paint)}`;
-      const fits = textWidth(prompt.label) + 2 + Math.min(textWidth(prompt.value), room) + 3 + help.length <= width;
+      const question = questionText(`${prompt.label}:`, paint);
+      const room = Math.max(1, width - textWidth(question) - 2);
+      const typed = `${question} ${fieldText(prompt.value, prompt.cursor ?? prompt.value.length, room + 1, paint)}`;
+      const fits = textWidth(question) + 1 + Math.min(textWidth(prompt.value), room) + 3 + help.length <= width;
 
       return fits ? [`${typed}  ${paint("dim", help)}`] : [typed, paint("dim", help)];
     }

@@ -25,7 +25,11 @@ not your code, so it helps to commit your code first.
 A coding agent saves one by itself before a change that is hard to undo. You can also ask it to "save a checkpoint first", or to
 "go back to the checkpoint".
 
-To see which ones you have, run `branchkit checkpoint ls`:
+To see which ones you have:
+
+```bash
+branchkit checkpoint ls
+```
 
 ```text
 NAME           SAVED
@@ -98,8 +102,8 @@ This works on a branch that has no database yet.
 
 Checkpoints are for the databases of branches. Your dev database has other ways back, depending on what changed it:
 
-- After a merge, `branchkit merge --undo` [takes it back](merge.md#take-a-merge-back).
-- After a promote, `branchkit promote --undo` [puts the old database back](promote.md#take-a-promote-back).
+- After a merge, `branchkit undo` [takes it back](merge.md#take-a-merge-back).
+- After a promote, `branchkit undo` [puts the old database back](promote.md#take-a-promote-back).
 - For anything else, make a backup first: run `branchkit`, press `enter` on your dev database and choose `back up`.
 
 To put a backup back or to drop it, press `enter` on the backup in that same list.

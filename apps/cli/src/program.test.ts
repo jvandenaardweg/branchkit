@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import type { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -63,7 +64,7 @@ describe("--json", () => {
       result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", code: "USAGE", refused: true },
     });
 
-    const { result } = await failure("env", "add-sale", "--json");
+    const { result } = await failure("checkpoint", "rm", "before", "add-sale", "--json");
 
     expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*--worktree <branch>/), code: "USAGE", refused: true });
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
@@ -75,32 +76,105 @@ describe("--json", () => {
 });
 
 describe("help", () => {
-  const verbs = (): string[] => buildProgram(io).commands.map((command) => command.name());
+  /** The visible commands of `command`, also those after another one. Without those of earlier versions, which still work. */
+  const names = (command: Command, before = ""): string[] =>
+    command
+      .createHelp()
+      .visibleCommands(command)
+      .flatMap((sub) => (sub.name() === "help" ? [] : [`${before}${sub.name()}`, ...names(sub, `${before}${sub.name()} `)]));
 
-  it("answers `help` like --help: a page that fits on a screen, with every command on it", async () => {
+  it("answers `help` like --help: a list with a line for every command and every option that all of them take", async () => {
+    const program = buildProgram(io);
     const help = await cli("help");
 
     expect(help).toEqual({ code: 0, err: "", out: HELP });
     expect((await cli("--help")).out).toBe(HELP);
-    const lines = HELP.split("\n");
+    expect(HELP.split("\n").filter((line) => line.length > 80)).toEqual([]);
 
-    expect(lines.length).toBeLessThanOrEqual(30);
-    expect(lines.filter((line) => line.length > 80)).toEqual([]);
-    const words = new Set(HELP.split(/[^a-z-]+/));
+    const rows = [...HELP.matchAll(/^ {2}(\S+(?: [a-z-]+)*)/gm)].map(([, name]) => name);
+    // `checkpoint` and `hook` do nothing without a word after them, and `config show` is `config`.
+    const lines = names(program).filter((name) => !["checkpoint", "config show", "hook"].includes(name));
 
-    expect(verbs().filter((verb) => !words.has(verb))).toEqual([]);
+    expect(rows.toSorted()).toEqual([...lines, ...program.options.map(({ long }) => long)].toSorted());
+
+    for (const { description, flags } of program.options) {
+      expect(HELP.replaceAll(/ {2,}/g, " ")).toContain(`\n ${flags.replace(/^-\w, /, "")} ${description}\n`);
+    }
   });
 
-  it("answers `help <verb>` like `<verb> --help`", async () => {
+  it("answers `help <verb>` like `<verb> --help`, with its options and those of every command", async () => {
     const help = await cli("help", "new");
 
-    expect(help.out).toContain("Usage: branchkit new [options] [branch]");
+    expect(help.out.split("\n")).toEqual([
+      "branchkit new [branch]",
+      "",
+      "Give a branch its own database, and point the env file of its folder to it. Git",
+      "makes the branch itself.",
+      "",
+      "  --about <text>       what the branch is for, in quotes; `ls` shows it",
+      "  --from <branch>      copy another branch's database; briefly disconnects its",
+      "                       apps",
+      "  --fresh              copy all of the base again first, not only what changed",
+      "",
+      "With every command",
+      "  --worktree <branch>  work on another branch, by name or folder",
+      "  --json               print one JSON object",
+      "  -y, --yes            don't ask before data is dropped or replaced",
+      "  --url <url>          use this database as the base",
+      "  --allow-remote       accept a base on another computer",
+    ]);
+
     expect(help.out).toBe((await cli("new", "--help")).out);
-    // With what every command takes, which the short page only names.
     // Under its other name too.
     expect((await cli("help", "tree")).out).toBe((await cli("ls", "--help")).out);
     expect((await cli("tree", "--oops")).err).toBe("error: unknown option '--oops'");
-    expect(help.out).toMatch(/Global Options:[^]*--worktree <path>[^]*--url [^]*--allow-remote[^]*--json [^]*--yes /);
+  });
+
+  it("shows the commands after `checkpoint`, and nothing of its own for one without options", async () => {
+    expect((await cli("help", "checkpoint")).out).toMatch(
+      /^branchkit checkpoint \[command\]\n[^]*\n {2}save <name> [^]*\n {2}rm <name> +drop a save\n\nWith every command\n/
+    );
+
+    expect((await cli("protect", "--help")).out).toMatch(
+      /^branchkit protect \[branch\]\n\nKeep [^\n]*(?:\n[^\n]+)*\n\nWith every command\n/
+    );
+  });
+
+  it("explains a command after another one, under its other name too, and ignores what comes after it", async () => {
+    const { code, out } = await cli("help", "checkpoint", "save");
+
+    expect(code).toBe(0);
+    expect(out).toMatch(/^branchkit checkpoint save <name>\n/);
+    expect((await cli("help", "checkpoint", "create", "before-tax")).out).toBe(out);
+    expect((await cli("help", "checkpoint", "before-tax")).out).toBe((await cli("help", "checkpoint")).out);
+    expect((await cli("help", "diff", "products")).out).toBe((await cli("help", "diff")).out);
+  });
+
+  it("folds at the width of the terminal, but never inside a command", async () => {
+    expect((await cli("help", "env")).out).toContain('\n`eval "$(branchkit env)"`.\n');
+    const out: string[] = [];
+
+    await runCli(["help", "new"], { ...io, columns: 60, out: (line) => out.push(line) });
+    expect(Math.max(...out[0].split("\n").map((line) => line.length))).toBeLessThanOrEqual(60);
+  });
+
+  it("has colours on a terminal, around the same text", async () => {
+    for (const argv of [["help"], ["help", "merge"]]) {
+      const out: string[] = [];
+
+      await runCli(argv, { ...io, color: true, out: (line) => out.push(line) });
+      const [page] = out;
+
+      expect(page).toContain("\u001B[1mWith every command\u001B[22m");
+      expect(page).toContain("\u001B[2m--worktree\u001B[22m \u001B[2m<branch>\u001B[22m");
+      expect(stripVTControlCharacters(page)).toBe((await cli(...argv)).out);
+    }
+
+    const narrow: string[] = [];
+
+    await runCli(["help", "hook"], { ...io, color: true, columns: 60, out: (line) => narrow.push(line) });
+    // Not the first line of the description, which looks like a heading when it is folded there.
+    expect(narrow[0].split("\n").filter((line) => line.includes("\u001B[1m"))).toEqual(["\u001B[1mWith every command\u001B[22m"]);
   });
 
   it("suggests the verb a typo was meant to be, and exits 2", async () => {
@@ -143,16 +217,15 @@ describe("help", () => {
     });
   });
 
-  it("refuses a branch after a verb that takes none, and says how to name it there", async () => {
-    for (const verb of ["use-base", "env"]) {
-      expect(await cli(verb, "feature/x")).toMatchObject({
+  it("says how to name a branch after the name of a checkpoint", async () => {
+    for (const verb of ["save", "restore", "rm"]) {
+      expect(await cli("checkpoint", verb, "before", "add-sale")).toMatchObject({
         code: 2,
-        err: expect.stringContaining(`\nIt acts on the worktree it runs in. For another branch: \`branchkit ${verb} --worktree <branch>\``),
+        err: `error: too many arguments for '${verb}'. Expected 1 argument but got 2: before, add-sale.\nFor the database of another branch: \`branchkit checkpoint ${verb} <name> --worktree <branch>\``,
       });
     }
 
-    // Another `rm`, of which commander says the same.
-    expect((await cli("checkpoint", "rm", "a", "b")).err).toBe("error: too many arguments for 'rm'. Expected 1 argument but got 2: a, b.");
+    expect((await cli("checkpoint", "ls", "a", "b")).err).toBe("error: too many arguments for 'ls'. Expected 1 argument but got 2: a, b.");
   });
 
   it.each([
@@ -160,14 +233,14 @@ describe("help", () => {
     ["branches log", ["ls"]],
     ["commit save snapshot stash", ["checkpoint"]],
     ["checkpoints snapshots", ["checkpoint"]],
-    ["restore revert undo", ["checkpoint", "merge", "promote"]],
+    ["restore revert", ["checkpoint", "undo"]],
     ["fetch rebase", ["sync"]],
     ["push", ["merge"]],
     ["lock", ["protect"]],
     ["pin", ["protect", "use-base", "new"]],
     ["clean cleanup gc", ["prune"]],
     ["base disable ignore share shared skip use use-shared", ["use-base", "new"]],
-    ["connection connections doctor info verify which whoami", ["status", "check"]],
+    ["connection connections doctor info verify which whoami", ["status"]],
     ["dev exec start", ["run"]],
     ["self-update", ["update"]],
     ["settings", ["config"]],
@@ -178,7 +251,7 @@ describe("help", () => {
       expect({ named: [...advice.matchAll(/`branchkit ([a-z-]+)/g)].map(([, verb]) => verb), word }).toEqual({ named: instead, word });
     }
 
-    expect(verbs()).toEqual(expect.arrayContaining(instead));
+    expect(names(buildProgram(io))).toEqual(expect.arrayContaining(instead));
   });
 
   it("answers what comes after a group that other tools have", async () => {
@@ -236,7 +309,7 @@ describe("help", () => {
 
     // The help has one name for each.
     for (const word of ["create", "list", "delete", "remove", "upgrade", "pull", "hooks"]) {
-      expect(HELP.split(/[^a-z-]+/), word).not.toContain(word);
+      expect(HELP, word).not.toMatch(new RegExp(`^  (?:checkpoint )?${word}\\b`, "m"));
     }
   });
 });
@@ -261,7 +334,7 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("This DROPS it. Continue? [y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("\n? This DROPS it. Continue? [y/N] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
   });
@@ -270,10 +343,10 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("[y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("[y/N] "));
     tty.type(typed);
     await expect(answer).rejects.toThrow("exited with code 130");
-    expect(tty.written()).toMatch(/\[y\/N\] .*\n$/);
+    expect(stripVTControlCharacters(tty.written())).toMatch(/\[y\/N\] .*\n$/);
   });
 
   it.each([
@@ -285,7 +358,7 @@ describe("on the terminal that it is started from", () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("It stays.", "Add it?", undefined, true);
 
-    await vi.waitFor(() => expect(tty.written()).toContain("It stays. Add it? [Y/n] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("? It stays. Add it? [Y/n] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
   });
@@ -300,11 +373,36 @@ describe("on the terminal that it is started from", () => {
     await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow("write EIO");
   });
 
+  it("sets questions apart from the rest with an empty line, but not from each other", async () => {
+    tty = fakeTty();
+    const screen = defaultIo();
+
+    const say = async (prompt: string): Promise<void> => {
+      const answer = screen.confirm(prompt, "");
+
+      await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain(`${prompt} [y/N] `));
+      tty.type("y\r");
+      await answer;
+    };
+
+    screen.err("before");
+    await say("One?");
+    await say("Two?");
+    screen.out("after");
+    screen.out("last");
+    screen.err("");
+    await say("Three?");
+
+    expect(stripVTControlCharacters(tty.written()).replaceAll("\r", "")).toBe(
+      "before\n\n? One? [y/N] y\n? Two? [y/N] y\n\nafter\nlast\n\n? Three? [y/N] y\n"
+    );
+  });
+
   it("asks another question when it is given one, and nothing at all where nobody can answer", async () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("Public.", "Open it?");
 
-    await vi.waitFor(() => expect(tty.written()).toContain("Public. Open it? [y/N] "));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("? Public. Open it? [y/N] "));
     tty.type("y\r");
     expect(await answer).toBe(true);
     tty.restore();
@@ -341,6 +439,36 @@ describe("on the terminal that it is started from", () => {
     expect(seen()).toEqual({ color: false, columns: 120, interactive: true, moves: true });
   });
 
+  it("has a color for what is wrong where that ends up on a terminal, also when the result goes to a file", () => {
+    const seen = (terminals?: Array<"stderr" | "stdin" | "stdout">): string => {
+      tty = fakeTty({ terminals });
+      defaultIo().err("error: no such branch");
+      tty.restore();
+
+      return tty.written();
+    };
+
+    vi.stubEnv("NO_COLOR", undefined);
+    expect(seen(["stderr"])).toBe("\u001B[31merror:\u001B[39m no such branch\n");
+    expect(seen(["stdout"])).toBe("error: no such branch\n");
+    vi.stubEnv("NO_COLOR", "1");
+    expect(seen()).toBe("error: no such branch\n");
+  });
+
+  it("has no color with --json, also on a terminal", async () => {
+    const seen = async (argv: string[]): Promise<string> => {
+      tty = fakeTty();
+      await runCli(argv);
+      tty.restore();
+
+      return tty.written();
+    };
+
+    vi.stubEnv("NO_COLOR", undefined);
+    expect(await seen(["nope"])).toContain("\u001B[31merror:");
+    expect(await seen(["nope", "--json"])).not.toContain("\u001B[");
+  });
+
   it("takes a terminal without a size for one of 80 columns", () => {
     tty = fakeTty({ columns: 0 });
     expect(defaultIo().columns).toBe(80);
@@ -356,7 +484,7 @@ describe("on the terminal that it is started from", () => {
 
     const picked = defaultIo().choose?.("Which one?", ["A note."], choices);
 
-    await vi.waitFor(() => expect(tty.written()).toContain("Which one?"));
+    await vi.waitFor(() => expect(stripVTControlCharacters(tty.written())).toContain("Which one?"));
     tty.type("\u001B[B\r");
     expect(await picked).toBe(2);
     expect(tty.isRaw()).toBe(false);
@@ -426,17 +554,17 @@ describe("the verbs that are about this computer", () => {
     expect(JSON.parse((await cli("skill", "install", "--json")).out)).toEqual({ linked: [shared], path, skipped: [own] });
   });
 
-  it("`check --wait` takes a number of seconds only", async () => {
+  it.each(["check", "status"])("`%s --wait` takes a number of seconds only", async (verb) => {
     dir = folder();
 
     for (const wait of ["soon", "0", "-5"]) {
-      expect(await inRepo("check", `--wait=${wait}`)).toMatchObject({
+      expect(await inRepo(verb, `--wait=${wait}`)).toMatchObject({
         code: 2,
         err: expect.stringContaining("give a number of seconds, e.g. 30"),
       });
     }
 
-    expect((await inRepo("check", "--wait", "0.5")).err).toContain("is not inside a git repository");
+    expect((await inRepo(verb, "--wait", "0.5")).err).toContain("is not inside a git repository");
   });
 
   it("`changelog` takes a whole version only, with or without a v", async () => {

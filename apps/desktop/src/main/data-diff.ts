@@ -25,6 +25,7 @@ import {
   type RowDiffBucket,
   tableKey,
 } from "@branchkit/core/data-diff";
+import { onAbort } from "@branchkit/core/on-abort";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { listedWorktreeDb } from "@branchkit/node/checkout";
@@ -207,22 +208,20 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
 
   // A cancel means THIS caller stopped caring (dialog closed, view unmounted) —
   // the compute survives while anyone else still waits, and its result caches.
-  const abortListener = () => {
+  const stopListening = onAbort(opts.signal, () => {
     shared.waiters -= 1;
 
     if (shared.waiters <= 0) {
       shared.controller.abort();
     }
-  };
-
-  opts.signal?.addEventListener("abort", abortListener, { once: true });
+  });
 
   try {
     const entry = await shared.promise;
 
     return { computedAtMs: entry.computedAtMs, fromCache: false, summary: entry.summary };
   } finally {
-    opts.signal?.removeEventListener("abort", abortListener);
+    stopListening();
 
     if (opts.onProgress) {
       shared.sinks.delete(opts.onProgress);

@@ -440,10 +440,15 @@ describe("linkWorktreeDb", () => {
     const { ctx } = makeCtx(pg, new NoneAdapter());
     const other = { ...LINK, worktreePath: "/other/feat", worktreeRepo: "repo_bbbbbbbbbbbb", worktreeToken: "wt_bbbbbbbbbbbb" };
 
+    const both = {
+      worktreeClones: JSON.stringify({ [LINK.worktreeRepo]: LINK.worktreeToken, [other.worktreeRepo]: other.worktreeToken }),
+      worktreeRepo: "several",
+    };
+
     await linkWorktreeDb(ctx, "app_dev_wt_x", other);
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", ...other, worktreeRepo: "several" });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", ...other, ...both });
     await createWorktreeDb(ctx, "app_dev_wt_x", other);
-    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, worktreeRepo: "several" });
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, ...both });
   });
 });
 
@@ -1839,7 +1844,7 @@ describe("promoteWorktreeDb — success", () => {
       message: expect.stringMatching(/pending migration/),
     });
 
-    expect(pg.sqlLog.join("\n")).not.toMatch(/RENAME TO|pg_stat_activity WHERE datname = 'app_dev'/);
+    expect(pg.sqlLog.join("\n")).not.toMatch(/RENAME TO|pg_stat_activity WHERE datname = E'app_dev'/);
     // The copies would otherwise stay behind, as large as base.
     expect([...pg.dbs]).toEqual(["app_dev", "app_snap", "app_dev_wt_x"]);
   });
@@ -1912,7 +1917,7 @@ describe("promoteWorktreeDb — success", () => {
 
     // Base's clients are disconnected only once nothing is left to copy.
     expect(
-      pg.sqlLog.filter((sql) => /^(ALTER DATABASE \S+ (?!ALLOW_)|CREATE DATABASE .* TEMPLATE ")|datname = 'app_dev'/.test(sql))
+      pg.sqlLog.filter((sql) => /^(ALTER DATABASE \S+ (?!ALLOW_)|CREATE DATABASE .* TEMPLATE ")|datname = E'app_dev'/.test(sql))
     ).toEqual([
       'CREATE DATABASE "app_snap_next_base" TEMPLATE "app_snap_next" STRATEGY FILE_COPY;',
       expect.stringContaining("pg_terminate_backend"),

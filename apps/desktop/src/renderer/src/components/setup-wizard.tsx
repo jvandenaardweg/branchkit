@@ -27,6 +27,7 @@ import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup
 import { useCallback, useRef, useState } from "react";
 
 import { isMac } from "../lib/platform";
+import { reportFailure } from "../lib/report-failure";
 import { CliDemoTerminal } from "./cli-demo-terminal";
 import { FlickeringGrid } from "./flickering-grid";
 import { BotIcon, CheckIcon, ChevronLeftIcon } from "./icons";
@@ -64,6 +65,14 @@ const PROBE_FAILED_STATUS: IntegrationsStatus = {
 
 const PROBE_FAILED_PLAN: WizardPlan = { steps: ["project", "done"], tools: [] };
 
+/** What is set up for the agents, or null when that can't be read, which it then says. */
+const readIntegrations = (projectId: string): Promise<IntegrationsStatus | null> =>
+  window.api.integrations.status(projectId).catch((error: unknown) => {
+    reportFailure("Could not read the setup of your agents", error);
+
+    return null;
+  });
+
 export function SetupWizard({
   onDone,
   onCancel,
@@ -98,7 +107,7 @@ export function SetupWizard({
       window.api.runAction(projectId, { kind: "refresh" }, () => {}).done.catch(() => {});
     }
 
-    const integrations = await window.api.integrations.status(projectId).catch(() => null);
+    const integrations = await readIntegrations(projectId);
 
     setCreated({
       projectId,
@@ -127,7 +136,7 @@ export function SetupWizard({
 
   const refreshIntegrations = useCallback(
     async (projectId: string) => {
-      const next = await window.api.integrations.status(projectId).catch(() => null);
+      const next = await readIntegrations(projectId);
 
       if (next) {
         updateIntegrations(next);

@@ -18,7 +18,7 @@ You need:
 - A local Postgres server, to run Branchkit against
 - Docker, for the tests that start a real Postgres. Without it they are skipped.
 - Python 3, for the tests that use Branchkit in a terminal
-- Chrome, for the tests of the website
+- Chrome, for the tests of the website and the desktop app
 
 ```bash
 nvm use

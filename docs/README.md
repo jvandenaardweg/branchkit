@@ -108,8 +108,8 @@ This branch has its own database: shop_dev_add_sale
   App          none connected
 ```
 
-To [see all of them](find-branches.md), run `branchkit ls`. To see which database your running app really uses, run
-`branchkit check`.
+To [see all of them](find-branches.md), run `branchkit ls`. Once your app runs, `status` also shows which
+database it really uses.
 
 In some output you see `base`. That is your dev database, the one that every copy starts from.
 

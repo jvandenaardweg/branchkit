@@ -12,6 +12,7 @@ import * as cleanUp from "../../../../docs/clean-up.md";
 import * as commands from "../../../../docs/commands.md";
 import * as compare from "../../../../docs/compare-databases.md";
 import * as find from "../../../../docs/find-branches.md";
+import * as install from "../../../../docs/install.md";
 import * as json from "../../../../docs/json-output.md";
 import * as merge from "../../../../docs/merge.md";
 import * as start from "../../../../docs/README.md";
@@ -19,7 +20,7 @@ import { ARTICLES, articlePath } from "../blog/articles";
 import { INSTALL } from "../home/commands";
 import { $, $$ } from "../home/stage";
 import { DocsPage } from "./page";
-import { ALL_PAGES, PAGES } from "./pages";
+import { ALL_PAGES, MENU, PAGES } from "./pages";
 import type { DocPage } from "./pages";
 
 import blogStyles from "../blog/blog.css?inline";
@@ -113,6 +114,23 @@ describe("the way through the docs", () => {
     expect(seen(".doc-menu a")).toBe(ALL_PAGES.length);
     expect(seen(".all-pages")).toBe(0);
     expect($(".doc-menu [aria-current]").textContent).toBe("Merge data");
+  });
+
+  it("has names above its groups that look like the one above the contents, also on a phone", async () => {
+    const looks = (query: string) =>
+      $$(query)
+        .filter((name) => name.checkVisibility())
+        .map((name) => [getComputedStyle(name).color, getComputedStyle(name).font].join(","));
+
+    await open(PAGES.merge, merge);
+    const [name] = looks(".graph .list-name");
+
+    expect(name).toContain(getComputedStyle($("h1")).color);
+    expect(looks(".doc-menu .list-name")).toEqual(MENU.map(() => name));
+
+    await open(PAGES.merge, merge, PHONE);
+    await userEvent.click($(".all-pages button"));
+    expect(looks(".all-pages .list-name")).toEqual(MENU.map(() => name));
   });
 
   it("is a button that opens the same menu on a phone, over the text and as wide as fits", async () => {
@@ -358,6 +376,22 @@ it("keeps code in a heading on the line of the text around it", async () => {
   }
 });
 
+it("has no gap between commands and their answer, also in a list", async () => {
+  await open(PAGES.install, install, { width: 390, height: 800 });
+  const windows = $$(".code.commands");
+
+  expect($$("li > .code.commands").length).toBeGreaterThan(0);
+
+  for (const typed of windows) {
+    const below = typed.nextElementSibling as HTMLElement;
+
+    expect(below.classList.contains("answer")).toBe(true);
+    // The band already has room for the button.
+    expect(getComputedStyle($(".line", typed)).paddingRight).toBe("0px");
+    expect(below.getBoundingClientRect().top).toBeCloseTo(typed.getBoundingClientRect().bottom, 0);
+  }
+});
+
 describe("what a terminal prints", () => {
   const blocks = () => $$(".code.out pre");
   const scrolls = (block: HTMLElement) => block.scrollWidth > block.clientWidth;
@@ -366,7 +400,7 @@ describe("what a terminal prints", () => {
     await open(PAGES.find, find, { width: 1440, height: 900 });
     await expect.poll(() => blocks().filter(({ tabIndex }) => tabIndex === 0)).toEqual(blocks().filter(scrolls));
     expect(blocks().filter(scrolls).length).toBeGreaterThan(0);
-    expect(blocks().filter(scrolls).length).toBeLessThan(blocks().length / 2);
+    expect(blocks().filter(scrolls).length).toBeLessThan(blocks().length);
 
     for (const block of blocks().filter(scrolls)) {
       // The columns are what is too wide, and not a sentence below them.

@@ -11,6 +11,7 @@ interface ChangelogDialogProps {
 }
 
 const markdownComponents: Components = {
+  // oxlint-disable-next-line jsx-a11y/anchor-has-content -- the props bring it
   a: ({ node: _node, ...props }) => <a {...props} rel="noreferrer" target="_blank" />,
 };
 

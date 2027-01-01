@@ -1,9 +1,10 @@
+import { useFieldControl } from "@branchkit/ui/components/labeled-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@branchkit/ui/components/select";
 import type { ControlOption } from "@branchkit/ui/lib/control-option";
 import { cn } from "@branchkit/ui/lib/utils";
 
 interface SimpleSelectProps<T extends string> {
-  /** Label/hint/error wiring (from a LabeledField/SettingRow's useFieldControl) — forwarded to the trigger button. */
+  /** For a field that wires itself. Without these, it takes the label, hint and error of the LabeledField or SettingRow around it. */
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
   className?: string;
@@ -20,16 +21,16 @@ interface SimpleSelectProps<T extends string> {
  * Filters Base UI's nullable onValueChange so consumers only ever see a `T`.
  */
 export function SimpleSelect<T extends string>({
-  "aria-describedby": ariaDescribedBy,
-  "aria-invalid": ariaInvalid,
   className,
   disabled,
-  id,
   mono = false,
   onValueChange,
   options,
   value,
+  ...wiring
 }: SimpleSelectProps<T>) {
+  const field = useFieldControl();
+
   return (
     <Select
       disabled={disabled}
@@ -41,7 +42,7 @@ export function SimpleSelect<T extends string>({
       }}
       value={value}
     >
-      <SelectTrigger aria-describedby={ariaDescribedBy} aria-invalid={ariaInvalid} className={cn(mono && "font-mono", className)} id={id}>
+      <SelectTrigger {...field} {...wiring} className={cn(mono && "font-mono", className)}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>

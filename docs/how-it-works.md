@@ -62,10 +62,10 @@ moment, and an app that can't handle that has to start again:
 |---|---|
 | `checkpoint save`, `checkpoint restore`, `reset` | The database of the branch. |
 | `new --from <branch>` | The database that it copies. |
-| `rm` | The database that it drops. |
-| `promote`, `promote --undo`, putting a backup back | Your dev database. |
+| `rm`, `uninstall` | The databases that they drop. |
+| `promote`, `undo` of a promote, putting a backup back | Your dev database. |
 
-`new`, `diff`, `merge`, `sync`, their `--undo` and `checkpoint rm` close none. `prune` leaves a database alone when something
+`new`, `diff`, `merge`, `sync`, the `undo` of those two and `checkpoint rm` close none. `prune` leaves a database alone when something
 is connected to it.
 
 ## The databases on your server
@@ -132,7 +132,7 @@ checks which database your running app really uses.
 | Capability | A hosted database | Other local tools | Branchkit |
 |---|---|---|---|
 | Shows whether a branch's migrations match main | Often compares the tables instead | Rarely | Yes, for Prisma and Drizzle |
-| Checks which database a running app uses | Rarely | Some check the env file, not the app | Yes, within [its limits](find-branches.md#what-check-cant-see) |
+| Checks which database a running app uses | Rarely | Some check the env file, not the app | Yes, within [its limits](find-branches.md#what-status-cant-see) |
 | A branch starts with your real data | Many copy it, others start empty or from a seed | Many copy it, others start from a seed | Yes, as it is now |
 | A database per branch, all at once | Yes | Many do, others swap one in at a time | Yes, one per worktree |
 | Your own migrations run unchanged | Yes | Yes, with most | Yes |
@@ -202,7 +202,10 @@ Branchkit never takes a database that it has no record of. If `shop_dev_test` is
 branch called `test`, `new`, `diff` and the other commands that need a database for that branch refuse until you rename one
 of the two. The branch can still work on your dev database, with `use-base`.
 
-They also refuse a database that another clone or project still uses, until that clone or its worktree is gone.
+They also refuse a database that another clone or project still uses, until that clone or its worktree is gone. Only `rm` takes
+it by the name of the database, and [asks about the other clone](clean-up.md#drop-the-database-of-one-branch). And they refuse
+one that was made in another clone for a branch with another name, such as `fix/tax` for your `fix-tax`, also when that branch is
+gone.
 
 ### Settings of the database
 

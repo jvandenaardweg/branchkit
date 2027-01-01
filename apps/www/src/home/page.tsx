@@ -207,7 +207,7 @@ function Keep() {
       <ul className="cards">
         <Card
           picture={<CheckPicture />}
-          command="branchkit check"
+          command="branchkit status"
           more={<a href="/docs/find-branches#check-which-database-your-app-really-uses">How to check your app</a>}
         >
           Asks Postgres which database your running app uses.

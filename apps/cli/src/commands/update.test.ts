@@ -71,7 +71,7 @@ Bug Fixes:
 
     expect({ code, result: JSON.parse(out) }).toEqual({
       code: 0,
-      result: { from: "0.2.0", to: "0.3.0", updated: true, changes: [feature, fix], notes: [] },
+      result: { from: "0.2.0", to: "0.3.0", updated: true, changes: [feature, fix], lastUpdate: null, notes: [] },
     });
 
     expect(installed()).toBe(cliFile("0.3.0"));
@@ -96,6 +96,7 @@ Bug Fixes:
       to: "0.4.0",
       updated: false,
       changes: [breaking, feature],
+      lastUpdate: null,
       notes: [],
     });
 
@@ -133,10 +134,24 @@ Bug Fixes:
       to: "0.2.0",
       updated: false,
       changes: [],
+      lastUpdate: null,
       notes: [],
     });
 
     expect(releases.requests).not.toContain("/download/v0.2.0/branchkit.cjs");
+
+    // Then --check shows what the update to this version brought, as `changelog` does.
+    const { out } = await cli(["update", "--check"]);
+
+    expect(out).toBe(`branchkit 0.2.0 is the newest version\n\nWhat the last update brought:\n\n${(await cli(["changelog"])).out}`);
+    const { changes, from } = JSON.parse((await cli(["changelog", "--json"])).out) as Record<string, unknown>;
+
+    expect(JSON.parse((await cli(["update", "--check", "--json"])).out)).toMatchObject({
+      changes: [],
+      lastUpdate: { changes, from },
+      to: "0.2.0",
+      updated: false,
+    });
   });
 
   it("puts the program in the place of the file for Node, also of the same version, but not of an older one", async () => {
@@ -145,7 +160,10 @@ Bug Fixes:
 
     const hint = "`branchkit update` replaces it with the version that needs no Node";
 
-    expect((await cli(["update", "--check"])).out).toBe(`branchkit 0.2.0 is the newest version\n\n${hint}`);
+    expect((await cli(["update", "--check"])).out).toMatch(
+      new RegExp(`^branchkit 0\\.2\\.0 is the newest version\n\n${hint}\n\nWhat the last update brought:\n\n`)
+    );
+
     expect(JSON.parse((await cli(["update", "--check", "--json"])).out)).toMatchObject({ notes: [hint], updated: false });
     expect(installed()).toBe(cliFile("0.2.0"));
     const { code, out } = await cli(["update"]);
@@ -167,7 +185,14 @@ Bug Fixes:
 
     expect({ code, result: JSON.parse(out) }).toEqual({
       code: 0,
-      result: { from: "0.2.0", to: "0.2.0", updated: false, changes: [], notes: [expect.stringContaining("does not start here")] },
+      result: {
+        from: "0.2.0",
+        to: "0.2.0",
+        updated: false,
+        changes: [],
+        lastUpdate: null,
+        notes: [expect.stringContaining("does not start here")],
+      },
     });
 
     expect(installed()).toBe(cliFile("0.2.0"));
@@ -219,7 +244,7 @@ error: branchkit 0.4.0 has 1 breaking change: show the user what changes, and pa
     expect({ asked: json.asked, code: json.code, result: JSON.parse(json.out) }).toEqual({
       asked: [],
       code: 2,
-      result: { from: "0.2.0", to: "0.4.0", updated: false, changes: [breaking, feature], notes: [] },
+      result: { from: "0.2.0", to: "0.4.0", updated: false, changes: [breaking, feature], lastUpdate: null, notes: [] },
     });
 
     expect(installed()).toBe(cliFile("0.2.0"));

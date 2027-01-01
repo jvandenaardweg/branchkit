@@ -405,6 +405,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
   const showOverlay = !graph.reachable || nodes.length === 0;
 
   return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the keys move between the cards in it
     <div className="relative h-full w-full" onKeyDown={handleKeyDown} ref={containerRef}>
       <ReactFlow
         edges={edges}

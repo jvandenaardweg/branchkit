@@ -6,10 +6,11 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 
 import { branchNow, branchOfPrimary, type LocalBranches, wasDeleted } from "@branchkit/core/branch-id";
+import { CodedError } from "@branchkit/core/errors";
 import type { Doubt } from "@branchkit/core/orphans";
 import type { MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import type { DbWithMeta } from "@branchkit/core/worktree-link";
+import { type DbWithMeta, SEVERAL_REPOS } from "@branchkit/core/worktree-link";
 import {
   assessMigrationStatus,
   type MigrationAssessment,
@@ -24,13 +25,14 @@ import { type Checkout, type CheckoutCatalog, judgeCheckout, listHolders } from 
 import { askingGitOnce } from "@branchkit/node/exec-git";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
+import { findOtherUse } from "@branchkit/node/other-clones";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { type About, nameRows, type RepoWork } from "./about";
 import { type CliContext, mainBranch } from "./context";
-import { escaped, tilde } from "./output/text";
+import { escaped, otherUseText, tilde } from "./output/text";
 
 /** A linked worktree, and the database it works on. */
 interface WorktreeUse {
@@ -72,6 +74,8 @@ export interface TreeDb {
   from: string | null;
   /** A branch database only: how many rows the last merge into the base left only there. Undefined when none. */
   leftBehind?: string;
+  /** A branch database that a worktree here uses: who in another clone does too, as text. Null or not there when nobody does. */
+  otherUse?: string | null;
   /** The snapshot only: migrations it lacks (behind) or has beyond (ahead) base; null when unknown or another role. */
   snapshotDrift: SnapshotDrift | null;
   /** Null when there is nothing to compare: no worktree, or no migration tool. The base only has it while the primary checkout is on the main branch. */
@@ -105,7 +109,7 @@ export const baseOf = (dbs: TreeDb[]): TreeDb => dbs.find((db) => db.role === "b
 /** The directory a row is used in, for what can only be done there: never the one this command happens to run in. */
 export function worktreeOf({ name, path }: TreeDb): string {
   if (path === null) {
-    throw new Error(`no worktree uses ${name}`);
+    throw new CodedError(`no worktree uses ${name}`, { code: "NOT_CHECKED_OUT" });
   }
 
   return path;
@@ -515,8 +519,15 @@ export const loadTree = askingGitOnce(async (context: CliContext): Promise<Loade
     db.sizeBytes = await databaseSizeBytes(connector, db.name);
   };
 
+  const shared = new Set(dbs.filter(({ meta }) => meta.worktreeRepo === SEVERAL_REPOS).map(({ name }) => name));
+
+  const findUse = async (db: TreeDb): Promise<void> => {
+    db.otherUse = otherUseText(db.name, await findOtherUse(context.mainWorktreeRoot, context.naming, dbs, db.name), homedir());
+  };
+
   await Promise.all([
     ...databases.filter((db) => db.role === "checkpoint").map(measure),
+    ...databases.filter((db) => db.role === "branch" && shared.has(db.name)).map(findUse),
     assessMigrations(context, databases),
     assessSnapshot(context, databases),
   ]);

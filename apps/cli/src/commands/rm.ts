@@ -12,10 +12,13 @@ import type { CliContext } from "../context";
 import { goneLines, otherSettings } from "../env-owner";
 import { type Globals, type Io, print } from "../io";
 import { escaped } from "../output/text";
-import { askAbout, holderOf, onBranch, pointBack, sameBranch, sayLost, type Target, warnLeftBehind } from "./target";
+import { askAbout, holderOf, onBranch, pointBack, sameBranch, sayLost, type Target, usedElsewhere, warnLeftBehind } from "./target";
 
-/** `rm` — destructive: drop the database of a worktree or branch, and its checkpoints. */
-export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
+/**
+ * `rm` — destructive: drop the database of a worktree or branch, and its checkpoints. `evenIfUsed`: with `--yes` also one that
+ * another clone still uses.
+ */
+export function runRm(globals: Globals, io: Io, name?: string, { evenIfUsed = false }: { evenIfUsed?: boolean } = {}): Promise<void> {
   /** The names of the checkpoints that went with it; null when nobody agreed. */
   const drop = async (
     context: CliContext,
@@ -23,11 +26,12 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
     find: () => Promise<string | null>
   ): Promise<Awaited<ReturnType<typeof dropBranchDb>> | null> => {
     const ask = await askAbout(context, globals, io, [dbName]);
+    const { also, flags } = await usedElsewhere(context, dbName, globals.yes === true && !evenIfUsed, "dropped");
 
     await warnLeftBehind(context, io, dbName);
     await sayLost(globals, io, find);
 
-    return (await ask(`This DROPS database "${dbName}" and its checkpoints.`)) ? dropBranchDb(context, dbName) : null;
+    return (await ask(`This DROPS database "${dbName}" and its checkpoints.${also}`, flags)) ? dropBranchDb(context, dbName) : null;
   };
 
   const dropHere = async (target: Target): Promise<void> => {
@@ -88,5 +92,5 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
     }
   };
 
-  return onBranch(globals, io, name, dropHere, { onDb });
+  return onBranch(globals, io, name, dropHere, { elsewhere: true, onDb });
 }

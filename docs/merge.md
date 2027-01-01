@@ -29,16 +29,11 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
    migrations](prisma-and-drizzle.md#bring-the-migration-to-your-main-branch) there. Both databases need the same migrations.
    If one lacks any, `merge` stops and gives you the command to run.
 
-2. Stay on your main branch, and name the branch whose data you want:
+2. Stay on your main branch, and name the branch whose data you want. It shows what will change:
 
    ```bash
    branchkit merge add-sale
    ```
-
-   On the branch itself, `branchkit merge` does the same. The other examples on this page are also for when you are on your
-   main branch.
-
-3. Read what will change, and say yes if that is right:
 
    ```text
    shop_dev_add_sale into shop_dev
@@ -46,11 +41,14 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
      TABLE     ROWS
      products  1 new · 2 changed
 
-   This writes these changes to shop_dev. `branchkit merge --undo add-sale` takes them back.
-   Merge is experimental. Continue? [y/N]
+   ? This writes these changes to shop_dev. `branchkit undo add-sale` takes them back.
+     Merge is experimental. Continue? [y/N]
    ```
 
-4. It says what came over:
+   On the branch itself, `branchkit merge` does the same. The other examples on this page are also for when you are on your
+   main branch.
+
+3. Say yes if that is right. It says what came over:
 
    ```text
    merged shop_dev_add_sale into shop_dev
@@ -60,7 +58,7 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
    Done with this branch? `branchkit rm add-sale` drops its database.
    ```
 
-5. Look at the result in your app before you drop the branch's database. Once that is gone, you can't [take the merge
+4. Look at the result in your app before you drop the branch's database. Once that is gone, you can't [take the merge
    back](#take-a-merge-back).
 
 You can also keep the database and merge the same branch again later. Each merge starts where the last one ended.
@@ -146,11 +144,12 @@ Tables with UUIDs don't have this problem.
 ## Take a merge back
 
 ```bash
-branchkit merge --undo
+branchkit undo
 ```
 
-On your main branch, this takes back the last merge into your dev database. On another branch, it takes back what you did
-last with that branch: a merge, or a `sync`. It says which one it is before it does anything.
+On your main branch, this takes back the last merge into your dev database, or the last [promote](promote.md#take-a-promote-back) when that came
+later. On another branch, it takes back what you did last with that branch: a merge, a `sync` or a promote. It says which one it
+is, and asks before it does anything.
 
 It puts back every value that the merge wrote, takes out the rows it added and brings back the rows it deleted. What was
 written since stays, also in another column of the same row. So if the merge changed a price and you changed the name after
@@ -167,7 +166,7 @@ error: what the merge wrote changed again after it, so undoing it would lose tha
 To take back the merge of a branch when other branches were merged after it, first see what you can undo:
 
 ```bash
-branchkit merge --list
+branchkit undo --list
 ```
 
 ```text
@@ -179,7 +178,7 @@ branchkit merge --list
 Then name the branch:
 
 ```bash
-branchkit merge --undo add-sale
+branchkit undo add-sale
 ```
 
 The other merges stay. If a later one changed a value that this one wrote, or both made the same change, it stops and says
@@ -195,7 +194,7 @@ branchkit sync
 
 The branch gets what your dev database got since, and keeps its own changes. It is a merge in the other direction, so
 everything on this page goes for it too. Both databases need the same migrations. It shows what it will do and asks first, it
-has the same options, and `branchkit sync --undo` takes it back.
+has the same options, and `branchkit undo` takes it back.
 
 From another folder, name the branch: `branchkit sync add-sale`.
 

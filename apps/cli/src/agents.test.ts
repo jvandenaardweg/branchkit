@@ -4,7 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AGENT_NOTE, allowCommands, ALLOWED_RULES, commandsAllowed, noteTargets, writeNote } from "./agents";
+import {
+  AGENT_NOTE,
+  allowCommands,
+  allowedCommands,
+  ALLOWED_RULES,
+  commandsAllowed,
+  disallowCommands,
+  notedIn,
+  noteTargets,
+  writeNote,
+} from "./agents";
 
 describe("agent setup", () => {
   let dir: string;
@@ -20,7 +30,10 @@ describe("agent setup", () => {
     expect(ALLOWED_RULES).toContain("Bash(branchkit new --json)");
     expect(ALLOWED_RULES).toContain("Bash(branchkit update --check --json)");
     expect(ALLOWED_RULES).not.toContain("Bash(branchkit update)");
-    expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|promote|init|checkpoint (restore|rm))|\*/.test(rule))).toBe(false);
+
+    expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|promote|init|checkpoint (restore|rm)|skill install)|\*/.test(rule))).toBe(
+      false
+    );
   });
 
   it("adds the rules to Claude Code's settings once, keeping the rest", () => {
@@ -83,8 +96,13 @@ describe("agent setup", () => {
     }
   });
 
+  it("sends an agent without the skill to the command that prints it", () => {
+    expect(AGENT_NOTE).toContain("run `branchkit skill` and follow what it prints");
+    expect(ALLOWED_RULES).toContain("Bash(branchkit skill)");
+  });
+
   it("says in the note where to get the command, for a teammate or agent without it", () => {
-    expect(AGENT_NOTE).toMatch(/ask the user to install it\s+from https:\/\/branchkit\.dev\.\n/);
+    expect(AGENT_NOTE).toMatch(/ask the user to\s+install it from\s+https:\/\/branchkit\.dev\.\n/);
   });
 
   it("creates AGENTS.md and a CLAUDE.md that imports it when the repo has neither", () => {
@@ -104,6 +122,15 @@ describe("agent setup", () => {
     rmSync(join(dir, "AGENTS.md"));
     expect(writeNote(dir)).toEqual(["CLAUDE.md"]);
     expect(writeNote(dir)).toEqual([]);
+  });
+
+  it("leaves a note from an older version as it is", () => {
+    const older = "<!-- branchkit -->\nThe branchkit skill has the commands.\n<!-- /branchkit -->\n";
+
+    writeFileSync(join(dir, "AGENTS.md"), older);
+    expect(writeNote(dir)).toEqual([]);
+    expect(read("AGENTS.md")).toBe(older);
+    expect(notedIn(dir)).toEqual(["AGENTS.md"]);
   });
 
   it("appends to both files when neither has the other in it, also to an empty one", () => {
@@ -136,5 +163,28 @@ describe("agent setup", () => {
     expect(writeNote(dir)).toEqual([]);
     expect(readFileSync(join(outside, "AGENTS.md"), "utf8")).toBe("elsewhere\n");
     rmSync(outside, { force: true, recursive: true });
+  });
+
+  it("takes out every rule for branchkit, and no other", () => {
+    expect(allowedCommands(dir)).toEqual({ count: 0, path: join(dir, ".claude", "settings.json") });
+    mkdirSync(join(dir, ".claude"));
+    const others = ["Bash(ls)", "Bash(branchkit-desktop status)"];
+
+    writeFileSync(
+      join(dir, ".claude", "settings.json"),
+      JSON.stringify({ model: "opus", permissions: { allow: [...others, "Bash(branchkit rm:*)", "Bash(branchkit)"], deny: ["Read"] } })
+    );
+
+    allowCommands(dir);
+    expect(allowedCommands(dir).count).toBe(ALLOWED_RULES.length + 2);
+    disallowCommands(dir);
+    expect(JSON.parse(read(".claude/settings.json"))).toEqual({ model: "opus", permissions: { allow: others, deny: ["Read"] } });
+  });
+
+  it("knows which files have the note", () => {
+    expect(notedIn(dir)).toEqual([]);
+    writeFileSync(join(dir, "CLAUDE.md"), "# Shop\n");
+    writeNote(dir);
+    expect(notedIn(dir)).toEqual(["CLAUDE.md"]);
   });
 });

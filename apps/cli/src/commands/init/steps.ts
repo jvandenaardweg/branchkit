@@ -8,8 +8,8 @@ import { messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 
-import { assertBaseUrl, type ConnectionCandidate, familyKey, savedBaseName } from "../../context";
-import { plural, tilde } from "../../output/text";
+import { assertBaseUrl, candidatePlace, type ConnectionCandidate, familyKey, savedBaseName } from "../../context";
+import { plural, sentence, tilde } from "../../output/text";
 import { hasOwnTools } from "../../own-tools";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
 import { injectionProblem, SETTINGS_FILENAME } from "../../settings";
@@ -27,13 +27,10 @@ async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boo
   if (left !== null) {
     const old = setup.savedBase;
 
-    const go = await screen.choose(
-      `This leaves the databases of ${old} behind`,
+    const go = await screen.confirm(
+      `Leave the databases of ${old} behind?`,
       [left, "They stay on the server, but Branchkit no longer lists them.", `To come back to them, choose ${old} as the base again.`],
-      [
-        { label: "Switch and keep them", value: true },
-        { label: "Cancel", note: `stay on ${old}`, value: false },
-      ]
+      true
     );
 
     if (!go) {
@@ -43,20 +40,20 @@ async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boo
     setup.switchAccepted = familyKey(next.url);
   }
 
-  setup.draft.base = next;
+  setup.take(next);
 
   return true;
 }
 
-/** Which of the databases that the project's packages name: undefined for another one, null when the user backed out. */
-const chooseFromPackages = (screen: Screen, candidates: ConnectionCandidate[]): Promise<ConnectionCandidate | null | undefined> =>
+/** Which of the databases that the project's env files name: undefined for another one, null when the user backed out. */
+const chooseFromNamed = (screen: Screen, candidates: ConnectionCandidate[]): Promise<ConnectionCandidate | null | undefined> =>
   screen.choose<ConnectionCandidate | null | undefined>(
     "Which database do your branches start from?",
     ["The env files of this project name several."],
     [
       ...candidates.map((candidate) => ({
         label: savedBaseName(candidate.url),
-        note: `${serverLabel(candidate.url)}, from ${candidate.file}`,
+        note: `${serverLabel(candidate.url)}, from ${candidatePlace(candidate)}`,
         value: candidate,
       })),
       { label: "Another one", value: undefined },
@@ -66,10 +63,10 @@ const chooseFromPackages = (screen: Screen, candidates: ConnectionCandidate[]): 
 /** Pick a database from the server in use (a local one when nothing was found), or type a URL. False when the user backed out. */
 async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
   const { base } = setup.draft;
-  const inPackages = base === null ? await setup.inPackages() : [];
+  const named = base === null ? await setup.named() : [];
 
-  if (inPackages.length > 0) {
-    const picked = await chooseFromPackages(screen, inPackages);
+  if (named.length > 0) {
+    const picked = await chooseFromNamed(screen, named);
 
     if (picked !== undefined) {
       return picked !== null && switchBase(setup, screen, await setup.check(picked));
@@ -105,7 +102,10 @@ async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
       }
 
       if (picked !== undefined) {
-        const from = picked === base?.name && !typedServer ? { file: base.file, source: base.source } : { source: "picked" as const };
+        const from =
+          picked === base?.name && !typedServer
+            ? { file: base.file, named: base.named, source: base.source }
+            : { source: "picked" as const };
 
         if (await switchBase(setup, screen, await setup.check({ ...from, url: connectionStringForDb(server.url, picked) }))) {
           return true;
@@ -237,7 +237,9 @@ const typeEnvFile = (setup: Setup, screen: Screen): Promise<string | null> =>
 async function chooseEnvKey(setup: Setup, screen: Screen): Promise<boolean> {
   const key = await screen.input("Variable name", setup.draft.envKey, (value) => injectionProblem(null, value));
 
-  setup.draft.envKey = key ?? setup.draft.envKey;
+  if (key !== null) {
+    setup.chooseEnvKey(key);
+  }
 
   return key !== null;
 }
@@ -281,14 +283,10 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
 
 /** Whether the base may be on another machine. False when the user backed out. */
 async function chooseRemote(setup: Setup, screen: Screen): Promise<boolean> {
-  const allow = await screen.choose(
+  const allow = await screen.confirm(
     "May the base database be on another machine?",
     ["Branchkit creates, replaces and drops databases on the base's server.", "Allow it only for a server whose data you can lose."],
-    [
-      { label: "No, refuse remote hosts", note: "the default", value: false },
-      { label: "Yes, allow a remote host for this repo", value: true },
-    ],
-    setup.allowsRemote(setup.draft.base?.source ?? "picked") ? 1 : 0
+    setup.allowsRemote(setup.draft.base?.source ?? "picked")
   );
 
   if (allow === null) {
@@ -390,8 +388,8 @@ export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen)
     const { found, install, serverMajor } = issue;
 
     const picked: "folder" | "install" | "skip" | null = await screen.choose<"folder" | "install" | "skip">(
-      `Snapshots need pg_dump and pg_restore ${serverMajor} or newer`,
-      [`${found[0].toUpperCase()}${found.slice(1)}. The server is ${serverMajor}.`, ...(failed === null ? [] : [failed])],
+      `How do you want to get pg_dump and pg_restore ${serverMajor} or newer?`,
+      [`Snapshots need them. ${sentence(found)} The server is ${serverMajor}.`, ...(failed === null ? [] : [failed])],
       [
         ...(install ? [{ label: "Install it now", note: install, value: "install" as const }] : []),
         { label: "Use tools from another folder", value: "folder" },

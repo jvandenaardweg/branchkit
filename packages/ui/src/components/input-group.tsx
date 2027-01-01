@@ -52,6 +52,7 @@ function InputGroupAddon({
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- a click next to the field goes to the field
     <div
       className={cn(inputGroupAddonVariants({ align }), className)}
       data-align={align}

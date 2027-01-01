@@ -12,11 +12,15 @@ import { Command, CommanderError, InvalidArgumentError, Option } from "commander
 import type { ConfigChanges } from "./commands/config";
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
-import { HELP } from "./help";
+import type { UninstallOptions } from "./commands/uninstall";
+import { commandPage, helpList } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
+import { isYes, yesNoText } from "./output/question";
+import { messageText } from "./output/result-text";
+import { painter } from "./output/text-width";
 import { systemName, VERSION } from "./version";
-import { insteadOf, insteadOfCheckpoint, nearestVerb, sameVerb, understood } from "./words";
+import { insteadOf, insteadOfCheckpoint, nearestVerb, understood } from "./words";
 
 /** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
@@ -35,9 +39,22 @@ const namesOf = (command: Command): string[] => [command.name(), ...command.alia
 const commandOf = (program: Command, verb: string): Command | undefined =>
   program.commands.find((command) => namesOf(command).includes(verb));
 
+/** The same for `words`, as far as they name commands: `checkpoint save x` is `checkpoint save`. */
+function commandAt(program: Command, words: string[]): Command | undefined {
+  const verb = commandOf(program, words[0]);
+
+  return verb && (commandOf(verb, words[1]) ?? verb);
+}
+
 /** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
 function meantOption(program: Command): string | null {
   const [verb, word] = program.args;
+
+  if (["merge", "promote", "sync"].includes(verb) && ["list", "undo"].includes(word)) {
+    return word === "undo"
+      ? "`branchkit undo` takes the last merge, sync or promote back"
+      : "`branchkit undo --list` shows which merges and syncs can be undone";
+  }
 
   const option = commandOf(program, verb)?.options.find(
     ({ hidden, long, optional, required }) => long === `--${word}` && !(hidden || optional || required)
@@ -55,9 +72,6 @@ function unknownVerbText(program: Command, typed: string[]): string {
 
   return instead === null ? error : `${error}\n${instead}`;
 }
-
-/** The verbs for one branch that don't take its name as an argument. */
-const ACTS_HERE = new Set(["env", "use-base"]);
 
 /** Commander's `error`, with what to do instead for a word that is no verb here, and for a branch after a verb that takes none. */
 function withAdvice(program: Command, error: string): string {
@@ -80,24 +94,47 @@ function withAdvice(program: Command, error: string): string {
     return `${error}${insteadOfCheckpoint(program.args[1])}`;
   }
 
-  if (!error.startsWith("error: too many arguments") || !ACTS_HERE.has(typed)) {
-    return error;
+  // After `save`, `restore` and `rm` comes the name of the checkpoint, so the branch is an option there.
+  if (typed === "checkpoint" && error.startsWith("error: too many arguments") && program.args[1] !== "ls") {
+    return `${error}For the database of another branch: \`branchkit checkpoint ${program.args[1]} <name> --worktree <branch>\``;
   }
 
-  return `${error}It acts on the worktree it runs in. For another branch: \`branchkit ${typed} --worktree <branch>\``;
+  return error;
 }
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
 const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
   Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Ask first, then pass ${flags ?? "--yes"}`, { code: "NEEDS_YES" }));
 
-export function defaultIo(): Io {
-  const color = process.stdout.isTTY && !process.env.NO_COLOR;
+/** `plain`: without a color, also on a terminal. */
+export function defaultIo({ plain = false } = {}): Io {
+  const wantsColor = !(plain || process.env.NO_COLOR);
+  const color = process.stdout.isTTY && wantsColor;
+  // On its own: the result can go to a file while what went wrong is still on the terminal, and the other way around.
+  const paintMessage = painter(process.stderr.isTTY && wantsColor);
   const moving = movingLine(process.stderr, color);
+  // An empty line sets questions apart from what is above and below them; there is none between two of them.
+  let isAfterAnswer = false;
+  let isAfterEmpty = false;
+
+  const printOn = (stream: NodeJS.WriteStream, line: string): void =>
+    moving.print(() => {
+      if (isAfterAnswer) {
+        process.stderr.write("\n");
+        isAfterAnswer = false;
+      }
+
+      stream.write(`${line}\n`);
+      isAfterEmpty = line === "" || line.endsWith("\n");
+    });
 
   return {
     async choose(title, notes, choices, initial) {
-      return (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
+      try {
+        return await (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
+      } finally {
+        isAfterAnswer = true;
+      }
     },
     color,
     // 0 where nobody gave the terminal a size, as in `docker run -t` from a script.
@@ -110,9 +147,16 @@ export function defaultIo(): Io {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
 
       try {
-        const answer = (await rl.question(`${prompt} ${question ?? "Continue?"} ${enterIsYes ? "[Y/n]" : "[y/N]"} `)).trim();
+        if (!(isAfterAnswer || isAfterEmpty)) {
+          process.stderr.write("\n");
+        }
 
-        return /^y(es)?$/i.test(answer) || (enterIsYes && answer === "");
+        const whole = [prompt, question ?? "Continue?"].filter(Boolean).join(" ");
+        const answer = await rl.question(`${yesNoText(whole, painter(color), enterIsYes)} `);
+
+        isAfterAnswer = true;
+
+        return isYes(answer, enterIsYes);
       } catch (error) {
         if ((error as Error).name !== "AbortError") {
           throw error;
@@ -126,11 +170,11 @@ export function defaultIo(): Io {
         rl.close();
       }
     },
-    err: (line) => moving.print(() => process.stderr.write(`${line}\n`)),
+    err: (line) => printOn(process.stderr, messageText(line, paintMessage)),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     // Both: a pager or a file gets the result, and the line would run through the pager's screen.
     loading: process.stdout.isTTY && process.stderr.isTTY ? moving.show : undefined,
-    out: (line) => moving.print(() => process.stdout.write(`${line}\n`)),
+    out: (line) => printOn(process.stdout, line),
   };
 }
 
@@ -167,22 +211,24 @@ export function buildProgram(io: Io): Command {
   program
     .name("branchkit")
     .option("-v, --version", "print the version")
-    .option("--worktree <path>", "the worktree to act on, instead of the one you are in: its folder, or the branch it is on")
-    .option(
-      "--url <connection-string>",
-      "the dev database (default: what `init` saved, then $DATABASE_URL, then the .env of the primary checkout)"
-    )
-    .option("--allow-remote", "accept a connection string whose host is not this machine")
-    .option("--json", "print the result as one JSON object on stdout")
-    .option("-y, --yes", "don't ask before something is dropped or replaced")
+    .option("--worktree <branch>", "work on another branch, by name or folder")
+    .option("--json", "print one JSON object")
+    .option("-y, --yes", "don't ask before data is dropped or replaced")
+    .option("--url <url>", "use this database as the base")
+    .option("--allow-remote", "accept a base on another computer")
     .exitOverride()
     .configureOutput({
+      getOutHasColors: () => io.color,
+      // Not commander's own, which takes a terminal without a size for one of 0 columns.
+      getOutHelpWidth: () => io.columns ?? 80,
       outputError: (text, write) => write(withAdvice(program, text)),
       writeErr: (text) => io.err(text.trimEnd()),
       writeOut: (text) => io.out(text.trimEnd()),
     })
-    // Only the names of the options that every command has are in the help of the program itself.
-    .configureHelp({ showGlobalOptions: true })
+    .configureHelp({
+      formatHelp: (command, helper) => (command === program ? helpList() : commandPage(command, helper)),
+      showGlobalOptions: true,
+    })
     // Not commander's own `version`, which would need the text at every launch.
     .on("option:version", () => {
       // Only the number for a script. `update` of every release compares that too, before it installs the next one.
@@ -193,11 +239,13 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("init")
-    .description("set this repo up: base database, env file and first snapshot — guided on a terminal, from flags otherwise")
+    .description(
+      "set up this project, once: the base (your dev database), the env file and the first copy. Asks on a terminal, and takes options elsewhere"
+    )
     // Not --env-file: node takes that flag for itself, even after the script name.
-    .option("--env-path <path>", "the env file to write in each worktree, e.g. .env.local (default: detected per worktree)")
-    .option("--env-key <name>", "the variable to set in it (default: DATABASE_URL)")
-    .option("--no-snapshot", "don't build the first snapshot now; the first `new` does")
+    .option("--env-path <path>", "the env file to write in each worktree, e.g. .env.local (default: the one it finds)")
+    .option("--env-key <name>", "the variable in it (default: DATABASE_URL)")
+    .option("--no-snapshot", "leave the first copy to the first `new`")
     .action(
       run<[InitOptions]>(async (globals, opts) => {
         await (await import("./commands/init/init")).runInit(globals, io, opts);
@@ -206,10 +254,10 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("new [branch]")
-    .description("create a branch's database (if missing) and write its URL into the env file of its folder; git makes the branch itself")
-    .option("--about <text>", "what the branch is for, in quotes: `ls` shows it")
-    .option("--from <branch>", "fork another branch's database instead of cloning the snapshot (briefly disconnects that one's clients)")
-    .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
+    .description("give a branch its own database, and point the env file of its folder to it. Git makes the branch itself")
+    .option("--about <text>", "what the branch is for, in quotes; `ls` shows it")
+    .option("--from <branch>", "copy another branch's database; briefly disconnects its apps")
+    .option("--fresh", "copy all of the base again first, not only what changed")
     .action(
       run<[string | undefined, { about?: string; fresh?: boolean; from?: string }]>(async (globals, branch, opts) =>
         (await import("./commands/new")).runNew(globals, io, branch, opts)
@@ -217,40 +265,50 @@ export function buildProgram(io: Io): Command {
     );
 
   program
-    .command("use-base")
-    .description(
-      "keep this worktree, or this branch in the primary checkout, on the shared base database, and remember that; `new` changes it later"
-    )
-    .action(run(async (globals) => (await import("./commands/use-base")).runUseBase(globals, io)));
+    .command("use-base [branch]")
+    .description("stay on the base, without a copy, and remember that. `new` changes it later")
+    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/use-base")).runUseBase(globals, io, branch)));
 
   program
     .command("run")
-    .description("run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run npm run dev`")
-    .argument("<command...>", "the command and its arguments")
+    .description(
+      "start your app on the branch's database, e.g. `branchkit run npm run dev`. A worktree without one asks first. In the folder you cloned it uses the base, with a warning"
+    )
+    .argument("<command...>")
     .action(run<[string[]]>(async (globals, command) => (await import("./commands/run")).runRun(globals, io, command)));
 
   program
-    .command("env")
-    .description('print this worktree\'s database variables for a shell: eval "$(branchkit env)"')
-    .action(run(async (globals) => (await import("./commands/run")).runEnv(globals, io)));
+    .command("env [branch]")
+    .description('print the database variables of a branch for a shell, as in `eval "$(branchkit env)"`')
+    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/run")).runEnv(globals, io, branch)));
+
+  const toSeconds = (value: string): number => {
+    const seconds = Number(value);
+
+    if (!(seconds > 0)) {
+      throw new InvalidArgumentError("give a number of seconds, e.g. 30");
+    }
+
+    return seconds;
+  };
 
   program
     .command("status [branch]")
-    .description("show which database a branch uses, what it was copied from, its migrations, app and checkpoints")
-    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/status")).runStatus(globals, io, branch)));
+    .description(
+      "show which database a branch uses, what it was copied from, its migrations, the database its app really has open and its checkpoints"
+    )
+    .option("--wait <seconds>", "wait this long for an app to connect, and fail unless it uses the branch's database", toSeconds)
+    .action(
+      run<[string | undefined, { wait?: number }]>(async (globals, branch, opts) =>
+        (await import("./commands/status")).runStatus(globals, io, branch, opts)
+      )
+    );
 
+  // Of versions before `status --wait`: scripts and notes for agents have this.
   program
-    .command("check [branch]")
+    .command("check [branch]", { hidden: true })
     .description("ask Postgres which database the apps running on a branch really use; fails unless it is the one chosen for that branch")
-    .option("--wait <seconds>", "wait this long for an app to connect", (value) => {
-      const seconds = Number(value);
-
-      if (!(seconds > 0)) {
-        throw new InvalidArgumentError("give a number of seconds, e.g. 30");
-      }
-
-      return seconds;
-    })
+    .option("--wait <seconds>", "wait this long for an app to connect", toSeconds)
     .action(
       run<[string | undefined, { wait?: number }]>(async (globals, branch, opts) =>
         (await import("./commands/check")).runCheck(globals, io, branch, opts)
@@ -260,9 +318,9 @@ export function buildProgram(io: Io): Command {
   program
     .command("diff [branch] [table] [id...]")
     .description(
-      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; on a branch leave out [branch]. Both as they are now: `merge <branch> --dry-run` shows what the branch itself changed"
+      "show what differs from the base: which tables, what in one table, or what in one row. `merge <branch> --dry-run` shows only what the branch itself changed"
     )
-    .option("--table <name>", "the table, for one that is called like a branch")
+    .option("--table <name>", "the table, when a branch has the same name")
     .action(
       run<[string | undefined, string | undefined, string[], { table?: string }]>(async (globals, first, second, rest, opts) =>
         (await import("./commands/diff")).runDiff(
@@ -280,7 +338,7 @@ export function buildProgram(io: Io): Command {
 
   const config = program
     .command("config")
-    .description("show the setup every command uses, and where each value comes from")
+    .description("show the settings, and where each one comes from")
     // How versions up to 0.7.0 had what is `set` and `share` below: scripts and notes for agents have these.
     .addOption(onOff("--auto-prune <on|off>"))
     .addOption(onOff("--shared-ids <on|off>"))
@@ -300,8 +358,9 @@ export function buildProgram(io: Io): Command {
 
   config
     .command("set <setting> <value>")
+    .summary("turn `auto-prune` or `shared-ids` on or off")
     .description(
-      "turn a setting on or off: `auto-prune` has `new` drop branch databases whose worktree or branch has been gone for 7 days, `shared-ids` has new branch databases take the ids of new rows from the base (experimental). `init` changes the rest"
+      "turn a setting on or off. With `auto-prune`, `new` drops the databases of branches and worktrees that have been gone for 7 days. With `shared-ids`, which is experimental, new branch databases take the ids of new rows from the base. `init` changes the rest"
     )
     .action(
       run<[string, string]>(async (globals, setting, value) => {
@@ -313,48 +372,42 @@ export function buildProgram(io: Io): Command {
 
   config
     .command("share")
-    .description(
-      "put the variable, the env file and the tables that `merge` skips in branchkit.json, for you to commit: your team then has the same"
-    )
+    .description("put the variable, the env file and the tables that `merge` skips in branchkit.json, for you to commit")
     .action(run(async (globals) => (await import("./commands/config")).runConfig(globals, io, { share: true })));
 
   program
     .command("ls")
     .alias("tree")
-    .argument("[word...]", "only what has all of these words in its name, its description, its pull request, its migrations or its commits")
-    .description(
-      "list every branch of this project and its database, under the one it came from, with what it is about, its size and migration state"
-    )
+    .argument("[word...]", "only branches with all of these words in their name, description, pull request, migrations or commits")
+    .description("show every branch and its database, with what it is about, its size and its migrations")
     .action(run<[string[]]>(async (globals, words) => (await import("./commands/ls")).runLs(globals, io, words)));
 
   program
     .command("describe")
     .usage('[branch] "<text>"')
-    .argument("<words...>", "the branch, unless it is the one you are on, and then the text in quotes; an empty text takes it away")
-    .description("say what a branch's database is for: `ls` shows that in place of the title of its pull request or its first commit")
+    .argument("<words...>", "another branch if you want, then the text in quotes; an empty text takes it away")
+    .description("say what a branch is for. `ls` shows it instead of the title of the pull request or the first commit")
     .action(run<[string[]]>(async (globals, words) => (await import("./commands/describe")).runDescribe(globals, io, words)));
 
-  for (const [verb, description, undone] of [
+  // How versions before `undo` took back what they did: scripts and notes for agents have these.
+  const oldUndo = (): Option => new Option("--undo").hideHelp();
+
+  for (const [verb, description] of [
     [
       "sync",
-      "bring what changed in the base since a branch began into the branch's database, and keep what the branch changed (experimental)",
-      "take the last sync of the branch back",
+      "bring the base's changes into a branch, and keep what the branch changed. Experimental. Asks first, and `undo` takes it back",
     ],
-    [
-      "merge",
-      "bring what a branch changed into the base, and keep the rest of it (experimental)",
-      "take the last merge into the base back, or that of the branch you name; on a branch, the last merge or sync of it",
-    ],
+    ["merge", "bring a branch's changes into the base, and keep the rest of it. Experimental. Asks first, and `undo` takes it back"],
   ] as const) {
     program
       .command(`${verb} [branch]`)
       .description(description)
-      .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
+      .option("--take <side>", "who wins a conflict: base or branch, products=base for one table, products:1=branch for one row", collect)
       .option("--dry-run", "only show what it would do")
       .option("--plan <code>", "do only what was shown with this code, and stop when that changed since")
-      .option("--undo", undone)
-      .option("--list", "only show what can be undone")
-      .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
+      .addOption(oldUndo())
+      .addOption(new Option("--list").hideHelp())
+      .option("--skip <tables>", "leave these alone, e.g. audit,sessions", collect)
       .action(
         run<[string | undefined, MergeOptions]>(async (globals, name, opts) => {
           const { runMerge, runSync } = await import("./commands/merge");
@@ -366,18 +419,19 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("reset [branch]")
-    .description("replace a branch's database with a fresh clone (destructive)")
-    .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
+    .description("start again with a fresh copy of the base. Drops what the branch's database has now, and asks first")
+    .option("--fresh", "copy all of the base again first, not only what changed")
+    .option("--even-if-used", "with --yes, also when another clone of the repo still uses it")
     .action(
-      run<[string | undefined, { fresh?: boolean }]>(async (globals, branch, opts) =>
+      run<[string | undefined, { evenIfUsed?: boolean; fresh?: boolean }]>(async (globals, branch, opts) =>
         (await import("./commands/reset")).runReset(globals, io, branch, opts)
       )
     );
 
   program
     .command("promote [branch]")
-    .description("replace the base with a copy of a branch's database, after a backup of the base (destructive; needs pg_dump/pg_restore)")
-    .option("--undo", "put back what the base was before the last promote, after a backup of what it is now")
+    .description("replace the whole base with a copy of a branch's database, after a backup. Asks first, and `undo` takes it back")
+    .addOption(oldUndo())
     .action(
       run<[string | undefined, { undo?: boolean }]>(async (globals, branch, opts) =>
         (await import("./commands/promote")).runPromote(globals, io, branch, opts)
@@ -385,48 +439,65 @@ export function buildProgram(io: Io): Command {
     );
 
   program
+    .command("undo [branch]")
+    .description(
+      "take back the last merge, sync or promote of a branch, or on the main branch the last merge or promote of any. Says which one it is, and asks first"
+    )
+    .option("--list", "only show what can be undone")
+    .action(
+      run<[string | undefined, { list?: boolean }]>(async (globals, branch, opts) =>
+        (await import("./commands/undo")).runUndo(globals, io, branch, opts)
+      )
+    );
+
+  program
     .command("rm [branch]")
-    .description("drop a branch's database and its checkpoints (destructive); the branch itself stays")
-    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/rm")).runRm(globals, io, branch)));
+    .description("drop a branch's database and its checkpoints. Asks first. The branch itself stays")
+    .option("--even-if-used", "with --yes, also when another clone of the repo still uses it")
+    .action(
+      run<[string | undefined, { evenIfUsed?: boolean }]>(async (globals, branch, opts) =>
+        (await import("./commands/rm")).runRm(globals, io, branch, opts)
+      )
+    );
 
   program
     .command("prune")
-    .argument("[database...]", "only these, by the names it lists")
-    .description(
-      "list the branch databases whose worktree or branch is gone, and drop them with their checkpoints after a yes (destructive)"
-    )
-    .option("--dry-run", "only list them")
+    .argument("[database...]", "only these, by the names it shows")
+    .description("drop the databases of branches and worktrees that are gone, and their checkpoints. Shows them, and asks first")
+    .option("--dry-run", "only show them")
     .action(
       run<[string[], { dryRun?: boolean }]>(async (globals, databases, opts) =>
         (await import("./commands/prune")).runPrune(globals, io, databases, opts)
       )
     );
 
-  const checkpoint = program.command("checkpoint").description("save points of this worktree's database: save, roll back in place");
+  const checkpoint = program.command("checkpoint").description("save a branch's database, and go back to a save");
 
   checkpoint
     .command("save <name>")
-    .description("save a checkpoint (briefly disconnects the database's clients)")
+    .description("save the database; briefly disconnects your app")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointSave(globals, io, name)));
 
   checkpoint
     .command("restore <name>")
-    .description("roll the database back to a checkpoint, in place (destructive)")
+    .description("go back to a save, and lose what came after. Asks first")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRestore(globals, io, name)));
 
   checkpoint
-    .command("ls")
-    .description("list this database's checkpoints")
-    .action(run(async (globals) => (await import("./commands/checkpoint")).runCheckpointLs(globals, io)));
+    .command("ls [branch]")
+    .description("show the saves")
+    .action(
+      run<[string | undefined]>(async (globals, branch) => (await import("./commands/checkpoint")).runCheckpointLs(globals, io, branch))
+    );
 
   checkpoint
     .command("rm <name>")
-    .description("drop a checkpoint (destructive)")
+    .description("drop a save")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRm(globals, io, name)));
 
   for (const [verb, description] of [
-    ["protect", "keep a branch's database from being dropped or replaced: this checkout's, or that of the branch you name"],
-    ["unprotect", "allow that again"],
+    ["protect", "keep a branch's database from being dropped or replaced"],
+    ["unprotect", "let a branch's database be dropped or replaced again"],
   ] as const) {
     program
       .command(`${verb} [branch]`)
@@ -438,9 +509,7 @@ export function buildProgram(io: Io): Command {
       );
   }
 
-  const hook = program
-    .command("hook")
-    .description("have git point the env file to the right database when you switch branches in the primary checkout");
+  const hook = program.command("hook").description("let the env file follow when you switch branches in the folder you cloned");
 
   const changeHook = (change: "installHook" | "removeHook") =>
     run(async (globals) => {
@@ -450,7 +519,7 @@ export function buildProgram(io: Io): Command {
     });
 
   hook.command("install").description("add the git hook to this repository").action(changeHook("installHook"));
-  hook.command("remove").description("take it out again").action(changeHook("removeHook"));
+  hook.command("remove").description("take the git hook out again").action(changeHook("removeHook"));
 
   hook
     .command("post-checkout <previous> <next> <is-branch-switch>", { hidden: true })
@@ -466,12 +535,12 @@ export function buildProgram(io: Io): Command {
 
   const skill = program
     .command("skill")
-    .description("print the agent skill (SKILL.md) that teaches a coding agent this CLI")
+    .description("print the guide for AI agents")
     .action(async () => io.out((await import("./skill")).skillMarkdown().trimEnd()));
 
   skill
     .command("install")
-    .description("install the skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot")
+    .description("install the guide for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot")
     .action(async (_opts: unknown, command: Command) => {
       const result = (await import("./skill")).installSkill();
 
@@ -486,12 +555,23 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("update")
-    .description("install the newest Branchkit, and show what changed; asks first when something no longer works as it did")
-    .option("--check", "only look for a newer version and show what changed, without installing it")
+    .description("get the newest version, and show what changed. Asks first when something no longer works as it did")
+    .option("--check", "only show what a newer version changes, or else what the last update brought")
     .action(run<[{ check?: boolean }]>(async (globals, opts) => (await import("./commands/update")).runUpdate(globals, io, opts)));
 
   program
-    .command("changelog")
+    .command("uninstall")
+    .description(
+      "drop every database that Branchkit made for this project, and take out its setup. Shows them and asks first, then asks whether to remove Branchkit itself. The base and your env files stay"
+    )
+    .option("--everything", "remove Branchkit itself too; on a terminal it asks about that")
+    .option("--keep-databases", "only remove the setup, without connecting to Postgres")
+    .option("--dry-run", "only show what it would remove")
+    .action(run<[UninstallOptions]>(async (globals, opts) => (await import("./commands/uninstall")).runUninstall(globals, io, opts)));
+
+  // `update --check` shows this too. With a version it is what the notice about breaking changes names.
+  program
+    .command("changelog", { hidden: true })
     .description("show what the last update of Branchkit brought, or what changed in every version after the one you name")
     .argument("[version]", "a version you had before, e.g. 0.1.1", (value) => {
       const [, version] = /^v?(\d+\.\d+\.\d+)$/.exec(value) ?? [];
@@ -508,7 +588,7 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("feedback")
-    .description("write a GitHub issue about Branchkit and open it in your browser; you submit it there")
+    .description("write a GitHub issue and open it in your browser. You submit it there")
     // One argument: of an unquoted text, `--yes` or `--json` would be taken as branchkit's own.
     .argument("[message]", 'what you want to say, in quotes, e.g. "diff is slow"')
     .action(
@@ -517,19 +597,17 @@ export function buildProgram(io: Io): Command {
       })
     );
 
-  program.helpInformation = () => HELP;
-
   const unknownVerb = (...typed: string[]): never =>
     program.error(unknownVerbText(program, typed), { code: "commander.unknownCommand", exitCode: 2 });
 
   // Its own command: the root's action leaves commander's implicit one out, and that one answers a mistyped verb with the whole help.
   program
-    .command("help [command]")
+    .command("help [command...]")
     .description("show help, for one command when it is named")
-    .action((name?: string) => {
-      const verb = name === undefined ? program : commandOf(program, sameVerb(name));
+    .action((words: string[]) => {
+      const verb = words.length === 0 ? program : commandAt(program, understood(words).argv);
 
-      return verb ? verb.help() : unknownVerb(name as string);
+      return verb ? verb.help() : unknownVerb(...words);
     });
 
   // Bare `branchkit`: the list to move through and act on — or, off a terminal or with --json, plain `ls`.
@@ -562,9 +640,10 @@ export function buildProgram(io: Io): Command {
 
 /**
  * Verbs that neither look for an update nor end with a line about one: the view and `update` do that themselves, what `run`
- * started had the last word, `hook` speaks in the middle of a git command, and `feedback` sends nothing.
+ * started had the last word, `hook` speaks in the middle of a git command, `feedback` sends nothing, and after `uninstall` there
+ * is nothing to update.
  */
-const WITHOUT_NOTICE = new Set([undefined, "changelog", "feedback", "hook", "run", "update"]);
+const WITHOUT_NOTICE = new Set([undefined, "changelog", "feedback", "hook", "run", "uninstall", "update"]);
 
 /** Has `program` look for an update while a command runs. Returns what is to be called at the end of it. */
 function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<void> {
@@ -609,7 +688,7 @@ function wantsJson(argv: string[]): boolean {
  * Run one invocation; never rejects — every outcome is an exit code. With --json, stdout gets one object whatever happens:
  * the result, or `{error, code, refused}` when there is none.
  */
-export async function runCli(typed: string[], given: Io = defaultIo()): Promise<number> {
+export async function runCli(typed: string[], given: Io = defaultIo({ plain: wantsJson(typed) })): Promise<number> {
   const { argv, note } = understood(typed);
   let hasResult = false;
 

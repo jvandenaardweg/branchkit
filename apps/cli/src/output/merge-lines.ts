@@ -143,8 +143,8 @@ export const changedTables = (tables: TablePlan[], paint: Paint): string[] =>
         )
       );
 
-/** `merge --list`: the merges and syncs that can be undone. */
-export function keptLines(merges: KeptMerge[], base: string, now: number, paint: Paint): string[] {
+/** `undo --list`: the merges and syncs that can be undone. */
+export function keptLines(merges: KeptMerge[], now: number, paint: Paint): string[] {
   const limit = [
     "Only the last merge or sync of a branch can be undone, until a migration changes the tables or its database is gone.",
     "One from before another that can't be undone, can't be either.",
@@ -165,7 +165,7 @@ export function keptLines(merges: KeptMerge[], base: string, now: number, paint:
   return [
     ...flat(columnsBlock(["WHEN", "FROM", "INTO", "ROWS"], rows, paint)),
     "",
-    `To undo one into ${base}: \`branchkit merge --undo <from>\`. One into a branch: \`branchkit sync --undo <into>\`.`,
+    "To undo one: `branchkit undo <branch>`, also with the name of its database.",
     ...limit,
   ];
 }

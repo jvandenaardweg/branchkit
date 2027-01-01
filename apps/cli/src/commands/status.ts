@@ -1,26 +1,27 @@
 /**
  * `branchkit status` — which database this worktree, or the branch that is named, uses and how that one is doing, on one
- * screen, as `git status` is for the code. An app on the wrong database, or none chosen yet, is an answer here: `check` is the one that fails.
+ * screen, as `git status` is for the code. An app on the wrong database, or none chosen yet, is an answer here: only with `--wait` does it fail.
  */
+import { messageOf } from "@branchkit/core/errors";
 import type { MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { readBranchWork } from "@branchkit/node/branch-work";
-import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
+import { type Checkout, type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
 import { askingGitOnce } from "@branchkit/node/exec-git";
 import { isSharing } from "@branchkit/node/shared-counters";
 
 import type { About } from "../about";
 import type { Verdict } from "../connections";
 import { type CliContext, withContext } from "../context";
-import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
+import { inContainerLines, onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
 import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { migrationsOf, TONE_STYLE } from "../output/tree-lines";
 import { assessMigrations, baseOf, checkpointsOf, nameBranches, placeTree, rowLabel } from "../project-tree";
-import { judgeApps, lookAtConnections } from "./check";
-import { findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, sameBranch } from "./target";
+import { judgeApps, lookAtConnections, waitingForApp } from "./check";
+import { atBranch, findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, pointingTo, sameBranch } from "./target";
 
 export interface Status {
   /** What its branch is about; null when nothing says so, and without a database of its own. */
@@ -54,6 +55,8 @@ const few = (texts: string[]): string =>
   texts.length > SHOWN ? `${texts.slice(0, SHOWN).join(", ")} and ${texts.length - SHOWN} more` : texts.join(", ");
 
 interface StatusOptions {
+  /** Why it can't be seen what the apps have open; null when it can. */
+  appsIssue: string | null;
   /** How many branch databases the project has. */
   branchDbs: number;
   color: boolean;
@@ -75,13 +78,60 @@ interface StatusOptions {
   refusal: string | null;
   /** Whether branches are meant to share the base's counters: see `config`. */
   sharesIds: boolean;
+  /** How many seconds it waited for an app. */
+  waited?: number;
+}
+
+/** What the apps of the worktree have open, and what to do when that is not `status.database`. */
+function appText(
+  { apps, base, database }: Status,
+  { appsIssue, color, named, waited }: Pick<StatusOptions, "appsIssue" | "color" | "named" | "waited">
+): string {
+  if (apps === null) {
+    return `not known${appsIssue === null ? "" : `: ${escaped(appsIssue)}`}`;
+  }
+
+  const { clients, state, wrong } = apps;
+  const paint = painter(color);
+  const uses = database ?? base;
+  const about = state === "wrong" ? wrong : [uses];
+  const meant = clients.filter(({ databases }) => databases === null || databases.some((name) => about.includes(name)));
+  const who = `${few(meant.map((client) => `${escaped(client.command)} (pid ${client.pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
+  const start = "start it with `branchkit run <command>`";
+  // While that is undecided, the last line says what to do.
+  const restart = database === null ? "" : `: run ${pointingTo(uses, base, { named })} and restart it, or ${start}`;
+
+  return {
+    none:
+      waited === undefined
+        ? "none connected"
+        : `${paint("red", "✗")} none connected in ${waited}s: start your app, or open a page of it that reads the database`,
+    ok: `${paint("green", "✓")} ${who} ${uses}`,
+    unknown: `${paint("yellow", "?")} connected, but the server hides to which database (Postgres in a container does): stop the other apps, or ${start}`,
+    wrong: `${paint("red", "✗")} ${who} ${wrong.join(", ")}, not ${uses}${restart}`,
+  }[state];
 }
 
 export function statusLines(
   status: Status,
-  { branchDbs, color, inPrimary, isMainBranch, leftOver, named, naming, now, onBase, pinned, refusal, sharesIds }: StatusOptions
+  {
+    appsIssue,
+    branchDbs,
+    color,
+    inPrimary,
+    isMainBranch,
+    leftOver,
+    named,
+    naming,
+    now,
+    onBase,
+    pinned,
+    refusal,
+    sharesIds,
+    waited,
+  }: StatusOptions
 ): string[] {
-  const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
+  const { base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
   const uses = status.database ?? base;
   const here = inPrimary ? "This branch" : "This worktree";
@@ -107,24 +157,6 @@ export function statusLines(
     ],
   }[state];
 
-  const appText = (): string => {
-    if (apps === null) {
-      return `not known, and ${command("check")} says why`;
-    }
-
-    const { clients, wrong } = apps;
-    const about = apps.state === "wrong" ? wrong : [uses];
-    const meant = clients.filter(({ databases }) => databases === null || databases.some((database) => about.includes(database)));
-    const who = `${few(meant.map((client) => `${escaped(client.command)} (pid ${client.pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
-
-    return {
-      none: "none connected",
-      ok: `${paint("green", "✓")} ${who} ${uses}`,
-      unknown: `${paint("yellow", "?")} connected, but the server hides to which database: ${command("check")}`,
-      wrong: `${paint("red", "✗")} ${who} ${wrong.join(", ")}, not ${uses}: ${command("check")}`,
-    }[apps.state];
-  };
-
   const source = from === naming.snapshotDbName ? base : from;
   const label = migrationsOf({ migrations, role: state === "own" ? "branch" : "base" });
 
@@ -134,7 +166,7 @@ export function statusLines(
     ["Checked out", status.worktree === null && "in no folder"],
     ["Copied from", source && `${source}${clonedAt === null ? "" : `, ${formatAge(clonedAt, now)}`}`],
     ["Migrations", label && paint(TONE_STYLE[label.tone], `${label.glyph} ${label.text}`)],
-    ["App", status.worktree !== null && appText()],
+    ["App", status.worktree !== null && appText(status, { appsIssue, color, named, waited })],
     [
       "Checkpoints",
       checkpoints.length > 0 &&
@@ -160,7 +192,9 @@ export function statusLines(
       ? [`this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: ${command("sync")}`]
       : [];
 
-  const warnings = [...wrong, ...leftOver, ...unchecked, ...alone].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
+  const warnings = [...wrong, ...inContainerLines(status.settings), ...leftOver, ...unchecked, ...alone].map(
+    (line) => `${paint("yellow", "!")} ${escaped(line)}`
+  );
 
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
@@ -168,14 +202,74 @@ export function statusLines(
 /** The rest is worth showing without it. */
 const orNull = <T>(look: Promise<T>): Promise<T | null> => look.catch(() => null);
 
-/** `status` — `name`: the branch to look at from here. One that no folder has checked out only has its database to look at. */
-export async function runStatus(globals: Globals, io: Io, name?: string): Promise<void> {
-  const found: Partial<NamedBranch> = name === undefined ? globals : await findNamed(globals, name);
+interface LookedAtApps {
+  apps: Verdict | null;
+  /** Why that can't be seen. */
+  appsIssue: string | null;
+}
+
+/**
+ * What the apps have open, and the settings in the env files, which are for the next app that starts: those can be changed during a
+ * wait. That the apps can't be seen is only a failure for who waits for one. `connections`: as they are now.
+ */
+async function readRunning(
+  io: Io,
+  context: CliContext,
+  connections: ReturnType<typeof lookAtConnections> | null,
+  { checkout, checkouts, expected, wait }: { checkout: Checkout | null; checkouts: string[]; expected: string; wait: number | undefined }
+): Promise<LookedAtApps & { onBase: OtherSetting[]; settings: OtherSetting[] }> {
+  if (connections === null || checkout === null) {
+    return { apps: null, appsIssue: null, onBase: [], settings: [] };
+  }
+
+  const judged = async (seen: typeof connections): Promise<Verdict> => judgeApps(context, expected, checkouts, await seen);
+
+  if (wait !== undefined) {
+    let first: typeof connections | null = connections;
+
+    const apps = await waitingForApp(io, context.worktreePath, wait, () => {
+      const seen = first ?? lookAtConnections(context);
+
+      first = null;
+
+      return judged(seen);
+    });
+
+    const { onBase, settings } = await otherSettings(context, expected);
+
+    return { apps, appsIssue: null, onBase, settings };
+  }
+
+  const [looked, { onBase, settings }] = await Promise.all([
+    judged(connections).then(
+      (apps) => ({ apps, appsIssue: null }),
+      (error: unknown) => ({ apps: null, appsIssue: messageOf(error) })
+    ),
+    otherSettings(context, expected),
+  ]);
+
+  return { ...looked, onBase, settings };
+}
+
+/** For `--wait`: whether the apps are on the database that was chosen. */
+const exitCodeOf = ({ apps, database }: Status): number => (database !== null && apps?.state === "ok" ? 0 : 1);
+
+/**
+ * `status` — `name`: the branch to look at from here. One that no folder has checked out only has its database to look at. Resolves
+ * to the exit code. With `wait` (seconds) an app gets that long to connect, and it is 1 unless that is on the database chosen here.
+ */
+export async function runStatus(globals: Globals, io: Io, name?: string, { wait }: { wait?: number } = {}): Promise<number> {
+  // An app runs in a folder, so there is nothing to wait for without one.
+  const isAnywhere = name !== undefined && wait === undefined;
+  const found: Partial<NamedBranch> = isAnywhere ? await findNamed(globals, name) : await atBranch(globals, name);
   const { alone = null, named, place } = found;
 
-  const show = askingGitOnce(async (context: CliContext): Promise<void> => {
+  const show = askingGitOnce(async (context: CliContext): Promise<number> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
-    const connections = alone === null ? orNull(lookAtConnections(context)) : null;
+    const connections = alone === null ? lookAtConnections(context) : null;
+
+    // Whoever awaits it hears of a failure, unless something else fails first.
+    connections?.catch(() => undefined);
     const { branchWithoutDb, checkout: placed, databases, dbs, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
     const checkout = alone === null ? (placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary, { named }))) : null;
@@ -189,15 +283,12 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     // With the one that it is a copy of, whose migrations it has too.
     const known = own ? databases.filter((db) => db === own || (db.role === "branch" && db.name === own.from)) : [];
 
-    const readApps = async (): Promise<Verdict | null> => {
-      const seen = await connections;
+    // Without a choice there is no database that an app could be right about.
+    const waited = state === "undecided" ? undefined : wait;
+    const checkouts = [mainWorktreeRoot, ...worktrees.map(({ path }) => path)];
 
-      return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
-    };
-
-    const [apps, { onBase, settings }, sharedIds, folders, refusal, work] = await Promise.all([
-      orNull(readApps()),
-      checkout === null ? { onBase: [], settings: [] } : otherSettings(context, uses),
+    const [{ apps, appsIssue, onBase, settings }, sharedIds, folders, refusal, work] = await Promise.all([
+      readRunning(io, context, connections, { checkout, checkouts, expected: uses, wait: waited }),
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
       judged && checkout ? migrationFolders(context, own ? worktreePath : mainWorktreeRoot) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
@@ -228,6 +319,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const isMainBranch = state === "primary" && branch !== null && branchWithoutDb === null;
 
     const options = {
+      appsIssue,
       branchDbs,
       color: io.color,
       inPrimary,
@@ -240,10 +332,13 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       pinned: own?.pinned ?? false,
       refusal: refusal?.message ?? null,
       sharesIds: ctx.shareCounters !== undefined,
+      waited,
     };
 
     print(globals, io, status, statusLines(status, options).join("\n"));
+
+    return wait === undefined ? 0 : exitCodeOf(status);
   });
 
-  await withContext({ ...globals, place }, progress(io), show);
+  return withContext({ ...globals, place }, progress(io), show);
 }

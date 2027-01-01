@@ -13,13 +13,12 @@ dev database or another branch has data that you want to keep too, [merge the br
 1. Merge the code of the branch into your main branch first. Its migrations don't have to run on your dev database, because
    the copy already has them.
 
-2. Go back to the branch, with `git checkout add-sale` or in the folder of its worktree, and run this there:
+2. Go back to the branch, with `git checkout add-sale` or in the folder of its worktree, and run this there. It shows the
+   tables that differ and what you would lose. In this example, `base` is your dev database:
 
    ```bash
    branchkit promote
    ```
-
-3. It shows the tables that differ and what you would lose. In this example, `base` is your dev database:
 
    ```text
    add-sale compared with base
@@ -28,17 +27,18 @@ dev database or another branch has data that you want to keep too, [merge the br
      products  same     1 changed · 1 only in base
 
    Data: 1 table differs · 1 base row will be overwritten · 1 base row will be lost
-   This REPLACES shop_dev with a copy of shop_dev_add_sale and disconnects its clients. shop_dev is backed up first. Continue? [y/N]
+
+   ? This REPLACES shop_dev with a copy of shop_dev_add_sale and disconnects its clients. shop_dev is backed up first. Continue? [y/N]
    ```
 
    The `Data` line also names tables whose rows were not counted, and every column that only your dev database has.
 
-4. After your yes, the old database is kept as a backup:
+3. After your yes, the old database is kept as a backup:
 
    ```text
    promoted shop_dev_add_sale into shop_dev
      the old shop_dev is kept as shop_dev_bak_20261229081843
-     To go back to it: branchkit promote --undo
+     To go back to it: branchkit undo
    ```
 
 The branch keeps its database, and other branches stay as they are. The next `branchkit new` starts from the new dev
@@ -49,10 +49,15 @@ If you ask your coding agent for a promote, it first names the rows that you wou
 ## Take a promote back
 
 ```bash
-branchkit promote --undo
+branchkit undo
 ```
 
-This puts the backup back, and first makes a backup of what your dev database is by then. Like the promote itself, it closes
+Run this on your main branch, or on the branch that you promoted. It says what it takes back, and asks before it does anything.
+
+If you merged a branch into your dev database after the promote, undo that merge first. Otherwise `undo` refuses, because its rows
+would go too. When you want that, the error has a command that takes back all of it at once.
+
+For a promote, it puts the backup back, and first makes a backup of what your dev database is by then. Like the promote itself, it closes
 the connections to your dev database for a moment.
 
 To put an older one back, or to drop a backup, run `branchkit`, select it and press `enter`.

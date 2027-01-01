@@ -16,7 +16,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { compareDrizzleLogs } from "./adapters/drizzle";
-import { isStartInUse, listCheckpoints, listManagedDbs, listStartCopies, type StartCopy, startUse } from "./db-catalog";
+import {
+  isStartInUse,
+  listCheckpoints,
+  listManagedDbs,
+  listProjectDbs,
+  listStartCopies,
+  type ProjectDbKind,
+  type StartCopy,
+  startUse,
+} from "./db-catalog";
 import { keepDatabaseGrants, keepGrants } from "./db-grants";
 import {
   type DbKind,
@@ -66,10 +75,13 @@ export {
   type CheckpointInfo,
   listCheckpoints,
   listManagedDbs,
+  listProjectDbs,
   listStartCopies,
   listWorktreeDbs,
   listWorktreeDbsWithMeta,
   type ManagedDb,
+  type ProjectDb,
+  type ProjectDbKind,
 } from "./db-catalog";
 export { type DbMeta, hasRecord, kindOf, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
@@ -232,7 +244,7 @@ function renameDatabaseSql(from: string, to: string): string {
 }
 
 function disconnectClientsSql(dbName: string): string {
-  return `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}' AND pid <> pg_backend_pid();`;
+  return `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ${quoteLiteral(dbName)} AND pid <> pg_backend_pid();`;
 }
 
 async function dropDatabase(connector: PgConnector, dbName: string, force = true): Promise<void> {
@@ -1745,12 +1757,14 @@ function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void
 }
 
 /** The worktree link fields of `meta`, or undefined when it carries none. */
-function existingLink({ worktreeBranch, worktreeBranchId, worktreePath, worktreeRepo, worktreeToken }: DbMeta): WorktreeLink | undefined {
+function existingLink({ worktreePath, worktreeToken, ...meta }: DbMeta): WorktreeLink | undefined {
   if (worktreeToken === undefined || worktreePath === undefined) {
     return undefined;
   }
 
-  return { worktreeBranch, worktreeBranchId, worktreePath, worktreeRepo, worktreeToken };
+  const { worktreeBranch, worktreeBranchId, worktreeClones, worktreeRepo } = meta;
+
+  return { worktreeBranch, worktreeBranchId, worktreeClones, worktreePath, worktreeRepo, worktreeToken };
 }
 
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). Callers hold the snapshot lock. */
@@ -2174,6 +2188,64 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
   log(ctx, `purged ${dropped.length} managed database(s); base "${ctx.naming.baseDbName}" untouched`);
 
   return dropped;
+}
+
+/** Checkpoints before the branch they are of, and what branches began with after those: what is left after a failure still works. */
+const DROP_ORDER: readonly ProjectDbKind[] = ["checkpoint", "branch", "backup", "copy"];
+
+/**
+ * Drop those of `names` that are this project's ({@link listProjectDbs}), the snapshot and backups too: for an uninstall, after its
+ * user agreed to that list. Refuses before any drop when one is pinned. One that can't be dropped does not stop the rest, except
+ * for what it began with: that stays too, as a merge needs it.
+ */
+export async function dropProjectDbs(
+  ctx: WorktreeOpsContext,
+  repo: string | null,
+  names: string[]
+): Promise<{ dropped: string[]; failed: Array<{ error: unknown; name: string }> }> {
+  assertNamingSafe(ctx.naming);
+  const agreed = (await listProjectDbs(ctx.connector, ctx.naming, repo)).own.filter(({ name }) => names.includes(name));
+
+  for (const { meta, name } of agreed) {
+    assertSafeIdentifier("database name", name);
+    assertNotPinned(name, meta);
+  }
+
+  const dropped: string[] = [];
+  const failed: Array<{ error: unknown; name: string }> = [];
+
+  for (const { kind, meta, name } of agreed.toSorted((a, b) => DROP_ORDER.indexOf(a.kind) - DROP_ORDER.indexOf(b.kind))) {
+    const drop = async (): Promise<void> => {
+      // Asked again: it can have been pinned while this one waited.
+      await assertNotProtectedDb(ctx.connector, name);
+      const usedBy = meta.startId === undefined ? [] : (await startUse(ctx.connector, meta.startId)).usedBy;
+
+      if (usedBy.length > 0) {
+        throw new RefusalError(`${usedBy.join(", ")} began with it, and a merge needs that`, { code: "IN_USE" });
+      }
+
+      await dropDatabase(ctx.connector, name);
+    };
+
+    try {
+      await (kind === "branch" ? withBranchLock(ctx, name, drop) : withSnapshotLock(ctx, drop));
+      log(ctx, `dropped ${name}`);
+      dropped.push(name);
+    } catch (error) {
+      failed.push({ error, name });
+    }
+  }
+
+  return { dropped, failed };
+}
+
+/** Take away what Branchkit recorded on the base about promotes and merges. A comment of the user's stays. */
+export async function forgetBase({ connector, naming: { baseDbName } }: Pick<WorktreeOpsContext, "connector" | "naming">): Promise<void> {
+  assertSafeIdentifier("base database", baseDbName);
+
+  if (kindOf(await readDbMeta(connector, baseDbName)) === "base") {
+    await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${baseDbName}" IS NULL;`));
+  }
 }
 
 // ---------------------------------------------------------------------------

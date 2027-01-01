@@ -173,6 +173,7 @@ export function TopBar({ path }: { path?: string }) {
 
   return (
     <div className="top-box" ref={box}>
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- escape closes it too */}
       <header
         className="top"
         data-away={away}
@@ -261,6 +262,7 @@ export function TopBar({ path }: { path?: string }) {
         </noscript>
       </header>
       {/* The dark layer over the page. It closes the menu with the click and not before, or a tap on it would also be one on what is under it. */}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- escape closes it too */}
       {open && !all && <div className="shade" onClick={() => setOpen(false)} />}
     </div>
   );

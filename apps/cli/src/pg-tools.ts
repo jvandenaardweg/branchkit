@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { RefusalError } from "@branchkit/core/errors";
+import { CodedError, RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 
@@ -27,7 +27,7 @@ import { inToolsCache, putInPlace } from "./tools-cache";
 
 function onPath(tool: string): string | null {
   try {
-    return execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim();
+    return execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8", timeout: 10_000 }).trim();
   } catch {
     return null;
   }
@@ -47,6 +47,7 @@ function entriesOf(parent: string, pattern: RegExp, suffix: string): string[] {
       .filter((entry) => pattern.test(entry))
       .map((entry) => join(parent, entry, suffix));
   } catch {
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- a folder that can not be read has no tools for us
     return [];
   }
 }
@@ -84,7 +85,7 @@ export function toolDirsByMajor(candidates: string[], majorOf: (pgDump: string) 
 
 export function majorOfTool(pgDump: string): number | null {
   try {
-    return parsePgMajor(execFileSync(pgDump, ["--version"], { encoding: "utf8" }));
+    return parsePgMajor(execFileSync(pgDump, ["--version"], { encoding: "utf8", timeout: 10_000 }));
   } catch {
     return null;
   }
@@ -228,6 +229,7 @@ export function localToolsIssue(tools: ToolsFor): ToolsIssue | null {
 /** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */
 export function runInstall(command: string, onEvent: OnEvent): Promise<void> {
   return new Promise((resolve, reject) => {
+    // oxlint-disable-next-line branchkit/program-needs-limit -- ctrl+c in the terminal ends all of it
     const child = spawn("sh", ["-c", command], { stdio: ["ignore", "pipe", "pipe"] });
 
     const onData = (chunk: Buffer): void => {
@@ -249,7 +251,7 @@ export function runInstall(command: string, onEvent: OnEvent): Promise<void> {
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`${command} exited with code ${code}`));
+        reject(new CodedError(`${command} exited with code ${code}`, { code: "NO_PG_TOOLS" }));
       }
     });
   });

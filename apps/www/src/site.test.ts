@@ -409,7 +409,15 @@ describe("the docs", () => {
   });
 
   it("let a sentence from a terminal go on below itself, and not a line with columns", async () => {
-    const lineOf = (html: string, text: string) => html.match(new RegExp(`<span class="(line[^"]*)"[^>]*>(?:<span[^>]*>)?${text}`))?.[1];
+    // The parts of a line that have a color are in a tag of their own.
+    const lineOf = (html: string, text: string) =>
+      [...html.matchAll(/<span class="(line[^"]*)"[^>]*>.*/g)].find(([line]) =>
+        line
+          .split(/<[^>]*>/)
+          .join("")
+          .startsWith(text)
+      )?.[1];
+
     const html = await htmlOf("/docs/find-branches");
 
     expect(lineOf(html, "├─ ● shop_dev_add_sale")).toBe("line columns");
@@ -428,7 +436,7 @@ describe("the docs", () => {
       )
     );
 
-    expect(commands.length).toBeGreaterThan(30);
+    expect(commands.length).toBeGreaterThan(25);
     expect([...top.matchAll(/\[`(.*?)`\]\((.*?)\)/g)].map(([, command, link]) => `${command} ${link}`)).toEqual(commands);
   });
 

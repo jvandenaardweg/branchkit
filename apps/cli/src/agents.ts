@@ -7,11 +7,26 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
+import { CodedError } from "@branchkit/core/errors";
+
 /**
  * The commands that change nothing or only add: an agent may run them without asking.
  * `run` is left out (it starts any command), and so is everything that drops or replaces data.
  */
-const SAFE_COMMANDS = ["new", "use-base", "env", "status", "check", "diff", "ls", "tree", "checkpoint ls", "changelog", "update --check"];
+const SAFE_COMMANDS = [
+  "new",
+  "use-base",
+  "env",
+  "status",
+  "check",
+  "diff",
+  "ls",
+  "tree",
+  "skill",
+  "checkpoint ls",
+  "changelog",
+  "update --check",
+];
 
 /**
  * Claude Code permission rules: each command exactly, bare and with `--json`. No wildcard: any
@@ -29,7 +44,7 @@ function readSettings(path: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
 
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${path} is not a JSON object`);
+    throw new CodedError(`${path} is not a JSON object`, { code: "BAD_SETUP" });
   }
 
   return parsed as Record<string, unknown>;
@@ -66,21 +81,41 @@ export function allowCommands(home: string = homedir()): string {
   return path;
 }
 
+/** A rule for our own command, whichever version or person added it. */
+const isOwnRule = (rule: unknown): boolean => typeof rule === "string" && /^Bash\(branchkit[ :)]/.test(rule);
+
+/** Claude Code's user settings and how many rules for our commands those allow. Throws when they can't be read. */
+export function allowedCommands(home: string): { count: number; path: string } {
+  const path = claudeSettingsPath(home);
+
+  return { count: allowList(readSettings(path)).filter(isOwnRule).length, path };
+}
+
+/** Take those rules out again, keeping everything else. */
+export function disallowCommands(home: string): void {
+  const path = claudeSettingsPath(home);
+  const settings = readSettings(path);
+  const permissions = settings.permissions as { allow: unknown[] };
+
+  settings.permissions = { ...permissions, allow: permissions.allow.filter((rule) => !isOwnRule(rule)) };
+  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
 const BEGIN = "<!-- branchkit -->";
 const END = "<!-- /branchkit -->";
 
-/** The note in the project's agent instructions. Short: it is read in every session; the skill has the rest. */
+/** The note in the project's agent instructions. Short: it is read in every session, and sends the agent to `branchkit skill` for the rest. */
 export const AGENT_NOTE = `${BEGIN}
 ## Database
 
-Every checkout of this repo shares one local Postgres database. Before the first
-migration, schema change, seed or data write, ask the user whether to use a branched
-database for this worktree or the shared one. When nobody can answer, take a branched
-one and say so. In Claude Code, having no AskUserQuestion tool, nor one you can load,
-means that nobody can. In other agents it doesn't. \`branchkit status\` shows whether
-the choice is already made, and the branchkit skill has the commands. If the
-\`branchkit\` command is missing, ask the user to install it
-from https://branchkit.dev.
+Every checkout of this repo shares one local Postgres database. Before work that touches
+it, run \`branchkit skill\` and follow what it prints. Before the first migration, schema
+change, seed or data write, ask the user whether to use a branched database for this
+worktree or the shared one, unless \`branchkit status\` shows that the choice is already
+made. When nobody can answer, take a branched one and say so. In Claude Code, having no
+AskUserQuestion tool, nor one you can load, means that nobody can. In other agents it
+doesn't. If the \`branchkit\` command is missing, ask the user to install it from
+https://branchkit.dev.
 ${END}`;
 
 /**
@@ -155,3 +190,7 @@ export function writeNote(root: string): string[] {
 
   return targets.map((target) => target.file);
 }
+
+/** The instruction files in `root` that have the note. */
+export const notedIn = (root: string): string[] =>
+  ["AGENTS.md", "CLAUDE.md"].filter((file) => existsSync(join(root, file)) && readFileSync(join(root, file), "utf8").includes(BEGIN));

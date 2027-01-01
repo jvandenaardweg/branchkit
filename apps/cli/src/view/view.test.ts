@@ -280,7 +280,7 @@ describe("layoutFrame", () => {
     expect(tail({ busy: [refresh, checkpoint], prompt: null })).toEqual(["", refresh, checkpoint]);
     expect(tail({ busy: [refresh], prompt: { kind: "status", text: "saved ckpt_x", tone: "ok" } })).toEqual(["", refresh, "saved ckpt_x"]);
     expect(tail({ busy: [], prompt: { kind: "status", text: "refreshed x", tone: "ok" } }).at(-1)).toBe("refreshed x");
-    expect(tail({ busy: [refresh] }).slice(-2)).toEqual([refresh, "Drop it? [y/N]"]);
+    expect(tail({ busy: [refresh] }).slice(-2)).toEqual([refresh, "? Drop it? [y/N]"]);
     // Every extra status line comes out of the tree's room, so the frame never outgrows the screen.
     expect(layoutFrame({ ...frame(1), busy: [refresh, checkpoint] }, 21).lines).toHaveLength(21);
   });
@@ -298,7 +298,7 @@ describe("layoutFrame", () => {
     // Keys read as keycaps; off a colour terminal, as [k].
     expect(lines.at(-3)).toBe(" [enter] what you can do   [?] help   [q] quit");
     expect(lines.at(-2)).toBe("");
-    expect(lines.at(-1)).toBe("Drop it? [y/N]");
+    expect(lines.at(-1)).toBe("? Drop it? [y/N]");
   });
 
   it("scrolls only as far as it takes to keep the selection in view", () => {
@@ -347,7 +347,7 @@ describe("layoutFrame on a narrow terminal", () => {
 
   it("keeps the row and the question on a screen that is too small for all of it", () => {
     const small = { ...frame, prompt: { kind: "confirm" as const, question: "Drop it?" }, width: 80 };
-    const [row, question] = ["❯   row 5", "Drop it? [y/N]"];
+    const [row, question] = ["❯   row 5", "? Drop it? [y/N]"];
 
     const [header, title, keys] = [
       expect.stringContaining("(6/12)"),
@@ -368,7 +368,7 @@ describe("layoutFrame on a narrow terminal", () => {
   it("folds the question instead of cutting it", () => {
     const { lines } = layoutFrame(frame, 26);
 
-    expect(lines.at(-1)).toBe("is lost. [y/N]");
+    expect(lines.at(-1)).toBe("  Its data is lost. [y/N]");
     // The row position survives a header that is cut.
     expect(lines[0]).toBe("shop · localhost:5432  (6/12)");
     // A long value keeps its start and its end.
@@ -445,7 +445,7 @@ describe("layoutFrame on a narrow terminal", () => {
     const last = (value: string, width: number): string | undefined =>
       layoutFrame({ ...frame, prompt: { kind: "input", label: "Name", value }, width }, 30).lines.at(-1);
 
-    const all = "Name: abc   enter save  ctrl+u clear  esc cancel";
+    const all = "? Name: abc   enter save  ctrl+u clear  esc cancel";
 
     expect(last("abc", all.length + 1)).toBe(all);
     expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
@@ -454,7 +454,7 @@ describe("layoutFrame on a narrow terminal", () => {
   it("says what ends the typing where that is not saving", () => {
     const prompt = { help: "esc back", kind: "input" as const, label: "Find", value: "abc" };
 
-    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-1)).toBe("Find: abc   esc back");
+    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-1)).toBe("? Find: abc   esc back");
   });
 
   it("says which row of how many it is only when there are more than fit", () => {
@@ -474,13 +474,13 @@ describe("layoutFrame on a narrow terminal", () => {
   it("keeps the end of a long typed value in view, with its help on the next line", () => {
     const { lines } = layoutFrame({ ...frame, prompt: { kind: "input", label: "Checkpoint name", value: `${"a".repeat(30)}-end` } }, 30);
 
-    expect(lines.slice(-2)).toEqual([`Checkpoint name: …${"a".repeat(16)}-end `, "enter save  ctrl+u clear  esc cancel"]);
+    expect(lines.slice(-2)).toEqual([`? Checkpoint name: …${"a".repeat(14)}-end `, "enter save  ctrl+u clear  esc cancel"]);
   });
 
   it("shows the start of a long typed value once the cursor is moved there", () => {
     const prompt = { cursor: 0, kind: "input" as const, label: "Checkpoint name", value: `start-${"a".repeat(30)}` };
 
-    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-2)).toBe(`Checkpoint name: start-${"a".repeat(15)}…`);
+    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-2)).toBe(`? Checkpoint name: start-${"a".repeat(13)}…`);
   });
 });
 
@@ -664,7 +664,7 @@ describe("updatePage", () => {
         "   - change 0",
         "   - change 1",
         " ",
-        " Install it now? [y/N]",
+        " ? Install it now? [y/N]",
       ],
       top: 0,
     });
@@ -683,7 +683,7 @@ describe("updatePage", () => {
       "   - change 2",
       " ",
       " [↑↓] scroll   lines 1 to 5 of 32",
-      " Install it now? [y/N]",
+      " ? Install it now? [y/N]",
     ]);
 
     // Past the end it stops at the last line.
@@ -698,7 +698,7 @@ describe("updatePage", () => {
     expect(at(-1).top).toBe(0);
   });
 
-  it.each([80, 50, 24])("leaves nothing out of reach at %i columns", (width) => {
+  it.each([80, 50, 26])("leaves nothing out of reach at %i columns", (width) => {
     const words = Array.from({ length: 90 }, (_, at) => `word${at}`);
     const long = { changes: [{ version: "0.4.0", date: "2026-12-26", breaking: [words.join(" ")], sections: {} }], version: "0.4.0" };
     const seen = new Set<string>();
@@ -757,7 +757,7 @@ describe("planLines", () => {
       " …",
       " ",
       " Data: 30 tables differ · 4 base rows will be lost",
-      " This REPLACES shop_development with a copy of shop_dev_feature. [y/N]",
+      " ? This REPLACES shop_development with a copy of shop_dev_feature. [y/N]",
     ]);
   });
 

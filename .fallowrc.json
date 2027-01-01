@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "entry": ["apps/desktop/src/cli/index.ts", "apps/www/cloudflare.config.ts", "scripts/demo/*.mjs", "marketing/*.mjs"],
+  "entry": ["apps/desktop/src/cli/index.ts", "apps/www/cloudflare.config.ts", "scripts/demo/*.mjs", "marketing/*.mjs", "scripts/screenshots/screenshot.mjs"],
   "ignorePatterns": ["tests/fixtures/**"],
   "includeEntryExports": true,
   "ignoreExports": [
@@ -10,6 +10,8 @@
     { "file": "apps/desktop/src/shared/api.ts", "exports": ["AssertContractKeysAreIpcChannels"] },
     { "file": "apps/desktop/src/renderer/src/routes/**", "exports": ["*"] }
   ],
+  "ignoreBinaries": ["psql"],
+  "ignoreDependencies": ["@xterm/xterm"],
   "health": { "maxCognitive": 25 },
   "rules": {
     "unused-file": "error",

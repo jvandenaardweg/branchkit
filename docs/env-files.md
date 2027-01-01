@@ -104,12 +104,56 @@ branchkit run -- mix ecto.migrate
 `branchkit new` looks through all env files of your worktree, also those of packages in a monorepo. Every setting that leads
 to your dev database, or to the database of another branch, then leads to the database of this branch.
 
-In the files that are there, it goes by the value and not by the name. So it finds a URL under any name, and also separate
-parts such as `PGDATABASE` or `DB_NAME`. Only for a new env file does it need [the name of your
-variable](settings.md#when-your-app-reads-another-variable). Passwords, parameters, quotes and comments stay as they are.
+In the files that are there, it goes by the value and not by the name. So it finds a URL under any name, a connection string
+that is written as `host=localhost dbname=shop_dev`, and separate parts such as `PGDATABASE` or `DB_NAME`. Only for a new env
+file does it need [the name of your variable](settings.md#when-your-app-reads-another-variable). Passwords, parameters, quotes
+and comments stay as they are.
 
 A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
-But [`run` overrides `.env.test`](#tests-with-their-own-database).
+But [`run` overrides `.env.test`](#tests-with-their-own-database). And `new` says so when the other server is
+[the one that a container sees](#when-your-app-runs-in-a-container).
+
+### When your app reads separate settings
+
+Some apps don't read a URL. They read the name of the database, the host and the login from a setting each, such as
+`DB_DATABASE`, `DB_HOST` and `DB_PASSWORD`. A new worktree has none of those. So `new` writes the name of this branch's
+database there, and copies the other ones from the env files of the folder you cloned:
+
+```bash
+branchkit new
+```
+
+```text
+.env: DB_DATABASE, DB_CONNECTION, DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD → shop_dev_add_login
+created shop_dev_add_login
+  a copy of shop_dev as of just now
+  DATABASE_URL written to ~/code/shop-add-login/.env
+  Restart your app, or start it with: branchkit run <command>
+```
+
+It copies each line as it is, with its quotes, and a variable that such a line uses. A setting that the worktree has already
+stays as it is. Nothing else comes along, such as the key of another service.
+
+What is in your `.env` goes in the worktree's `.env`, because your app looks for it there. These lines hold your password, so
+`new` copies them only to a file that git ignores. Nothing is copied from or to an `.envrc`: there it writes only the name of
+the database.
+
+A connection string that is written as `host=localhost dbname=shop_dev` comes along too, whole and under its own name, with
+the database of this branch in it. It goes in the worktree's `.env` when git ignores that file, and otherwise in the env file
+that gets `DATABASE_URL`. That can be an `.envrc`.
+
+### When your app runs in a container
+
+An app in a container reaches your Postgres by another name than you do, such as `db` in Docker Compose. Branchkit can't
+tell whether a setting with such a host is for the same server. So `new` leaves that setting as it is, and says so:
+
+```text
+note: DATABASE_URL in .env was left alone: it leads to shop_dev on the host "db"
+```
+
+A container that reads that line keeps using your dev database. To give it the database of this branch, change the name in
+that line yourself, here to `shop_dev_add_sale`. `branchkit status` shows the line for as long as it names your dev database
+or the database of another branch.
 
 ### Files that it doesn't write
 
@@ -127,7 +171,8 @@ Git ignores env files, so a new worktree has none. `new` writes the URL to the f
 
 1. The file that you chose in `branchkit init`, or that [`branchkit.json`](settings.md#share-the-settings-with-your-team)
    names.
-2. `.env`, when that is the only env file with the variable in the folder you cloned, and git ignores it.
+2. `.env`, when that is the only env file with the variable in the folder you cloned, and git ignores it. When no env file
+   there has the variable, a `.env` counts that names a database in a setting of its own, such as `DB_DATABASE`.
 3. The worktree's own `.env.development.local`, `.env.local` or `.envrc`.
 4. A new `.env.local`.
 
@@ -141,9 +186,9 @@ without `run`.
 Next to your own variable, they set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, as far as the URL says them.
 If the URL asks for encryption or turns it off, they also set `PGSSLMODE` and the variables for the certificates.
 
-These `PG…` variables can get in the way of a setting of yours, such as another `PGDATABASE` in `.env.test`, or a second URL
-without a role or without `sslmode`. Then `run` and `env` leave all of them out. Only a command that is `psql` or `pg_dump`
-itself always gets them.
+These `PG…` variables can get in the way of a setting of yours, such as another `PGDATABASE` in `.env.test`, or a second
+connection string without a role or without `sslmode`. Then `run` and `env` leave all of them out. Only a command that is
+`psql` or `pg_dump` itself always gets them.
 
 `run` also sets `PGAPPNAME`, unless you did, and it passes on the exit code of your command.
 

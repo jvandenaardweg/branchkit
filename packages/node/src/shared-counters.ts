@@ -15,10 +15,10 @@
  * the number is taken when another row has it, but not when the base gave it to a row that is gone.
  */
 import { quoteIdent } from "@branchkit/core/data-diff";
-import { messageOf } from "@branchkit/core/errors";
-import { Client, type DatabaseError } from "pg";
+import { CodedError, messageOf } from "@branchkit/core/errors";
+import type { Client, DatabaseError } from "pg";
 
-import { APPLICATION_NAME, clientConfigFor } from "./pg-client";
+import { APPLICATION_NAME, clientConfigFor, newClient } from "./pg-client";
 import {
   ASKED_SQL,
   BASE_SQL,
@@ -41,12 +41,7 @@ import { queryRow } from "./snapshot-sync";
 const quoted = (value: string): string => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
 async function withDatabases<T>(connectionString: string, names: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
-  const clients = names.map((name) => new Client(clientConfigFor(connectionString, name)));
-
-  for (const client of clients) {
-    // The query that runs into a lost connection reports it; an idle one must not crash the process.
-    client.on("error", () => {});
-  }
+  const clients = names.map((name) => newClient(clientConfigFor(connectionString, name)));
 
   try {
     await Promise.all(clients.map((client) => client.connect()));
@@ -117,7 +112,7 @@ async function findRoute(client: Client, base: string): Promise<string> {
   // The first way is the likely one. Of a connection that fails, the detail says why.
   const { detail, message } = reason as DatabaseError;
 
-  throw new Error([message, detail].filter(Boolean).join(": "));
+  throw new CodedError([message, detail].filter(Boolean).join(": "), { code: "POSTGRES_ERROR" });
 }
 
 /** Has the counters of `branch`, a new copy that nobody uses yet, follow those of `base`. Returns why that is not possible, and then nothing changed in it; else null. */
@@ -207,5 +202,47 @@ export async function keepCounters(connectionString: string, from: string, to: s
     ]);
 
     return null;
+  });
+}
+
+/** Whether branches could ask `base` for their ids. */
+export const isAskedBase = (connectionString: string, base: string): Promise<boolean> =>
+  withDatabases(connectionString, [base], async (client) => (await readAsked(client)).isAsked);
+
+/** A database on the server, other than `base`, that branches ask for ids; also one that does not let us look. Null without any. */
+async function otherAskedBase(connectionString: string, client: Client, base: string): Promise<string | null> {
+  const { rows } = await client.query<{ name: string }>(
+    "SELECT datname AS name FROM pg_database WHERE datallowconn AND datname <> $1 ORDER BY datname",
+    [base]
+  );
+
+  for (const { name } of rows) {
+    if (await isAskedBase(connectionString, name).catch(() => true)) {
+      return name;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Take out of `base` what {@link shareCounters} added there, once no branch asks it any more, and the role that they did that with
+ * unless another project on the server needs that: together or not at all, so that a second try finds what is left. `left`: what
+ * stays and why.
+ */
+export function removeCounters(connectionString: string, base: string): Promise<{ isRemoved: boolean; left: string | null }> {
+  return withDatabases(connectionString, [base], async (client) => {
+    if (!(await isSuperuser(client))) {
+      return {
+        isRemoved: false,
+        left: `the function pg_catalog.branchkit_count in ${base} and the role ${ROLE}: only a superuser can remove those`,
+      };
+    }
+
+    const other = await otherAskedBase(connectionString, client, base);
+
+    await runQuietly(client, [REMOVE_SQL, ...(other === null ? [`DROP ROLE IF EXISTS ${ROLE}`] : [])]);
+
+    return { isRemoved: true, left: other === null ? null : `the role ${ROLE} on the server: ${other} can still need it` };
   });
 }

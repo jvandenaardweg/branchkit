@@ -1,7 +1,7 @@
 # See which database belongs to which branch
 
-When you work on several branches, or let agents do that, you lose track of which database is whose. Three commands tell you:
-`ls` lists all of them, `status` looks at one branch, and `check` asks which database your running app really uses.
+When you work on several branches, or let agents do that, you lose track of which database is whose. Two commands tell you:
+`ls` lists all of them, and `status` looks at one branch, also at which database your running app really uses.
 
 ## List every branch with its database
 
@@ -52,33 +52,32 @@ For another branch, name it: `branchkit status add-sale`.
 
 ## Check which database your app really uses
 
-An env file only says which database an app should use. An app that you started earlier can still be on another one, so ask
-Postgres itself:
+An env file only says which database an app should use. An app that you started earlier can still be on another one, so
+`status` asks Postgres itself. Here the app still runs on your dev database, and the `App` line says what to do about it:
 
 ```bash
-branchkit check
+branchkit status
 ```
 
-Here the app still runs on your dev database, and `check` says what to do about it:
-
 ```text
-✗ this worktree uses shop_dev, not shop_dev_add_sale — run `branchkit new` and restart the app, or start it with `branchkit run <command>`
-  node (pid 60855)  1 connection  shop_dev
-  DATABASE_URL in .env leads to shop_dev
+  App          ✗ node (pid 10600) uses shop_dev, not shop_dev_add_sale: run `branchkit new` and restart it, or start it with `branchkit run <command>`
 ```
 
 After you ran `branchkit new` and started the app again, it is right:
 
 ```text
-✓ shop_dev_add_sale is what this worktree really uses
-  node (pid 61081)  1 connection  shop_dev_add_sale
+  App          ✓ node (pid 13939) uses shop_dev_add_sale
 ```
 
-`check` finds the program behind each connection, so it doesn't matter which language your app is in. Some apps connect only
-once they need the database. Then open a page that does, or give the app 30 seconds with `branchkit check --wait 30`.
+`status` finds the program behind each connection, so it doesn't matter which language your app is in. Some apps connect only
+once they need the database. Then open a page that does, or give the app 30 seconds:
 
-It exits with 0 only when the apps in this folder use the database of this branch, so you can use it in a script. There are
-[a few things it can't see](#what-check-cant-see).
+```bash
+branchkit status --wait 30
+```
+
+With `--wait` it exits with 0 only when the apps in this folder use the database of this branch, so you can use it in a
+script. There are [a few things it can't see](#what-status-cant-see).
 
 ## Find a branch again
 
@@ -199,13 +198,13 @@ works](how-it-works.md#why-there-is-a-snapshot) explains why. `tree` does the sa
 
 The colors are only there on a terminal. Set `NO_COLOR` to leave them out.
 
-### What `check` can't see
+### What `status` can't see
 
 - Connections that are closed again, such as those of a quick migration command. Start those with `branchkit run`.
 - Apps that connect through a unix socket or run in a container.
 - Which program a connection belongs to, when Postgres itself runs in a container.
 
-In the last case, `check` can only tell for sure when one database is in use, or for apps that you started with
+In the last case, `status` can only tell for sure when one database is in use, or for apps that you started with
 `branchkit run`. It says so for the others. On macOS it needs `lsof`, which comes with the system.
 
 ### How descriptions work

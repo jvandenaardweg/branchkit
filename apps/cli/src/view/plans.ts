@@ -25,7 +25,7 @@ const placeOf = (action: "merge" | "sync", db: TreeDb): Place => ({
   from: action === "merge" ? "branch" : "base",
 });
 
-const command = (action: string, db: TreeDb): string => `branchkit ${action} ${quoted(db.branch ?? db.name)}`;
+export const command = (action: string, db: TreeDb): string => `branchkit ${action} ${quoted(db.branch ?? db.name)}`;
 
 /** What `action` would do with `db`, and what {@link writePlanned} needs to do only that. */
 export async function planFor(
@@ -65,7 +65,7 @@ export async function planFor(
       return { input: "", view: { body, notes: [...notes, ...settle], prompt: ANY_KEY } };
     }
 
-    const question = `This writes these changes to ${into}. \`${command(`${action} --undo`, db)}\` takes them back. Continue?`;
+    const question = `This writes these changes to ${into}. \`${command("undo", db)}\` takes them back. Continue?`;
 
     return { input: plan.digest, view: { body, notes, prompt: { kind: "confirm", question } } };
   });
@@ -89,6 +89,6 @@ export async function writePlanned(action: "merge" | "sync", db: TreeDb, context
     const result = resultOf(context, written, place, true);
     const done = `${DONE[action]} ${result.from} into ${result.into}${cameOver(result)}`;
 
-    return `${done} — \`${command(`${action} --undo`, db)}\` takes it back`;
+    return `${done} — \`${command("undo", db)}\` takes it back`;
   });
 }

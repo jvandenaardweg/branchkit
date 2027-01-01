@@ -7,6 +7,8 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 
 import type { RepoPlace } from "./context";
 import { applyEvent, howFar, startActivity } from "./output/activity";
+import { resultText } from "./output/result-text";
+import { painter } from "./output/text-width";
 
 export interface Io {
   /** Whether `out` is a terminal that wants colour. */
@@ -21,7 +23,7 @@ export interface Io {
     initial?: number
   ): Promise<T | null>;
   /**
-   * Ask a yes/no question ("Continue?" unless given); refuses (throws) when there is no terminal to ask on, and then names the
+   * Ask a yes/no question ("Continue?" unless given, and "" when `prompt` is one itself); refuses (throws) when there is no terminal to ask on, and then names the
    * flags that say yes (`--yes` unless given). `enterIsYes`: only for what is easy to take back.
    */
   confirm(prompt: string, question?: string, flags?: string, enterIsYes?: boolean): Promise<boolean>;
@@ -84,5 +86,5 @@ export async function confirmed(globals: Globals, io: Io, prompt: string, flags?
 }
 
 export function print(globals: Globals, io: Io, result: object, human: string): void {
-  io.out(globals.json ? JSON.stringify(result) : human);
+  io.out(globals.json ? JSON.stringify(result) : resultText(human, painter(io.color)));
 }

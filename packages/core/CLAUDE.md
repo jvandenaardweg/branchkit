@@ -15,6 +15,8 @@ Each of these takes the place of a shorter way that looks right and isn't.
   was written.
 - **Which databases may be dropped together**: `judgeOrphans`, which skips one when in doubt. `findOrphanDbNames` only says that no
   live worktree claims a database, and that can be wrong for a moment.
+- **All databases of a project, to uninstall it**: `listProjectDbs`, and `dropProjectDbs` to drop them. `listManagedDbs` goes by the
+  name alone for the snapshot and leaves out the checkpoints.
 - **What kind of database it is**: compare with `baseDbName` and ask `isBackupDbName` first, as the base and a backup can have no
   record, or an old one. Then `kindOf`, and not the name: a database without a record can be the user's own.
 - **Giving a worktree its database**: `provisionWorktreeDb`, also from a hook, so that they all do the same.

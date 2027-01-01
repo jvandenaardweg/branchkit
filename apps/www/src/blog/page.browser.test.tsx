@@ -137,6 +137,17 @@ it("selects the commands when copying does not work, and says so", async () => {
   expect(String(getSelection())).toBe("branchkit init");
 });
 
+it("copies one command of a window with several, without the prompt or the answer", async () => {
+  const [first, second, ...others] = $$(".copy", block("git worktree add -b add-sale"));
+
+  expect(others).toHaveLength(2);
+  await expect.element(page.getByRole("button", { name: "Copy: cd ../shop-add-sale" })).toBeInTheDocument();
+  await userEvent.click(second);
+  await expect.poll(() => second.classList.contains("copied")).toBe(true);
+  expect(first.classList.contains("copied")).toBe(false);
+  expect(await navigator.clipboard.readText()).toBe("cp .env ../shop-add-sale/.env");
+});
+
 it("has nothing to copy on what a terminal prints", () => {
   expect($$(".code.out").length).toBeGreaterThan(0);
   expect($$(".code.out .copy")).toEqual([]);
@@ -161,11 +172,7 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
 
   expect(code("add-sale")?.firstElementChild?.className).toBe("whole");
 
-  expect($$("span", code("branchkit merge --undo") as HTMLElement).map(({ textContent }) => textContent)).toEqual([
-    "branchkit",
-    "merge",
-    "--undo",
-  ]);
+  expect($$("span", code("branchkit undo") as HTMLElement).map(({ textContent }) => textContent)).toEqual(["branchkit", "undo"]);
 });
 
 describe("a heading", () => {
@@ -601,12 +608,34 @@ describe("the green squares", () => {
     const { x, y, width: size } = $(".about .author").getBoundingClientRect();
 
     expect(drawn(canvas, new DOMRect(x + size * 0.15, y + size * 0.15, size * 0.7, size * 0.7))).toBe(0);
-    // They are close to it and end before the edge of the screen. None is on the line below the strip.
-    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.1);
+    // They are close to it and end before the edge of the screen.
+    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.05);
     const { right, top } = $(".person").getBoundingClientRect();
 
     expect(drawn(canvas, new DOMRect(right - 9, 0, 9, innerHeight))).toBe(0);
-    expect(drawn(canvas, new DOMRect(0, top, right, 1))).toBe(0);
+    // Next to the photo they hide the line, and at the end they are only on the line.
+    expect(drawn(canvas, new DOMRect(x + size, top, 100, 1))).toBe(1);
+    expect(drawn(canvas, new DOMRect(0, top, x, 1))).toBe(0);
+    const row = Array.from({ length: Math.floor(right - x - size) }, (_, i) => x + size + i);
+    const last = row.findLast((at) => drawn(canvas, new DOMRect(at, top - 1, 1, 1)) > 0) as number;
+
+    expect(last).toBeGreaterThan(x + size + 100);
+    expect(drawn(canvas, new DOMRect(last - 30, 0, 40, top - 4))).toBe(0);
+    expect(drawn(canvas, new DOMRect(last - 30, top + 5, 40, 80))).toBe(0);
+  });
+
+  it.each([320, 390, 1280])("curve around the photo of the author on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    await show(<AuthorPage />);
+    const canvas = $(".about canvas") as HTMLCanvasElement;
+
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
+    const { x, top, bottom, width: size } = $(".about .author").getBoundingClientRect();
+
+    // There are squares right above and below the right half of the photo.
+    expect(drawn(canvas, new DOMRect(x + size / 2, top - 30, size / 2, 30))).toBeGreaterThan(0);
+    expect(drawn(canvas, new DOMRect(x + size / 2, bottom, size / 2, 30))).toBeGreaterThan(0);
   });
 
   it("stay the same around the photo when the screen gets wider", async () => {

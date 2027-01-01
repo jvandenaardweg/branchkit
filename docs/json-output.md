@@ -48,8 +48,9 @@ Go by the [`code`](#error-codes) and not by the text, which can change. The exit
 
 Some commands also end with 1 or 2 without an `error`. They then print their normal result, which says what is left to do:
 
-- `check` ends with 1 when your app doesn't use the right database, when no app is connected, or when it can't tell.
-- `prune` ends with 1 when it could not drop one of the databases.
+- `status --wait` ends with 1 when your app doesn't use the right database, when no app connected in time, when it can't tell,
+  or when nobody chose a database yet.
+- `prune` ends with 1 when it could not drop one of the databases, and `uninstall` when something could not be removed.
 - `merge` and `sync` end with 2 when a conflict is open. Nothing is written then.
 - `update` ends with 2 for a version that breaks something. Nothing is installed until you pass `--yes`.
 
@@ -65,12 +66,11 @@ Go to a command:
   [`checkpoint save`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
   [`checkpoint restore`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
   [`checkpoint rm`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm), [`checkpoint ls`](#checkpoint-ls)
-- Looking: [`status`](#status), [`check`](#check), [`diff`](#diff), [`diff <table>`](#diff-table),
+- Looking: [`status`](#status), [`diff`](#diff), [`diff <table>`](#diff-table),
   [`diff <table> <id>`](#diff-table-id), [`ls`](#ls-and-tree), [`tree`](#ls-and-tree)
-- Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`merge --undo`](#merge---undo-and-sync---undo),
-  [`sync --undo`](#merge---undo-and-sync---undo), [`merge --list`](#merge---list-and-sync---list),
-  [`sync --list`](#merge---list-and-sync---list), [`promote`](#promote), [`promote --undo`](#promote---undo)
-- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`changelog`](#changelog)
+- Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`promote`](#promote), [`undo`](#undo-of-a-merge-or-sync),
+  [`undo`](#undo-of-a-promote) of a promote, [`undo --list`](#undo---list)
+- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`uninstall`](#uninstall)
 
 ### Databases
 
@@ -86,7 +86,7 @@ Go to a command:
 | Field | What it has |
 |---|---|
 | `created` | False when the database was already there. |
-| `left` | The settings in files that could not be changed, and the file that overrides each. |
+| `left` | The settings in files that could not be changed, and the file that overrides each. One with a `host` is [for a container](env-files.md#when-your-app-runs-in-a-container), and is never changed. |
 | `description` | What `--about` recorded, or null without it. |
 | `dropped` | The databases of deleted branches and worktrees that it dropped now. |
 | `leftOver` | The databases whose worktree or branch is gone, and when `new` drops each. `dropsAt` is null when only `prune` does. |
@@ -193,24 +193,17 @@ The other fields:
 | `worktree` | Null for a branch that no folder has checked out. |
 | `migrations` | Those of `database`. Null without a migration tool, and for your dev database also while the folder you cloned is not on the main branch. |
 | `uncheckedMigrations` | Migration folders that `migrations` says nothing about. With one of those, `promote` refuses. |
-| `settings` | As in [`check`](#check). |
-| `apps` | What `check` finds. Null when that can't be seen. |
+| `settings` | The settings in env files that lead to another database, and the `branch` that one belongs to. One with a `host` is [for a container](env-files.md#when-your-app-runs-in-a-container), and `new` leaves it alone. |
+| `apps` | What your running apps use. Null when that can't be seen. |
 | `sharedIds` | False when the database gives out [ids](shared-ids.md) by itself. Null without a database of its own, or when that has no counters. |
 
-#### `check`
-
-```text
-{state, database, wrong, clients,
- settings: [{key, file, database, branch}]}
-```
+In `apps`:
 
 | Field | What it has |
 |---|---|
 | `state` | `ok`, `wrong`, `none` when no app is connected, or `unknown` when the server hides which connection is whose. |
-| `database` | The one that this worktree should use. |
-| `wrong` | The other databases that its apps use. |
+| `wrong` | The databases that the apps use and should not. |
 | `clients` | The programs that are connected. |
-| `settings` | The settings in env files that lead to another database, and the `branch` that one belongs to. |
 
 #### `diff`
 
@@ -254,7 +247,7 @@ In `row`, `base` or `branch` is null for a side without the row. Long values are
 | Field | What it has |
 |---|---|
 | `databases` | A flat list with every database, also the snapshot. |
-| `startCopies` | The older copies of your dev database that a merge or `promote --undo` still needs. `usedBy` says which databases began with one. |
+| `startCopies` | The older copies of your dev database that a merge or an `undo` still needs. `usedBy` says which databases began with one. |
 | `worktrees` | Every linked worktree. One with `database: null` and `usesBase: false` has a user who has not chosen yet. |
 | `about` | [What the branch is about](find-branches.md#what-a-branch-is-about), or null. It is also in each of `databases`. |
 
@@ -305,20 +298,6 @@ Each of `conflicts` has what you need to settle it:
 | `kind`, `because` | What clashes. A `kind` with `replaced-` means that your dev database was replaced since. |
 | `values` | The row as it was (`start`), and as it is in the `base` and in the `branch`. |
 
-#### `merge --undo` and `sync --undo`
-
-```text
-{undone, from, into, tables}
-```
-
-#### `merge --list` and `sync --list`
-
-```text
-{merges: [{from, into, mergedAt, tables}]}
-```
-
-The newest is first. It has the merges in both directions.
-
 #### `promote`
 
 ```text
@@ -328,13 +307,29 @@ The newest is first. It has the merges in both directions.
 `diff.data.totals.baseRowsLost` counts the rows of your dev database that are now only in the backup. `diff` is null when the
 comparison failed.
 
-#### `promote --undo`
+#### `undo` of a merge or sync
+
+```text
+{undone, from, into, tables}
+```
+
+#### `undo` of a promote
 
 ```text
 {undone, base, restored, backup}
 ```
 
 `restored` is the backup that was put back, and `backup` what your dev database was until then.
+
+#### `undo --list`
+
+```text
+{merges: [{from, into, mergedAt, tables}],
+ promote: {from, promotedAt, backup}}
+```
+
+The newest merge is first. It has the merges in both directions. `promote` is the last promote, or null when that can't be
+undone.
 
 ### Setup and updates
 
@@ -361,21 +356,36 @@ The setup in use, where each value has a `source`: `saved`, `project` for `branc
 ```text
 {from, to, updated,
  changes: [{version, date, breaking, sections}],
- notes}
+ lastUpdate, notes}
 ```
 
 You get the same object on the exit 2 of a version that breaks something. `updated` is false until it is installed, and
-`sections` has lists of changes by their heading.
+`sections` has lists of changes by their heading. With `--check`, when there is no newer version, `lastUpdate` has what
+the last update brought, as `{from, changes}`. Otherwise it is null.
 
-#### `changelog`
+#### `uninstall`
 
 ```text
-{from, to,
- changes: [{version, date, breaking, sections}]}
+{project, base,
+ databases: [{name, kind, branch, checkpoint, checkpointOf, createdAt, sizeBytes, otherClone}],
+ parts,
+ envFiles: [{file, keys, database}],
+ projects: [{base, paths}],
+ dropped, removed, kept,
+ failed: [{name, error, code}]}
 ```
 
-`from` is the version you named, or else the one before the last update. When that is not known it is null, and `changes` has
-the installed version only.
+| Field | What it has |
+|---|---|
+| `project` | The folder you cloned, or null outside of a project. |
+| `base` | The name of your dev database, or null when it doesn't touch your databases, as with `--keep-databases`. |
+| `databases` | What it drops. `kind` is `branch`, `checkpoint`, `backup` or `copy`, such as the snapshot. `checkpointOf` is the database that a checkpoint is of. `otherClone` is the git folder of another clone that uses it. |
+| `parts` | What else it removes, in words. |
+| `envFiles` | The settings that lead to a database that is gone after this. They are yours to change. |
+| `projects` | Other projects on this server that use Branchkit. |
+| `dropped`, `removed` | What is gone of `databases` and `parts`. Both are empty with `--dry-run`. |
+| `kept` | What it left alone and why, in words. |
+| `failed` | What could not be removed. Then the setup stays, so that you can try again. |
 
 ## Error codes
 
@@ -417,7 +427,8 @@ The text of an error can change, but its `code` keeps the same name and meaning.
 | `BAD_NAME` | No database can have that name. |
 | `PROTECTED` | The database is protected: see `unprotect`. |
 | `NO_CHECKPOINT` | There is no such checkpoint. |
-| `IN_USE` | Something else is busy with it. Try again later. |
+| `USED_ELSEWHERE` | Another clone of the project still uses that database. Pass `--yes --even-if-used` once the user has agreed. |
+| `IN_USE` | Something else still uses it. Try again when the error's reason is gone. |
 | `CHANGED_MEANWHILE` | Something changed while it ran or while the question was open. Look again, and try again. |
 | `HAS_SUBSCRIPTION` | The database has a logical replication subscription. |
 | `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |

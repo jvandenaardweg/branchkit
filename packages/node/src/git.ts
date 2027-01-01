@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
-import { messageOf } from "@branchkit/core/errors";
+import { CodedError, messageOf } from "@branchkit/core/errors";
 
 import { execGit } from "./exec-git";
 
@@ -245,7 +245,7 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
     // Git says nothing when the timeout ended it.
     const detail = (error as { stderr: string }).stderr.trim() || messageOf(error);
 
-    throw new Error(`git fetch origin failed: ${detail}`, { cause: error });
+    throw new CodedError(`git fetch origin failed: ${detail}`, { cause: error, code: "FAILED" });
   }
 
   lastFetchAtCache.delete(repoDir);
@@ -297,6 +297,7 @@ export async function lastFetchAt(repoDir: string): Promise<number | null> {
   if (commonDir !== null) {
     // The refs are shared, but a fetch in a linked worktree writes the FETCH_HEAD of that one.
     const linked = join(commonDir, "worktrees");
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- the folder is only there once a worktree was made
     const names = await readdir(linked).catch(() => []);
 
     for (const gitDir of [commonDir, ...names.map((name) => join(linked, name))]) {
@@ -572,6 +573,7 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
   } catch (error) {
     console.error(`git ls-tree failed for ${ref}:${treePath}:`, messageOf(error));
 
+    // oxlint-disable-next-line branchkit/no-error-as-empty -- it says so, and no migration counts as merged then
     return [];
   }
 }

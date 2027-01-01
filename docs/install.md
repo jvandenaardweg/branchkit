@@ -64,8 +64,8 @@ branchkit update
 This installs the newest version and says what changed since yours. If something no longer works as it did, it shows what and
 asks first.
 
-To see the changes without installing them, run `branchkit update --check`. Afterwards, `branchkit changelog` shows again
-what the last update brought, and `branchkit changelog 0.8.0` shows everything since 0.8.0.
+To see the changes without installing them, run `branchkit update --check`. When you have the newest version, that
+shows again what the last update brought. [GitHub](https://github.com/jvandenaardweg/branchkit/releases) has the changes of every version.
 
 ### How you hear about a new version
 
@@ -77,43 +77,111 @@ To turn this off, set `BRANCHKIT_NO_UPDATE_CHECK=1`.
 
 ## Uninstall Branchkit
 
-Work from the inside out: first the databases, then the setup, and Branchkit itself last.
+Run this in your project. It first shows which databases it drops, and then asks. **After your yes there is no way back: the
+databases are dropped, with rows that you didn't merge.** Your dev database and its data stay.
 
-1. Drop the databases that Branchkit made. Run `branchkit rm` in each worktree, and then this:
+```bash
+branchkit uninstall
+```
+
+```text
+These 6 databases are about to be dropped:
+  ckpt_shop_dev_add_sale_before_seed  7.7 MB
+  shop_dev_add_sale                   7.7 MB
+  shop_dev_bak_20261231072013         7.7 MB
+  shop_dev_fix_tax                    7.7 MB
+  shop_snapshot                       7.7 MB
+  start_shop_dev_47da29a69e09         7.7 MB
+
+? This DROPS 6 databases. Continue? [y/N] y
+? Remove Branchkit itself? [y/N] y
+
+Successfully removed Branchkit
+```
+
+`branchkit uninstall --everything --dry-run` also names every file and setting, and changes nothing.
+
+It asks two questions. The first is about this project:
+
+- The databases of its branches, their checkpoints, the snapshot, and the backups that `promote` made of your dev database.
+- What Branchkit keeps in your dev database for [shared ids](shared-ids.md) and about the last merge.
+- The [git hook](switch-branches.md), and the setup in the `.git` folder.
+
+The second is about Branchkit itself, for all your projects: the command, its skill, its cache, the `PATH` line in your
+shell's startup file and the rules that let Claude Code run it. If other projects on the same server still use Branchkit, it
+names them. Run `branchkit uninstall` there first, because Branchkit keeps no list of your projects.
+
+If a database is [protected](clean-up.md#keep-a-database-whatever-happens), nothing happens until you unprotect it.
+
+### What it leaves for you
+
+- **Your env files**, also when they lead to a dropped database.
+- **What you share through git**: the note in `AGENTS.md` or `CLAUDE.md`, a `branchkit.json`, a skill in the repo, and a line you
+  added to a hook of your own.
+- **The setup in other clones** of the project. Their databases do go.
+- **A database that can be of another project.**
+- **The line in `.git/info/exclude`** that keeps an env file with a password out of git.
+- **Postgres tools** that `branchkit init` installed with Homebrew.
+
+An env file that leads to a dropped database has to go back to your dev database, or your app finds nothing. Run
+`branchkit uninstall --dry-run` first: it names each file and setting.
+
+`shop` and `shop_dev` on one server give their databases the same names. With both there, it only drops what was made in this
+folder's clone, and names the rest. It also keeps the snapshot if one of those began with it.
+
+### With a coding agent or in a script
+
+Without a terminal it changes nothing without `--yes`, and that is only about the project. `--everything` also removes
+Branchkit itself:
+
+```bash
+branchkit uninstall --dry-run
+branchkit uninstall --everything --yes
+```
+
+An agent shows you the list first, and waits for your yes.
+
+### When your Postgres is gone
+
+If it can't reach your Postgres, it removes nothing. To remove only the setup, and leave the databases where they are:
+
+```bash
+branchkit uninstall --keep-databases
+```
+
+### By hand
+
+If Branchkit doesn't run any more, these commands do the same. In this example your dev database is `shop_dev`.
+
+1. List the databases on your server, and drop the ones that Branchkit made:
 
    ```bash
-   branchkit prune
+   psql -d postgres -c '\l+'
+   psql -d postgres -c 'DROP DATABASE shop_dev_add_sale'
    ```
 
-   If it leaves one alone, you can drop that in the list that `branchkit` opens.
+   Those start with `shop_dev_`, `ckpt_shop_dev_` or `start_shop_dev_`, and the snapshot is `shop_snapshot`. The description
+   of all but the backups, `shop_dev_bak_…`, is Branchkit's. Leave one alone when you are not sure.
 
-2. Take out the [git hook](switch-branches.md) in each repo that has it. Otherwise git prints an error at every switch:
-
-   ```bash
-   branchkit hook remove
-   ```
-
-3. If you ever ran `promote`, there are backups of your dev database too. Run `branchkit`, select one, press `enter` and
-   choose `rm`.
-
-4. Remove what is left on your server. `branchkit ls` names the snapshot under `Not listed`. In this example your dev
-   database is `shop_dev`:
+2. If you turned on [shared ids](shared-ids.md), remove what that added:
 
    ```bash
-   psql -d postgres -c 'DROP DATABASE shop_snapshot'
    psql -d shop_dev -c 'DROP FUNCTION IF EXISTS pg_catalog.branchkit_count'
    psql -d postgres -c 'DROP ROLE IF EXISTS branchkit_counter'
    ```
 
-   The last two are only there if you turned on [shared ids](shared-ids.md).
+   Keep the role if another project on this server uses shared ids.
 
-5. Remove the setup, in the folder you cloned, for each repo:
+3. Remove the git hook and the setup, in the folder you cloned:
 
    ```bash
+   git config --remove-section hook.branchkit
    rm -f .git/branchkit.json .git/branchkit-repo-id
    ```
 
-6. Remove Branchkit itself, with its skill:
+   With a git older than 2.54, the hook is the file `.git/hooks/post-checkout`.
+
+4. Remove Branchkit itself, with its skill:
 
    ```bash
    rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
@@ -121,8 +189,8 @@ Work from the inside out: first the databases, then the setup, and Branchkit its
    rm -rf ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
    ```
 
-The `PATH` line in your shell's startup file is yours to remove. If you said yes to a coding agent in `branchkit init`, so
-are the `Bash(branchkit …)` rules in `~/.claude/settings.json` and the note in `AGENTS.md` or `CLAUDE.md`.
+   Then take out the `# branchkit` lines in your shell's startup file, and the `Bash(branchkit …)` rules in
+   `~/.claude/settings.json`.
 
 ## Details
 

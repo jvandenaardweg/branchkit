@@ -4,26 +4,16 @@ import { dirname, join } from "node:path";
 
 import mdx from "@mdx-js/rollup";
 import rehypeShiki from "@shikijs/rehype";
-import type { RehypeShikiOptions } from "@shikijs/rehype";
 import GithubSlugger from "github-slugger";
 import remarkGfm from "remark-gfm";
 import type { Plugin } from "vite";
 
 import { highlight } from "./src/blog/highlight.ts";
+import { plain, sessions } from "./src/blog/terminal.ts";
+import type { Node } from "./src/blog/terminal.ts";
 import { curly, linkOf } from "./src/docs/pages.ts";
 
 const DOCS = join(import.meta.dirname, "../../docs");
-
-/** What a file is made of, before it is a page. */
-interface Node {
-  type: string;
-  tagName?: string;
-  value?: string;
-  properties?: Record<string, string>;
-  children?: Node[];
-}
-
-const plain = ({ value, children = [] }: Node): string => value ?? children.map(plain).join("");
 
 /** The text of a heading for the list of contents. Code in it stays code there: it is between backticks, as in the file. */
 const nameOf = (node: Node): string =>
@@ -129,26 +119,6 @@ function forWebsite(tree: Node, folder: string) {
   return { heading: curly(plain(heading)), contents };
 }
 
-/** Text with a wide space in it, or the line of a tree. */
-const HAS_COLUMNS = /\S {2,}\S|^[├└│●]/;
-
-/** What a terminal prints in columns stays that way, also where that is too wide for the screen. A sentence goes on below itself. */
-const columns: NonNullable<RehypeShikiOptions["transformers"]>[number] = {
-  line(node) {
-    if (this.options.lang !== "text") {
-      return;
-    }
-
-    const text = plain(node as Node);
-
-    if (HAS_COLUMNS.test(text)) {
-      this.addClassToHast(node, "columns");
-    } else if (text.startsWith(" ")) {
-      node.properties.style = `--starts: ${text.search(/\S/)}ch`;
-    }
-  },
-};
-
 export function docs(): Plugin {
   const found = new Map<string, ReturnType<typeof forWebsite>>();
 
@@ -163,11 +133,11 @@ export function docs(): Plugin {
         rehypeShiki,
         {
           ...highlight,
-          transformers: [...(highlight.transformers ?? []), columns],
           langs: ["sh", "json", "sql", "toml", "markdown"],
           fallbackLanguage: "text",
         },
       ],
+      sessions,
     ],
   });
 
