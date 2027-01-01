@@ -12,18 +12,20 @@ import { recordedBranchDbs } from "@branchkit/node/worktree-link";
 
 import { type CliContext, type EnvContext, isDerivedDb } from "../context";
 import {
+  type EnvRef,
   envSpot,
   envSpotProblem,
   familyOf,
   findBeside,
   findEnvRefs,
   findVariables,
+  isForContainer,
   lookForEnvFiles,
   type LookedAt,
-  namedInContainers,
   onlyForTests,
   readEnvValue,
   redirectEnvFiles,
+  scanEnvFiles,
   type RedirectResult,
   spotDatabase,
 } from "../env-refs";
@@ -32,9 +34,12 @@ import { type EnvSettings, injectionFor, SETTINGS_FILENAME } from "../settings";
 /** How the checkout at `worktreePath` gets its connection string. */
 const injectionAt = ({ settings }: EnvContext, worktreePath: string): EnvSettings => settings.at(worktreePath).injection;
 
-/** What leads to another of the project's databases than the base: variables of this shell, then the env files at `root`. */
-export const strays = (root: string, family: LookedAt): Array<{ database: string; file?: string; key: string }> =>
-  [...findVariables(process.env, family), ...findEnvRefs(root, family)].filter(({ database }) => database !== family.naming.baseDbName);
+/** What leads to another of the project's databases than the base: variables of this shell, then `refs`, the settings of env files. */
+const offBase = (family: LookedAt, refs: EnvRef[]): Array<{ database: string; file?: string; key: string }> =>
+  [...findVariables(process.env, family), ...refs].filter(({ database }) => database !== family.naming.baseDbName);
+
+/** That for the env files at `root`. */
+export const strays = (root: string, family: LookedAt): ReturnType<typeof offBase> => offBase(family, findEnvRefs(root, family));
 
 /**
  * Those of `names` that only have the name of a branch database: the user's own, such as a test database. With the server
@@ -71,14 +76,23 @@ export async function familyAt(context: EnvContext, uses?: string, worktreePath 
   const { mainWorktreeRoot, naming } = context;
   const files = await lookForEnvFiles(worktreePath, mainWorktreeRoot);
   const family = { ...familyOf(context.connectionStringForDb(naming.baseDbName), naming), files };
-  const roots = [...new Set([worktreePath, mainWorktreeRoot])];
-  const found = roots.flatMap((root) => strays(root, family));
-  const here = new Set([naming.baseDbName, ...found.map(({ database }) => database)]);
-  const inContainers = roots.flatMap((root) => namedInContainers(root, family)).filter((database) => !here.has(database));
+  const scans = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => [...scanEnvFiles(root, family).values()]);
+
+  const found = offBase(
+    family,
+    scans.flatMap((scan) => scan.refs)
+  );
+
+  const names = found.map(({ database }) => database);
+
+  // What only a setting for a container's host names: its server can be another one.
+  const inContainers = scans
+    .flatMap((scan) => scan.inContainers.map(({ database }) => database))
+    .filter((database) => database !== naming.baseDbName && !names.includes(database));
 
   const others = await othersOf(
     context,
-    [...found.map(({ database }) => database), ...inContainers].filter((database) => database !== uses),
+    [...names, ...inContainers].filter((database) => database !== uses),
     new Set([...onlyForTests(found, envSpot(worktreePath, injectionAt(context, worktreePath))), ...inContainers])
   );
 
@@ -168,8 +182,9 @@ export async function pointWorktreeAt(
     return { envFile: there, ...(await redirectWorktree(context, dbName, worktreePath, family)) };
   }
 
-  // One for something else stays, and is overridden in a file that core looks for: that refuses one that git tracks. Not this database on another server: that is from before the server moved.
-  const isTheirs = own !== null && dbNameFromConnectionString(own) !== dbName;
+  // One for something else stays, and is overridden in a file that core looks for: that refuses one that git tracks. Not this
+  // database on another server: that is from before the server moved. But one for a container stays whatever it names.
+  const isTheirs = own !== null && (dbNameFromConnectionString(own) !== dbName || isForContainer(worktreePath, spot, family));
 
   const { wroteFile } = await injectConnection(
     isTheirs ? injectionFor(null, spot.key) : injection,
@@ -198,8 +213,8 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   const there = findBeside(mainWorktreeRoot, spot, await lookedAgain(family, mainWorktreeRoot), ({ database }) => database === dbName);
 
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
-    // One for a container is in there already.
-    if (!redirect.left.some((left) => left.file === file && left.key === key)) {
+    // One for a container's host is the user's to change: `redirect` has it when it leads to another database.
+    if (!isForContainer(mainWorktreeRoot, spot, family)) {
       redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
     }
   } else if (there === undefined) {

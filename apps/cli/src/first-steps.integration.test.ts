@@ -316,6 +316,20 @@ suite("the first commands in a project", () => {
       ]);
     }, 60_000);
 
+    it("a worktree's own line for a container stays, also when it names the branch's database", async () => {
+      const inContainer = (database: string): string => `DATABASE_URL=${uriFor(database).replace(/@[^/]+/, "@db:5432")}\n`;
+
+      write(join(repo, ".env"), inContainer("shop_development"));
+      expect((await at(repo, "init", "--yes", "--no-snapshot", "--url", uriFor("shop_development"))).code).toBe(0);
+      const path = worktree();
+
+      // Changed by hand, as the docs say, before Branchkit wrote anything there: the URL goes beside it.
+      write(join(path, ".env"), inContainer(SALE));
+      expect((await at(path, "new")).err).not.toContain("left alone");
+      expect(read(path, ".env")).toBe(inContainer(SALE));
+      expect(read(path, ".env.local")).toBe(url(SALE));
+    }, 60_000);
+
     it("a worktree gets the parts where the app reads them, also after a branch in the primary checkout", async () => {
       write(join(repo, ".env"), parts("shop_development"));
       expect((await at(repo, "init", "--yes", "--no-snapshot")).code).toBe(0);

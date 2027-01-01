@@ -207,15 +207,21 @@ describe("following a git switch", () => {
   });
 
   it("says once of a setting for a container that it was left alone, without the advice to use run", async () => {
-    const inContainer = "DATABASE_URL=postgres://me:pw@db:5432/shop_development\n";
+    const inContainer = (database: string): string => `DATABASE_URL=postgres://me:pw@db:5432/${database}\n`;
 
-    writeFileSync(join(repo, ".env.local"), inContainer);
+    writeFileSync(join(repo, ".env.local"), inContainer("shop_development"));
 
     expect(await follow("feature/a")).toEqual([
       'note: DATABASE_URL in .env.local was left alone: it leads to shop_development on the host "db"',
     ]);
 
-    expect(env()).toBe(inContainer);
+    expect(env()).toBe(inContainer("shop_development"));
+
+    // Changed by hand to the branch's database, it is right: nothing to say, and it stays.
+    await follow("main");
+    writeFileSync(join(repo, ".env.local"), inContainer(DB));
+    expect(await follow("feature/a")).toEqual([]);
+    expect(env()).toBe(inContainer(DB));
   });
 
   it("leaves a file that already has it as the only one", async () => {

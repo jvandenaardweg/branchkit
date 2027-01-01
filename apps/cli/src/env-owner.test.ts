@@ -51,7 +51,6 @@ describe("what is said of settings that lead elsewhere", () => {
       'DB_DATABASE in .env.local leads to shop on the host "pgsql", which Branchkit leaves alone',
     ]);
 
-    expect(inContainerLines([setting({})])).toEqual([]);
     // No line of the other kinds is about one of these.
     expect(otherBranchLines("feature", settings.slice(0, 3))).toEqual([]);
   });

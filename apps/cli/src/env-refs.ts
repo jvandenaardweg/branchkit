@@ -242,9 +242,12 @@ function nameLead(key: string, value: string, siblings: ReadonlyMap<string, stri
   return { database: value, host: elsewhere.find(Boolean) ?? "", isHere: elsewhere.length === 0 };
 }
 
-/** Where `key=value` leads when it is a setting for a Postgres database: a URL, keywords, or a bare name. */
-const leadOf = (key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): Lead | null =>
-  urlLead(value, family) ?? keywordLead(value, siblings, family) ?? nameLead(key, value, siblings, family);
+/** Where `key=value` leads when it names one of the project's databases: in a URL, in keywords, or as a bare name. Null for any other. */
+function leadOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): Lead | null {
+  const lead = urlLead(value, family) ?? keywordLead(value, siblings, family) ?? nameLead(key, value, siblings, family);
+
+  return lead !== null && isFamilyDb(family, lead.database) ? lead : null;
+}
 
 /**
  * The project database `key=value` names, or null. A bare name only counts in a variable
@@ -253,7 +256,7 @@ const leadOf = (key: string, value: string, siblings: ReadonlyMap<string, string
 export function databaseOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
   const lead = leadOf(key, value, siblings, family);
 
-  return lead?.isHere && isFamilyDb(family, lead.database) ? lead.database : null;
+  return lead?.isHere ? lead.database : null;
 }
 
 /** A line for an env file. `text`: what is after its `=`, with the quotes and the comment, which say how a loader reads it. */
@@ -583,8 +586,9 @@ interface FileScan {
 }
 
 /**
- * Whether a bare name in `key` is of a Postgres database, as far as the settings say. Another kind of database has a host beside
- * its name too: its variable, a kind beside it or a port that is not Postgres' says so.
+ * Whether a bare name in `key` is of a Postgres database, as far as the settings say: its variable, a kind beside it or a port
+ * that is not Postgres' can say another kind. Only a setting for a container's host is asked this, as another kind of database
+ * has such a host too. Beside the project's own host and port, a bare name counts as it is.
  */
 function isPostgresName(key: string, siblings: ReadonlyMap<string, string>, family: Family): boolean {
   const group = groupOf(key);
@@ -600,7 +604,7 @@ function scanText(file: string, text: string, family: Family): FileScan {
   const leads = entries.flatMap((entry) => {
     const lead = leadOf(entry.key, entry.value, keys, family);
 
-    return lead !== null && isFamilyDb(family, lead.database) ? [{ entry, lead }] : [];
+    return lead === null ? [] : [{ entry, lead }];
   });
 
   return {
@@ -627,13 +631,13 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
   return value === undefined ? null : databaseOf(spot.key, value, keys, family);
 }
 
+/** Whether `spot` is a setting for a container's host in the worktree at `root`, whichever of the project's databases it names. */
+export const isForContainer = (root: string, spot: EnvSpot, family: Family): boolean =>
+  scanText(spot.file, readText(join(root, spot.file)), family).inContainers.some(({ key }) => key === spot.key);
+
 /** Every setting of a checkout that leads to one of the project's databases. */
 export const findEnvRefs = (root: string, family: LookedAt): EnvRef[] =>
   [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
-
-/** The databases that the settings for a container's host name in the env files of `root`. */
-export const namedInContainers = (root: string, family: LookedAt): string[] =>
-  [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.inContainers.map(({ database }) => database));
 
 /**
  * The databases that only the settings for tests name: `.env.test`, or a variable like `TEST_DATABASE_URL`. `spot`: where a
@@ -971,13 +975,16 @@ export function redirectEnvFiles(opts: {
 export const inOtherContainers = (scans: Iterable<FileScan>, database: string): ContainerRef[] =>
   [...scans].flatMap((scan) => scan.inContainers).filter((ref) => ref.database !== database && !isOtherMode(ref.file));
 
+/** `shop on the host "db"`: where a setting for a container leads. */
+export const onHost = ({ database, host }: { database: string; host?: string }): string => `${database} on the host "${host}"`;
+
 /** Such a setting as one that was left: it is never changed. */
-const leftAlone = ({ database, file, host, key }: ContainerRef): RedirectResult["left"][number] => ({
-  file,
-  host,
-  key,
+const leftAlone = (ref: ContainerRef): RedirectResult["left"][number] => ({
+  file: ref.file,
+  host: ref.host,
+  key: ref.key,
   overriddenIn: null,
-  reason: `it leads to ${database} on the host "${host}"`,
+  reason: `it leads to ${onHost(ref)}`,
 });
 
 /** The files a command started in `cwd` can read, nearest directory first; within one, the file that wins in most loaders first. */

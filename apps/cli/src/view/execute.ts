@@ -38,14 +38,14 @@ export type Executed = Exclude<ActionId, "diff">;
 
 /** What to say of the settings that stayed as they were. One for a container has no advice: `run` doesn't reach an app there. */
 function leftNote({ left }: RedirectResult): string {
+  const keys = left.filter(({ host }) => host === undefined).map(({ key }) => key);
+  const unchanged = keys.length === 0 ? "" : ` — ${keys.join(", ")} could not be changed: start the app with \`branchkit run\``;
+
   const inContainers = left
     .filter(({ host }) => host !== undefined)
     .map(({ key, reason }) => ` — ${key} was left alone: ${escaped(reason)}`);
 
-  const keys = left.flatMap(({ host, key }) => (host === undefined ? [key] : []));
-  const unchanged = keys.length === 0 ? "" : ` — ${keys.join(", ")} could not be changed: start the app with \`branchkit run\``;
-
-  return `${unchanged}${inContainers.join("")}`;
+  return unchanged + inContainers.join("");
 }
 
 /** Run one action against the selected database; returns the line to show when it succeeds. `input`: a checkpoint's name, a description, or the plan that was shown. */

@@ -401,20 +401,13 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
   for (const { file, host, key, overriddenIn, reason } of result.left) {
     const left = `note: ${key} in ${file} was left alone`;
 
-    if (host !== undefined) {
-      // For a container, which `run` doesn't reach.
-      io.err(escaped(`${left}: ${reason}`));
-    } else if (overriddenIn === null) {
-      io.err(
-        escaped(`warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run <command>\``)
-      );
-    } else {
-      io.err(
-        escaped(
-          `${left} (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run <command>\``
-        )
-      );
-    }
+    const line =
+      overriddenIn === null
+        ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run <command>\``
+        : `${left} (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run <command>\``;
+
+    // One for a container gets no advice: `run` doesn't reach it.
+    io.err(escaped(host === undefined ? line : `${left}: ${reason}`));
   }
 }
 

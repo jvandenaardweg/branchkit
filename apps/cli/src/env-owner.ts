@@ -11,7 +11,7 @@ import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktre
 
 import { familyAt } from "./actions/env-files";
 import type { CliContext } from "./context";
-import { type EnvRef, inOtherContainers, isOtherMode, type LookedAt, scanEnvFiles } from "./env-refs";
+import { type EnvRef, inOtherContainers, isOtherMode, type LookedAt, onHost, scanEnvFiles } from "./env-refs";
 
 /** A setting that leads to another database of the project than the one this worktree uses. */
 export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> {
@@ -97,13 +97,12 @@ export function onBaseLines(onBase: OtherSetting[]): string[] {
   return onBase.length === 0 ? [] : [`${placesOf(onBase)} to the shared ${onBase[0].database}`];
 }
 
-/** What to say of the settings for a container that lead to another database: `new` leaves those alone. A line for each host. */
+/** What to say of the settings for a container that lead to another database: `new` leaves those alone. A line for each database on a host. */
 export function inContainerLines(settings: OtherSetting[]): string[] {
-  const where = ({ database, host }: OtherSetting): string => `${database} on the host "${host}"`;
   const refs = settings.filter(({ host }) => host !== undefined);
 
-  return [...new Set(refs.map(where))].map(
-    (place) => `${placesOf(refs.filter((ref) => where(ref) === place))} to ${place}, which Branchkit leaves alone`
+  return [...new Set(refs.map(onHost))].map(
+    (place) => `${placesOf(refs.filter((ref) => onHost(ref) === place))} to ${place}, which Branchkit leaves alone`
   );
 }
 
