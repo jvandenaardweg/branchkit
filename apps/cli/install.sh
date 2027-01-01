@@ -67,6 +67,7 @@ download() {
 # What an install or update left here that was killed. Only when it is over a day old, as another one can be busy, and has
 # nothing in it but what those put there.
 remove_leftovers() {
+  # shellcheck disable=SC2010 # only looks for names that are not ours, and those can have anything in them
   for left in "$DIR"/new[.-]??????; do
     if [ -n "$(find "$left" -prune -type d -mtime +1 2>/dev/null)" ] &&
       ! ls -A "$left" 2>/dev/null | grep -qvx -e 'branchkit.*' -e 'LICENSES\.txt'; then

@@ -108,8 +108,12 @@ function unclaimed(
     }
   );
 
+  // Of these only a branch with the very same name can go on with it.
+  const branches = new Set<string | null | undefined>([...localBranches.keys(), ...worktrees.map(({ branch }) => branch)]);
+  const isForeign = ({ madeElsewhere, meta }: SeenDb): boolean => madeElsewhere && !branches.has(meta.worktreeBranch);
+
   // Neither is one that another clone uses, whatever name a branch here makes.
-  const others = dbs.filter((db) => db.usedElsewhere || isLeftOver(db)).map(({ name }) => name);
+  const others = dbs.filter((db) => db.usedElsewhere || isLeftOver(db) || isForeign(db)).map(({ name }) => name);
 
   return new Set([...orphans, ...others].filter((name) => !assigned.has(name)));
 }

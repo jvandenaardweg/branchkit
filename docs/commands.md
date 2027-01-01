@@ -82,8 +82,8 @@ most of this with the arrow keys.
 
 | Option | What it does |
 |---|---|
-| `--worktree <path>` | Work on [another branch](#name-another-branch) than the one you're on. Give its folder, or its name. |
-| `--url <connection-string>` | Use this dev database, instead of [the one it finds](settings.md#how-it-finds-your-dev-database). |
+| `--worktree <branch>` | Work on [another branch](#name-another-branch) than the one you're on. Give its folder, or its name. |
+| `--url <url>` | Use this dev database, instead of [the one it finds](settings.md#how-it-finds-your-dev-database). |
 | `--allow-remote` | Accept [a server on another computer](settings.md#a-server-on-another-computer). |
 | `--json` | Print the result as [one JSON object](json-output.md). |
 | `--yes`, `-y` | Don't ask before something is dropped or replaced. |
@@ -109,6 +109,7 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
 | `--list` | `undo` | [Show what can be undone](merge.md#take-back-an-older-one). |
+| `--even-if-used` | `rm`, `reset` | With `--yes`, also drop or replace a database that [another clone of the project](clean-up.md#drop-the-database-of-one-branch) still uses. |
 | `--check` | `update` | Show what a newer version changes, without installing it, or what your last update changed. |
 | `--everything` | `uninstall` | Remove Branchkit itself too. On a terminal it asks about that. |
 | `--keep-databases` | `uninstall` | [Only remove the setup](install.md#when-your-postgres-is-gone), without connecting to Postgres. |

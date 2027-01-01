@@ -5,14 +5,13 @@ switch branches, so your app finds the right data after a restart.
 
 ## Give a branch its own database
 
-Make a branch, and then its database:
+Make a branch, and then its database. The first time, `new` also asks whether to add a git hook. That hook is what makes your
+env file follow:
 
 ```bash
 git checkout -b add-sale
 branchkit new
 ```
-
-The first time, `new` also asks whether to add a git hook. That hook is what makes your env file follow:
 
 ```text
 created shop_dev_add_sale

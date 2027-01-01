@@ -14,6 +14,7 @@ import {
   type DbWithMeta,
   hasWorktreeLink,
   isMadeForBranch,
+  isOtherClones,
   leftOverIn,
   type LinkContext,
   linkContextOf,
@@ -275,6 +276,7 @@ export async function findBranchDb(
     dbName !== branch &&
     ((found !== undefined && (found.usedElsewhere || !isMadeForBranch(found))) ||
       ![null, undefined, branch].includes(holders.get(dbName)?.branch) ||
+      (found !== undefined && isOtherClones(found, branch)) ||
       ((found?.branchDeleted ? found.meta.worktreeBranch !== branch : owner !== undefined && owner !== branch) &&
         localBranches?.has(branch) === true));
 

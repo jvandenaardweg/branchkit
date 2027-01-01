@@ -58,6 +58,7 @@ export interface WorktreeIdentity {
 export interface WorktreeLink {
   worktreeBranch?: string;
   worktreeBranchId?: string;
+  worktreeClones?: string;
   worktreePath: string;
   worktreeRepo?: string;
   worktreeToken: string;
@@ -100,11 +101,44 @@ export function linkedRepo(meta: DbMeta, link: WorktreeLink): string | undefined
   return meta.worktreeRepo !== undefined && meta.worktreeRepo === link.worktreeRepo ? link.worktreeRepo : SEVERAL_REPOS;
 }
 
+/** The clones that have used a database, each as a `worktreeRepo`, with the token of its last worktree there; null when that is not known. */
+export function clonesOf({ worktreeClones, worktreeRepo, worktreeToken }: DbMeta): Map<string, string | undefined> | null {
+  if (worktreeRepo !== SEVERAL_REPOS) {
+    return worktreeRepo === undefined ? null : new Map([[worktreeRepo, worktreeToken]]);
+  }
+
+  try {
+    const clones: unknown = JSON.parse(worktreeClones ?? "");
+
+    return typeof clones === "object" && clones !== null
+      ? new Map(Object.entries(clones).map(([repo, token]) => [repo, String(token)]))
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `worktreeClones` of a database with `meta` once `link` is recorded on it. One that is not known stays that way. */
+function linkedClones(meta: DbMeta, link: WorktreeLink): string | undefined {
+  const known = clonesOf(meta);
+
+  if (known === null || link.worktreeRepo === undefined || linkedRepo(meta, link) !== SEVERAL_REPOS) {
+    return undefined;
+  }
+
+  return JSON.stringify(Object.fromEntries(known.set(link.worktreeRepo, link.worktreeToken)));
+}
+
 /** What to record of `link` on a database with `meta`. An id that is not known now is kept while the branch is the same. */
 export function recordedLink(meta: DbMeta, link: WorktreeLink): WorktreeLink {
   const known = meta.worktreeBranch === link.worktreeBranch ? meta.worktreeBranchId : undefined;
 
-  return { ...link, worktreeBranchId: link.worktreeBranchId ?? known, worktreeRepo: linkedRepo(meta, link) };
+  return {
+    ...link,
+    worktreeBranchId: link.worktreeBranchId ?? known,
+    worktreeClones: linkedClones(meta, link),
+    worktreeRepo: linkedRepo(meta, link),
+  };
 }
 
 /** Whether `meta` already carries exactly this link. */
@@ -114,7 +148,9 @@ export function hasWorktreeLink(meta: DbMeta, link: WorktreeLink): boolean {
     meta.worktreePath === link.worktreePath &&
     meta.worktreeBranch === link.worktreeBranch &&
     (link.worktreeBranchId === undefined || meta.worktreeBranchId === link.worktreeBranchId) &&
-    meta.worktreeRepo === linkedRepo(meta, link)
+    meta.worktreeRepo === linkedRepo(meta, link) &&
+    // Of several clones, also one that was moved: its id has the place in it.
+    meta.worktreeClones === (meta.worktreeClones && linkedClones(meta, link))
   );
 }
 
@@ -168,6 +204,8 @@ export interface DbWithMeta {
 export interface SeenDb extends DbWithMeta {
   /** The branch it was made for was deleted, for certain. */
   branchDeleted: boolean;
+  /** The branch it was made for is one of another clone: this one can't tell what became of that. */
+  madeElsewhere: boolean;
   /** A checkout of another clone or project still has it. */
   usedElsewhere: boolean;
 }
@@ -205,6 +243,10 @@ export interface LinkContext {
 /** Whether `db` is what a deleted branch left, for a worktree on `branch`: not when that is the same one, made again. */
 const isLeftOverFor = ({ branchDeleted, meta }: SeenDb, branch: string | null): boolean =>
   branchDeleted && branch !== null && branch !== meta.worktreeBranch;
+
+/** Whether `db` was made for a branch of another clone, and not for one called `branch`, whose name only makes the same one. */
+export const isOtherClones = ({ madeElsewhere, meta }: SeenDb, branch: string | null): boolean =>
+  madeElsewhere && branch !== null && branch !== meta.worktreeBranch;
 
 /** What the branches that were deleted left in the worktree of `identity`: linked to it, and not of the branch it is on now. */
 export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly SeenDb[]): SeenDb[] =>
@@ -313,7 +355,10 @@ export function matchWorktreeDb(
   if (branchOverride === undefined && token !== null) {
     const linked = dbs.filter((db) => db.meta.worktreeToken === token && !db.usedElsewhere);
     const onBranch = linked.filter((db) => (branchNow(db.meta, localBranches) ?? null) === identity.branch);
-    const current = onBranch.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch) ?? onBranch[0];
+    const underName = onBranch.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch);
+    // A branch can get the name of one that was deleted, whose database is still here: then the ids tell which one is its own.
+    const isOfDeleted = underName?.meta.worktreeBranchId !== undefined && byId !== undefined && onBranch.includes(byId);
+    const current = (isOfDeleted ? byId : underName) ?? onBranch[0];
 
     if (!current && identity.branch === null && linked.length > 1) {
       // Each belongs to a branch this worktree had checked out, and nothing says which one is meant.
@@ -358,8 +403,9 @@ export function matchWorktreeDb(
   const otherBase = otherBaseOf(existing, dbs, cfg);
   const isMade = isMadeForBranch(existing);
   const isLeftOver = branchOverride === undefined && isLeftOverFor(existing, branch);
+  const isForeign = branchOverride === undefined && isOtherClones(existing, branch);
 
-  if (isMade && !(existing.usedElsewhere || isLeftOver || held || isOthers || otherBase !== undefined)) {
+  if (isMade && !(existing.usedElsewhere || isLeftOver || isForeign || held || isOthers || otherBase !== undefined)) {
     return owner === undefined || owner === recorded ? { dbName, kind: "adopted" } : { dbName, kind: "adopted", renamedFrom: recorded };
   }
 
@@ -399,6 +445,13 @@ export function matchWorktreeDb(
   if (isLeftOver) {
     throw new RefusalError(
       `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`,
+      { code: "NAME_TAKEN" }
+    );
+  }
+
+  if (isForeign) {
+    throw new RefusalError(
+      `refusing to use "${dbName}": it was made for the branch ${recorded} of another clone — rename this branch, or drop that database`,
       { code: "NAME_TAKEN" }
     );
   }

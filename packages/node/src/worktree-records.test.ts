@@ -247,9 +247,9 @@ describe("seenFromClone", () => {
     git(path, "switch", "-q", "--detach");
     git(repo, "branch", "-q", "-D", "feat");
     const elsewhere = { ...db, meta: { ...db.meta, worktreeBranchId: "br_aaaaaaaaaaaa@/gone/.git" } };
-    const unmarked = { branchDeleted: false, usedElsewhere: false };
+    const unmarked = { branchDeleted: false, madeElsewhere: false, usedElsewhere: false };
 
-    expect(await seenFromClone([elsewhere], repo)).toEqual([{ ...elsewhere, ...unmarked }]);
+    expect(await seenFromClone([elsewhere], repo)).toEqual([{ ...elsewhere, ...unmarked, madeElsewhere: true }]);
     expect(await seenFromClone([db], dir)).toEqual([{ ...db, ...unmarked }]);
     writeFileSync(join(repo, ".git", "config"), "[branch\n");
     expect(await seenFromClone([db], repo)).toEqual([{ ...db, ...unmarked }]);

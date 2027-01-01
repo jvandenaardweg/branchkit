@@ -6,6 +6,26 @@ import { Client } from "pg";
 import { Wait } from "testcontainers";
 
 import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
+import { PLAIN_SESSION_SQL } from "../plain-session";
+
+/** The oldest version that Branchkit works with. */
+const OLDEST_MAJOR = 13;
+
+/**
+ * Settings that change what SQL means, or what the server answers. Any server or role can have them, so the runs on the oldest
+ * version have all of them: a statement that counts on a default fails there.
+ */
+const UNUSUAL_SETTINGS = {
+  DateStyle: "German",
+  IntervalStyle: "sql_standard",
+  array_nulls: "off",
+  bytea_output: "escape",
+  default_transaction_isolation: "serializable",
+  extra_float_digits: "0",
+  quote_all_identifiers: "on",
+  standard_conforming_strings: "off",
+  transform_null_equals: "on",
+};
 
 /**
  * Nothing in it has to survive a crash, so it keeps its data in memory and never waits for the disk.
@@ -17,8 +37,10 @@ export function startPostgres(major: number): Promise<StartedPostgreSqlContainer
   // From 18 on, the image has its volume one directory up.
   const volume = major >= 18 ? "/var/lib/postgresql" : "/var/lib/postgresql/data";
 
+  const settings = Object.entries(major === OLDEST_MAJOR ? UNUSUAL_SETTINGS : {});
+
   return new PostgreSqlContainer(`postgres:${major}`)
-    .withCommand(["postgres", "-c", "fsync=off"])
+    .withCommand(["postgres", "-c", "fsync=off", ...settings.flatMap(([name, value]) => ["-c", `${name}=${value}`])])
     .withTmpFs({ [volume]: "rw" })
     .withHealthCheck({ interval: 24 * 60 * 60 * 1000, test: ["CMD", "true"] })
     .withWaitStrategy(Wait.forAll([Wait.forLogMessage(/ready to accept connections/, 2), Wait.forListeningPorts()]))
@@ -68,6 +90,8 @@ export function serverIn(
         const client = new Client({ connectionString: uriFor(database) });
 
         await client.connect();
+        // As the real one does.
+        await client.query(PLAIN_SESSION_SQL);
 
         try {
           const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };

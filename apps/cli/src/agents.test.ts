@@ -30,7 +30,10 @@ describe("agent setup", () => {
     expect(ALLOWED_RULES).toContain("Bash(branchkit new --json)");
     expect(ALLOWED_RULES).toContain("Bash(branchkit update --check --json)");
     expect(ALLOWED_RULES).not.toContain("Bash(branchkit update)");
-    expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|promote|init|checkpoint (restore|rm))|\*/.test(rule))).toBe(false);
+
+    expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|promote|init|checkpoint (restore|rm)|skill install)|\*/.test(rule))).toBe(
+      false
+    );
   });
 
   it("adds the rules to Claude Code's settings once, keeping the rest", () => {
@@ -93,8 +96,13 @@ describe("agent setup", () => {
     }
   });
 
+  it("sends an agent without the skill to the command that prints it", () => {
+    expect(AGENT_NOTE).toContain("run `branchkit skill` and follow what it prints");
+    expect(ALLOWED_RULES).toContain("Bash(branchkit skill)");
+  });
+
   it("says in the note where to get the command, for a teammate or agent without it", () => {
-    expect(AGENT_NOTE).toMatch(/ask the user to install it\s+from https:\/\/branchkit\.dev\.\n/);
+    expect(AGENT_NOTE).toMatch(/ask the user to\s+install it from\s+https:\/\/branchkit\.dev\.\n/);
   });
 
   it("creates AGENTS.md and a CLAUDE.md that imports it when the repo has neither", () => {
@@ -114,6 +122,15 @@ describe("agent setup", () => {
     rmSync(join(dir, "AGENTS.md"));
     expect(writeNote(dir)).toEqual(["CLAUDE.md"]);
     expect(writeNote(dir)).toEqual([]);
+  });
+
+  it("leaves a note from an older version as it is", () => {
+    const older = "<!-- branchkit -->\nThe branchkit skill has the commands.\n<!-- /branchkit -->\n";
+
+    writeFileSync(join(dir, "AGENTS.md"), older);
+    expect(writeNote(dir)).toEqual([]);
+    expect(read("AGENTS.md")).toBe(older);
+    expect(notedIn(dir)).toEqual(["AGENTS.md"]);
   });
 
   it("appends to both files when neither has the other in it, also to an empty one", () => {

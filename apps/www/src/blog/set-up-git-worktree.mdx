@@ -379,8 +379,8 @@ Run `branchkit new` in the worktree, after [the script](#script). This is the wo
 branchkit new
 ```
 
-```ansi
-\e[32mcreated shop_dev_fix_tax\e[0m
+```text
+created shop_dev_fix_tax
   a copy of shop_dev as of just now
   DATABASE_URL written to ~/code/shop-fix-tax/.env
   Restart your app, or start it with: branchkit run <command>
@@ -396,8 +396,8 @@ branchkit status
 
 The line `App` has the answer:
 
-```ansi
-  \e[2mApp\e[0m          \e[32m✓\e[0m node (pid 67143) uses shop_dev_fix_tax
+```text
+  App          ✓ node (pid 67143) uses shop_dev_fix_tax
 ```
 
 With Postgres in Docker, Branchkit can’t see that while your other apps are connected too. The line then says what to do.

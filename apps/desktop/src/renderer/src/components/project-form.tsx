@@ -246,17 +246,12 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
         setValue("baseConnectionString", value);
       }
     },
-    () => {},
+    undefined,
     [initial.id, setValue]
   );
 
   // The repo's origin remote as a browsable URL, shown disabled under the repository path.
-  useIpcResult(
-    () => window.api.projects.remoteUrl(initial.id),
-    setRemoteUrl,
-    () => {},
-    [initial.id]
-  );
+  useIpcResult(() => window.api.projects.remoteUrl(initial.id), setRemoteUrl, undefined, [initial.id]);
 
   const migrationType = watch("migration.type");
   // Reset the flat migrate-strategy/path fields to the new adapter's defaults whenever the

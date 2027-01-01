@@ -28,7 +28,7 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { type CheckoutSettings, type CloneSettings, loadSettings } from "./checkout-settings";
-import { envFiles, isOtherMode, LOOPBACK_HOSTS, normalHost, readEnvValue } from "./env-refs";
+import { connectionsIn, envFiles, isOtherMode, LOOPBACK_HOSTS, normalHost, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { tilde } from "./output/text";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
@@ -311,6 +311,8 @@ export function migrationToolName(migration: Exclude<MigrationSettings, { type: 
 export interface ConnectionCandidate {
   /** The env file it is from, relative to the primary checkout. */
   file?: string;
+  /** For one that {@link elsewhereCandidates} found: the variable that names its database, and whether that holds the URL. */
+  named?: { isUrl: boolean; key: string };
   source: "dotenv" | "env" | "flag" | "saved";
   url: string;
 }
@@ -333,30 +335,67 @@ export function serverKey(url: string): string {
 /** Server and database of a connection string: two that share it name the same family of databases. */
 export const familyKey = (url: string): string => `${serverKey(url)}/${dbNameFromConnectionString(url)}`;
 
-/** The databases that the env files of the project's packages name in the variable, one connection string for each. */
-export async function packageCandidates(mainWorktreeRoot: string, envKey: string): Promise<ConnectionCandidate[]> {
+/** One of `candidates` for each database that a connection string names in full: the first that names it. */
+function firstOfEach(candidates: ConnectionCandidate[]): ConnectionCandidate[] {
   const found = new Map<string, ConnectionCandidate>();
 
-  for (const file of (await envFiles(mainWorktreeRoot)).filter((path) => dirname(path) !== "." && !isOtherMode(path))) {
-    const url = readEnvValue(join(mainWorktreeRoot, file), envKey);
+  for (const candidate of candidates) {
+    if (serverAddress(candidate.url) !== null && dbNameFromConnectionString(candidate.url) !== null) {
+      const key = familyKey(candidate.url);
 
-    // One with another variable in it can't be read here.
-    if (url !== null && !url.includes("${") && serverAddress(url) !== null && dbNameFromConnectionString(url) !== null) {
-      const key = familyKey(url);
-
-      found.set(key, found.get(key) ?? { file, source: "dotenv", url });
+      found.set(key, found.get(key) ?? candidate);
     }
   }
 
   return [...found.values()];
 }
 
+/** The databases that `files`, the env files of the project, name in the variable in a package: one connection string for each. */
+function packageCandidates(mainWorktreeRoot: string, envKey: string, files: string[]): ConnectionCandidate[] {
+  return firstOfEach(
+    files
+      .filter((path) => dirname(path) !== "." && !isOtherMode(path))
+      .flatMap((file) => {
+        const url = readEnvValue(join(mainWorktreeRoot, file), envKey);
+
+        // One with another variable in it can't be read here.
+        return url === null || url.includes("${") ? [] : [{ file, source: "dotenv" as const, url }];
+      })
+  );
+}
+
+/**
+ * The databases that `files`, the env files of the project, name without the variable: in a Postgres URL under another name, or
+ * in separate parts such as `DB_HOST` and `DB_DATABASE`. One connection string for each.
+ */
+export function elsewhereCandidates(mainWorktreeRoot: string, files: string[]): ConnectionCandidate[] {
+  return firstOfEach(
+    [...new Set(files.map((file) => dirname(file)))].flatMap((dir) => {
+      const inDir = files.filter((file) => dirname(file) === dir);
+
+      return connectionsIn(mainWorktreeRoot, inDir).map(({ file, url, ...named }) => ({ file, named, source: "dotenv" as const, url }));
+    })
+  );
+}
+
+/**
+ * The databases that the project names where {@link connectionCandidates} looks last: those of its packages, and with
+ * `elsewhere`, when they name none, those of {@link elsewhereCandidates}.
+ */
+export async function namedCandidates(mainWorktreeRoot: string, envKey: string, elsewhere = false): Promise<ConnectionCandidate[]> {
+  const files = await envFiles(mainWorktreeRoot);
+  const inPackages = packageCandidates(mainWorktreeRoot, envKey, files);
+
+  return inPackages.length > 0 || !elsewhere ? inPackages : elsewhereCandidates(mainWorktreeRoot, files);
+}
+
 /**
  * Every connection string on offer, in precedence order. `envKey`: when it is not the one that is set. One of a package only
- * when nothing else says it, and all packages that have one agree.
+ * when nothing else says it, and all packages that have one agree. `elsewhere`: for `init`, which shows and saves what it
+ * finds, also one that {@link elsewhereCandidates} gives.
  */
 export async function connectionCandidates(
-  opts: { envKey?: string; url?: string },
+  opts: { elsewhere?: boolean; envKey?: string; url?: string },
   mainWorktreeRoot: string,
   { main, saved }: Pick<CloneSettings, "main" | "saved">
 ): Promise<ConnectionCandidate[]> {
@@ -374,9 +413,9 @@ export async function connectionCandidates(
   ];
 
   const found = all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
-  const inPackages = found.every(({ source }) => source === "env") ? await packageCandidates(mainWorktreeRoot, envKey) : [];
+  const named = found.every(({ source }) => source === "env") ? await namedCandidates(mainWorktreeRoot, envKey, opts.elsewhere) : [];
 
-  return inPackages.length === 1 ? [...found, ...inPackages] : found;
+  return named.length === 1 ? [...found, ...named] : found;
 }
 
 /** The names derived from a base called `name`; null when it can't be one (`my-app`: only letters, digits and underscores are safe in the statements). */
@@ -492,13 +531,17 @@ export async function pickConnection(candidates: ConnectionCandidate[], allowRem
   return (await leaksBranch(candidates, allowRemote)) ? candidates[1] : candidates.at(0);
 }
 
-/** For when no base was found: refuse a project whose packages name several databases, with what they are. */
-export async function refuseSeveralBases(mainWorktreeRoot: string, envKey: string): Promise<void> {
-  const candidates = await packageCandidates(mainWorktreeRoot, envKey);
+/** Where `candidate` is from, for a list of several: its env file, and the variable when that is not the one that is set. */
+export const candidatePlace = ({ file, named }: Pick<ConnectionCandidate, "file" | "named">): string =>
+  named ? `${named.key} in ${file}` : String(file);
+
+/** For when no base was found: refuse a project whose env files name several databases, with what they are. `elsewhere`: as in {@link namedCandidates}. */
+export async function refuseSeveralBases(mainWorktreeRoot: string, envKey: string, elsewhere = false): Promise<void> {
+  const candidates = await namedCandidates(mainWorktreeRoot, envKey, elsewhere);
 
   if (candidates.length > 0) {
     throw new RefusalError(
-      `this project has several databases: ${candidates.map(({ file, url }) => `${savedBaseName(url)} in ${file}`).join(", ")}. Choose the one that branches start from: \`branchkit init\` in a terminal lists them, \`branchkit init --url <url>\` takes one`,
+      `this project has several databases: ${candidates.map((candidate) => `${savedBaseName(candidate.url)} ${candidate.named ? "by" : "in"} ${candidatePlace(candidate)}`).join(", ")}. Choose the one that branches start from: \`branchkit init\` in a terminal lists them, \`branchkit init --url <url>\` takes one`,
       { code: "NO_CONNECTION_STRING" }
     );
   }

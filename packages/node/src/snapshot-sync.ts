@@ -19,12 +19,12 @@
 import { createHash } from "node:crypto";
 import { finished, pipeline } from "node:stream/promises";
 
-import { messageOf } from "@branchkit/core/errors";
+import { CodedError, messageOf } from "@branchkit/core/errors";
 import type { SnapshotSync } from "@branchkit/core/pg-ports";
-import { Client, escapeLiteral, type QueryResultRow } from "pg";
+import { type Client, escapeLiteral, type QueryResultRow } from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
 
-import { clientConfigFor } from "./pg-client";
+import { clientConfigFor, newClient } from "./pg-client";
 
 /** Where a database stands: which one it is, the oldest transaction still running, and a hash of its schema. */
 interface Point {
@@ -73,8 +73,13 @@ const EXTENSIONS_SQL = `SELECT coalesce(string_agg(extname || ' ' || extversion,
 const START_POINT_SQL =
   "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
 
-/** What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. */
-export const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
+/**
+ * What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. The first ones stay
+ * the server's: a write can call functions of the project, for a computed column or a view, and Postgres reads their text with these.
+ * So no text in the SQL of a merge or a snapshot has a backslash, other than in an E''.
+ */
+export const SETTINGS_SQL = `RESET standard_conforming_strings; RESET array_nulls; RESET transform_null_equals;
+  SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
   ('lc_monetary', 'C'), ('timezone', 'UTC'), ('bytea_output', 'hex'), ('extra_float_digits', '3'), ('xmloption', 'content'), ('row_security', 'off'),
   ('statement_timeout', '0'), ('idle_in_transaction_session_timeout', '0'), ('lock_timeout', '2s')) AS settings(name, value)`;
 
@@ -260,15 +265,15 @@ function copiedWhole({ altered, columns, fresh, key, total }: Changed): boolean 
 export function assertSyncable(tables: Table[], changed: Changed[]): void {
   for (const { columns, kind, name, triggers } of changed) {
     if (kind === "large objects") {
-      throw new Error("large objects changed");
+      throw new CodedError("large objects changed", { code: "SNAPSHOT_FAILED" });
     }
 
     if (triggers) {
-      throw new Error(`${name} has a trigger that always fires`);
+      throw new CodedError(`${name} has a trigger that always fires`, { code: "SNAPSHOT_FAILED" });
     }
 
     if (columns.length === 0) {
-      throw new Error(`${name} has no columns to copy`);
+      throw new CodedError(`${name} has no columns to copy`, { code: "SNAPSHOT_FAILED" });
     }
   }
 
@@ -276,7 +281,7 @@ export function assertSyncable(tables: Table[], changed: Changed[]): void {
   const copied = changed.reduce((sum, table) => sum + (copiedWhole(table) ? table.size : (table.size * table.fresh) / table.total), 0);
 
   if (copied > LARGE_BYTES && copied * 3 > total) {
-    throw new Error("more than a third of the data changed");
+    throw new CodedError("more than a third of the data changed", { code: "SNAPSHOT_FAILED" });
   }
 }
 
@@ -343,7 +348,7 @@ async function viewBase(base: Client, since: Point, readSchema: () => Promise<st
   const next = BigInt(now.next);
 
   if (isOutdated(since, now.database, next)) {
-    throw new Error("base was replaced");
+    throw new CodedError("base was replaced", { code: "SNAPSHOT_FAILED" });
   }
 
   const { rows: tables } = await base.query<Table>(tablesSql((xmin) => freshSql(xmin, since.xid, next)));
@@ -352,7 +357,7 @@ async function viewBase(base: Client, since: Point, readSchema: () => Promise<st
   const schema = await readSchema();
 
   if (schema !== since.schema) {
-    throw new Error("base's schema changed");
+    throw new CodedError("base's schema changed", { code: "SNAPSHOT_FAILED" });
   }
 
   return { isFresh: freshSql("t.xmin", since.xid, next), now: { database: now.database, schema, xid: BigInt(now.xid) }, tables };
@@ -364,7 +369,7 @@ async function updateOnce(base: Client, snapshot: Client, since: Point, readSche
 
   // Triggers and foreign keys stay quiet: base has done their work already. Refused, before anything slow, without a superuser.
   await snapshot.query("SET LOCAL session_replication_role = replica").catch(() => {
-    throw new Error("copying only the changed rows needs a superuser");
+    throw new CodedError("copying only the changed rows needs a superuser", { code: "SNAPSHOT_FAILED" });
   });
 
   await snapshot.query("SET LOCAL synchronous_commit = off");
@@ -414,10 +419,7 @@ const isBusy = (error: unknown): boolean => /due to (lock|statement) timeout/.te
 
 export function createSnapshotSync(connectionString: string, dumpSchema: (db: string) => Promise<string>): SnapshotSync {
   async function withDatabase<T>(db: string, fn: (client: Client) => Promise<T>): Promise<T> {
-    const client = new Client(clientConfigFor(connectionString, db));
-
-    // The query that runs into a lost connection reports it; an idle one must not crash the process.
-    client.on("error", () => {});
+    const client = newClient(clientConfigFor(connectionString, db));
 
     try {
       await client.connect();

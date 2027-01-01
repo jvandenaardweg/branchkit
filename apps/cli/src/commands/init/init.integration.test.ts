@@ -4,7 +4,7 @@
  * (never fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -798,6 +798,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       writeFileSync(join(repo, ".env"), text.join(""));
       // Nor of one that a test run still has to make.
       writeFileSync(join(repo, ".env.test"), `DIRECT_URL=${uriFor("shop_dev_test_2")}\n`);
+      writeFileSync(join(repo, ".env.testing"), `DIRECT_URL=${uriFor("shop_dev_test_3")}\n`);
       const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
 
       expect((await setup.summary()).alsoRedirected).toEqual({ files: [".env"], keys: ["DIRECT_URL", "OLD_URL"] });
@@ -930,6 +931,58 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(own.join("\n")).toContain(`Git now ignores [id]/app.env, by a line in ${join(realpathSync(repo), ".git", "info", "exclude")}`);
     expect(readFileSync(join(planted, "info", "exclude"), "utf8")).toBe(before);
     expect(isIgnored(feature, "[id]/app.env")).toBe(true);
+  }, 60_000);
+
+  it("has git ignore the env file without a terminal too, where nobody sees the summary", async () => {
+    const exclude = join(repo, ".git", "info", "exclude");
+    const before = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+
+    // Nothing of the project ignores an env file.
+    writeFileSync(join(feature, ".gitignore"), "");
+    const { code, out } = await cli("init", "--url", uriFor("shop"), "--no-snapshot", "--yes");
+
+    expect(code).toBe(0);
+    expect(out).toContain(`Git now ignores .env.local, by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before}/.env.local\n`);
+    expect(isIgnored(feature, ".env.local")).toBe(true);
+
+    // With --json the object is all there is, and a second run has nothing left to change.
+    const again = await cli("init", "--url", uriFor("shop"), "--env-path", ".env.next", "--no-snapshot", "--json");
+
+    expect(Object.keys(JSON.parse(again.out) as object)).toEqual(["base", "envFile", "envKey", "file", "snapshotBuilt"]);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before}/.env.local\n/.env.next\n`);
+    expect((await cli("init", "--no-snapshot")).out).not.toContain("Git now ignores");
+  }, 60_000);
+
+  it("without a terminal, says what goes wrong with that and leaves a file that the project names to new", async () => {
+    const exclude = join(repo, ".git", "info", "exclude");
+    const setUp = ["init", "--url", uriFor("shop"), "--no-snapshot", "--yes"];
+
+    writeFileSync(join(feature, ".gitignore"), "");
+
+    // Git reads a rule without the space at its end, unless that is escaped.
+    expect((await cli(...setUp, "--env-path", ".env.mine ")).out).toContain(`Git now ignores .env.mine , by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toMatch(/^\/\.env\.mine\\ $/m);
+    expect([isIgnored(feature, ".env.mine "), isIgnored(feature, ".env.mine")]).toEqual([true, false]);
+
+    // The setup is saved by then, so the run goes on.
+    chmodSync(exclude, 0o444);
+    const failed = await cli(...setUp, "--env-path", ".env.other");
+
+    chmodSync(exclude, 0o644);
+    expect(failed.code).toBe(0);
+
+    expect(failed.out).toMatch(
+      /^Git does not ignore \.env\.other yet, which gets the connection string: EACCES.+\. Add it to \.gitignore/m
+    );
+
+    expect(settings()).toMatchObject({ injection: { targetFile: ".env.other" } });
+
+    // Nobody here chose the file that the project names: it has to be in .gitignore for everyone.
+    writeFileSync(join(feature, "branchkit.json"), JSON.stringify({ envFile: ".env.shared" }));
+    expect((await cli(...setUp)).out).not.toContain(".env.shared");
+    expect(readFileSync(exclude, "utf8")).not.toContain(".env.shared");
+    expect(await cli("new")).toMatchObject({ code: 2, err: expect.stringContaining("add it to .gitignore") });
   }, 60_000);
 
   it("offers only the note in the next project, and begins a file for it where there is none", async () => {

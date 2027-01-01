@@ -39,7 +39,7 @@ const db = (branch: string, letter: string, meta: DbMeta = {}): DbWithMeta => ({
 function judge(dbs: Array<DbWithMeta & Partial<SeenDb>>, input: Partial<OrphanInput> = {}): { orphans: string[]; skipped: string[] } {
   const { orphans, skipped } = judgeOrphans({
     connected: new Set(),
-    dbs: dbs.map((listed) => ({ branchDeleted: false, usedElsewhere: false, ...listed })),
+    dbs: dbs.map((listed) => ({ branchDeleted: false, madeElsewhere: false, usedElsewhere: false, ...listed })),
     naming,
     folders: new Map(),
     localBranches: new Map(),
@@ -123,6 +123,13 @@ describe("judgeOrphans", () => {
     const theirs = { ...db("a", "a", { worktreeRepo: "repo_bbbbbbbbbbbb" }), usedElsewhere: true };
 
     expect(judge([theirs], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: ["shop_dev_a clone /code/a"] });
+  });
+
+  it("mentions one that was made for a branch of another clone, when only the name of a branch here makes the same one", () => {
+    const theirs = { ...db("a", "a", { worktreeBranch: "a", worktreeRepo: "repo_bbbbbbbbbbbb" }), madeElsewhere: true };
+
+    expect(judge([theirs], { worktrees: [main, worktree("A")] }).skipped).toEqual(["shop_dev_a clone /code/a"]);
+    expect(judge([theirs], { worktrees: [main, worktree("a")] }).skipped).toEqual([]);
   });
 
   it("never takes the base, the snapshot, a backup or a shadow for one", () => {

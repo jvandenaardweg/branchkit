@@ -5,14 +5,12 @@ when it finds the wrong thing, when your app reads another variable, or when you
 
 ## Set up your project
 
-Run this once, in the folder you cloned:
+Run this once, in the folder you cloned. It looks for your dev database, your migrations, your env file and the tools that copy
+a database, and shows what it found. The base database is your dev database, the one that every copy starts from:
 
 ```bash
 branchkit init
 ```
-
-It looks for your dev database, your migrations, your env file and the tools that copy a database. Then it shows what it
-found. The base database is your dev database, the one that every copy starts from:
 
 ```text
 shop  first-time setup
@@ -56,8 +54,14 @@ safe commands are [those that can't lose anything](ai-agents.md#what-claude-code
 
 ## When your app reads another variable
 
-If your app reads `POSTGRES_URL`, for example, and not `DATABASE_URL`, tell Branchkit once. Press `e` in `init` and change
-the variable, or name it:
+`init` looks for `DATABASE_URL` first. When your env files don't have it, `init` takes the Postgres URL that they have under
+another name, such as `POSTGRES_URL`, and uses that variable from then on. It also finds your dev database in separate
+settings, such as `DB_HOST`, `DB_PORT` and `DB_DATABASE`, and in a connection string that is written as
+`host=localhost dbname=shop_dev`. A new worktree then [gets those
+settings too](env-files.md#when-your-app-reads-separate-settings).
+
+When your env files have `DATABASE_URL` and your app reads another variable, tell Branchkit once. Press `e` in `init` and
+change the variable, or name it:
 
 ```bash
 branchkit init --env-key POSTGRES_URL
@@ -169,9 +173,22 @@ It takes the first of these that is there:
 3. `$DATABASE_URL` in your shell. One that names the database of a branch is passed over.
 4. `DATABASE_URL`, or the variable that you named, in an env file of the folder you cloned.
 5. The env files of the packages in a monorepo, as long as they all name the same database.
+6. Only for `init`: a Postgres URL under another name, a connection string that is written as
+   `host=localhost dbname=shop_dev`, or separate settings such as `DB_HOST` and `DB_DATABASE`, in those env files. A variable
+   with `TEST` in its name doesn't count. Neither does a setting that another variable fills in, such as `${DB_HOST}`, or
+   one for another kind of database.
 
 For the fourth, it reads the file that `branchkit.json` names, or else `.env`, `.env.local`, `.env.development.local`,
-`.env.development` or `.envrc`. When packages name several databases, `branchkit init` lists them to choose from.
+`.env.development` or `.envrc`. When your env files name several databases, `branchkit init` lists them to choose from.
+
+`init` shows what it found before it saves it. Without questions, it says where the database is from:
+
+```text
+The base is shop_dev, found by DB_DATABASE in .env
+```
+
+The base is your dev database. A command other than `init` doesn't look in the sixth place: it tells you to run
+`branchkit init` first.
 
 ### Where the setup is saved
 

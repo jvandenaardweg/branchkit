@@ -15,10 +15,10 @@
  * the number is taken when another row has it, but not when the base gave it to a row that is gone.
  */
 import { quoteIdent } from "@branchkit/core/data-diff";
-import { messageOf } from "@branchkit/core/errors";
-import { Client, type DatabaseError } from "pg";
+import { CodedError, messageOf } from "@branchkit/core/errors";
+import type { Client, DatabaseError } from "pg";
 
-import { APPLICATION_NAME, clientConfigFor } from "./pg-client";
+import { APPLICATION_NAME, clientConfigFor, newClient } from "./pg-client";
 import {
   ASKED_SQL,
   BASE_SQL,
@@ -41,12 +41,7 @@ import { queryRow } from "./snapshot-sync";
 const quoted = (value: string): string => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
 async function withDatabases<T>(connectionString: string, names: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
-  const clients = names.map((name) => new Client(clientConfigFor(connectionString, name)));
-
-  for (const client of clients) {
-    // The query that runs into a lost connection reports it; an idle one must not crash the process.
-    client.on("error", () => {});
-  }
+  const clients = names.map((name) => newClient(clientConfigFor(connectionString, name)));
 
   try {
     await Promise.all(clients.map((client) => client.connect()));
@@ -117,7 +112,7 @@ async function findRoute(client: Client, base: string): Promise<string> {
   // The first way is the likely one. Of a connection that fails, the detail says why.
   const { detail, message } = reason as DatabaseError;
 
-  throw new Error([message, detail].filter(Boolean).join(": "));
+  throw new CodedError([message, detail].filter(Boolean).join(": "), { code: "POSTGRES_ERROR" });
 }
 
 /** Has the counters of `branch`, a new copy that nobody uses yet, follow those of `base`. Returns why that is not possible, and then nothing changed in it; else null. */

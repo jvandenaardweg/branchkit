@@ -26,7 +26,7 @@ const alertVariants = cva(
         destructive: "border-border bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
         // App tones (Notice): soft background + toned border/text. Status colors only.
         amber:
-          "border-amber/30 bg-amber-soft text-amber [--input:color-mix(in_oklch,var(--amber)_40%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--amber)_65%,transparent)] [--muted:color-mix(in_oklch,var(--amber)_20%,transparent)]",
+          "border-amber/30 bg-amber-soft text-amber [--input:color-mix(in_oklch,var(--amber)_40%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--amber)_85%,transparent)] [--muted:color-mix(in_oklch,var(--amber)_20%,transparent)]",
         green:
           "border-green/30 bg-green-soft text-green [--input:color-mix(in_oklch,var(--green)_40%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--green)_65%,transparent)] [--muted:color-mix(in_oklch,var(--green)_20%,transparent)]",
         "amber-outline": "border-amber/40 bg-transparent",

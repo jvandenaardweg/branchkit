@@ -1,5 +1,7 @@
 import type { RehypeShikiOptions } from "@shikijs/rehype";
 
+import { output } from "./terminal.ts";
+
 const text = (value: string) => ({ type: "text" as const, value });
 
 /**
@@ -27,7 +29,7 @@ export const highlight: RehypeShikiOptions = {
   tabindex: false,
   transformers: [
     {
-      // What a terminal prints is an `ansi` block, with the terminal's own codes for colors: \e[31m is red, \e[0m ends it.
+      // What another program than Branchkit prints is an `ansi` block, with the terminal's own codes for colors: \e[31m is red, \e[0m ends it.
       preprocess: (code, { lang }) => (lang === "ansi" ? code.replaceAll(String.raw`\e`, "\u001B") : undefined),
       pre(node) {
         node.properties["data-lang"] = this.options.lang;
@@ -44,5 +46,6 @@ export const highlight: RehypeShikiOptions = {
         }
       },
     },
+    output,
   ],
 };

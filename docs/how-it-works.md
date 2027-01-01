@@ -202,7 +202,10 @@ Branchkit never takes a database that it has no record of. If `shop_dev_test` is
 branch called `test`, `new`, `diff` and the other commands that need a database for that branch refuse until you rename one
 of the two. The branch can still work on your dev database, with `use-base`.
 
-They also refuse a database that another clone or project still uses, until that clone or its worktree is gone.
+They also refuse a database that another clone or project still uses, until that clone or its worktree is gone. Only `rm` takes
+it by the name of the database, and [asks about the other clone](clean-up.md#drop-the-database-of-one-branch). And they refuse
+one that was made in another clone for a branch with another name, such as `fix/tax` for your `fix-tax`, also when that branch is
+gone.
 
 ### Settings of the database
 

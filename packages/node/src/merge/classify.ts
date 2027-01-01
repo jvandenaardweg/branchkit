@@ -2,6 +2,7 @@
  * Compares the three versions of every row that the source changed, and works out what the target gets.
  * Per column: changed on one side, that side wins; changed on both to different values, a conflict.
  */
+import { quoteLiteral } from "@branchkit/core/db-meta";
 import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
@@ -391,7 +392,7 @@ export async function forgetRows(target: Client, { after, before, merged, table 
 }
 
 export async function countRows(target: Client, { merged, table }: Change): Promise<RowCounts> {
-  const action = (name: string): string => `count(*) FILTER (WHERE ${ACTION} = '${name}')::float8`;
+  const action = (name: string): string => `count(*) FILTER (WHERE ${ACTION} = ${quoteLiteral(name)})::float8`;
 
   const [inserted, updated, deleted] =
     table.key.length > 0

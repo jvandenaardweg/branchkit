@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
-import { RefusalError } from "./errors";
+import { CodedError, RefusalError } from "./errors";
 import { gitEnv } from "./git-env";
 import { gitProgram } from "./git-program";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
@@ -120,13 +120,25 @@ function reposOf(worktreePath: string, path: string): string[] {
   return [...repos, dir];
 }
 
-/** The exit code of git, asked about the file at `path`: 0 for yes, 1 for no, and another one, or null, when it can't say. */
+/**
+ * The exit code of git, asked about the file at `path`: 0 for yes, 1 for no, and another one, or null without git, when it can't say.
+ * One that was ended, as after the timeout, is refused: it could have been a yes.
+ */
 function askGit(repo: string, path: string, ...args: string[]): number | null {
   // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
   const file = `./${relative(repo, path)}`;
 
-  return spawnSync(gitProgram(), ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], { env: gitEnv(), stdio: "ignore" })
-    .status;
+  const { signal, status } = spawnSync(gitProgram(), ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], {
+    env: gitEnv(),
+    stdio: "ignore",
+    timeout: 30_000,
+  });
+
+  if (signal !== null) {
+    throw new RefusalError(`git was ended before it could say whether ${path} is tracked or ignored`, { code: "BAD_ENV_FILE" });
+  }
+
+  return status;
 }
 
 /** Whether git tracks `targetFile`, in any of its repos. */
@@ -383,11 +395,11 @@ function runInjectionCommand(
       clearTimeout(timer);
 
       if (timedOut) {
-        reject(new Error(`injection command timed out after ${INJECTION_COMMAND_TIMEOUT_MS}ms: ${command}`));
+        reject(new CodedError(`injection command timed out after ${INJECTION_COMMAND_TIMEOUT_MS}ms: ${command}`, { code: "BAD_ENV_FILE" }));
       } else if (code === 0) {
         resolvePromise();
       } else {
-        reject(new Error(`injection command exited with code ${code}: ${command}`));
+        reject(new CodedError(`injection command exited with code ${code}: ${command}`, { code: "BAD_ENV_FILE" }));
       }
     });
   });

@@ -98,7 +98,7 @@ function deps(
     leftOver: () => Promise.resolve(new Map()),
     listWorktrees: () => Promise.resolve(worktrees),
     listLocalBranches: () => Promise.resolve(undefined),
-    seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, branchDeleted: false, usedElsewhere: false }))),
+    seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, branchDeleted: false, madeElsewhere: false, usedElsewhere: false }))),
     getDefaultBranchRef: () => Promise.resolve(null),
     getLastFetchAt: () => Promise.resolve(null),
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
@@ -836,7 +836,8 @@ it("gives a worktree no database that another clone of the repo still uses", asy
     deps({
       adapter: new FakeAdapter({}, {}),
       databases: ["app_dev", "app_snap", "app_dev_wt_feature"].map(row),
-      seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, branchDeleted: false, usedElsewhere: true }))),
+      seenFromClone: (dbs) =>
+        Promise.resolve(dbs.map((db) => ({ ...db, branchDeleted: false, madeElsewhere: false, usedElsewhere: true }))),
       worktrees: WORKTREES,
     })
   );

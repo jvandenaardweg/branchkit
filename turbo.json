@@ -11,7 +11,7 @@
     },
     "lint": {
       "dependsOn": ["dependencies"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/oxlint.config.mjs"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/oxlint.config.mjs", "$TURBO_ROOT$/scripts/lint/**"]
     },
     "format": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/oxfmt.config.mjs"]

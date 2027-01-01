@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Setup } from "./commands/init/setup";
 import { withContext } from "./context";
 import { silent } from "./io";
 import { guided, key } from "./testing/guided";
@@ -204,6 +205,176 @@ suite("the first commands in a project", () => {
       },
       60_000
     );
+  });
+
+  describe("without the variable in an env file", () => {
+    /** The settings of `db`, as a project has them that gives each part a variable. `name`: its line with the name. */
+    function parts(db: string, name = `DB_DATABASE=${db}\n`): string {
+      const { hostname, password, port, username } = new URL(uriFor(db));
+
+      return `DB_CONNECTION=pgsql\nDB_HOST=${hostname}\nDB_PORT=${port}\n${name}DB_USERNAME=${username}\nDB_PASSWORD=${password}\n`;
+    }
+
+    it("init finds the base in separate parts, says so, and a worktree gets its database", async () => {
+      write(join(repo, ".env"), `APP_NAME=Shop\n${parts("shop_development")}`);
+      const path = worktree();
+
+      // Only `init` looks there: it shows what it found, and saves it.
+      expect(await at(path, "new")).toMatchObject({
+        code: 2,
+        err: expect.stringContaining("no connection string found — run `branchkit init`"),
+      });
+
+      const { code, out } = await at(repo, "init", "--yes", "--no-snapshot");
+
+      expect(code).toBe(0);
+      expect(out).toMatch(/^The base is shop_development, found by DB_DATABASE in \.env\nSaved for this repo in /);
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "DATABASE_URL" }, url: uriFor("shop_development") });
+      const made = await at(path, "new");
+
+      expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
+
+      // An app that reads the parts finds all of them in the worktree's one file, with its own database.
+      expect(made.err).toContain(`.env: DB_DATABASE, DB_CONNECTION, DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD → ${SALE}`);
+      expect(read(path, ".env")).toBe(`${url(SALE)}DB_DATABASE=${SALE}\n${parts("shop_development", "")}`);
+      expect(existsSync(join(path, ".env.local"))).toBe(false);
+
+      // Once it is saved, there is nothing left to find.
+      expect((await at(repo, "init", "--yes", "--no-snapshot")).out).not.toContain("The base is");
+    }, 60_000);
+
+    it("init finds the base in a connection string of keywords, and each checkout gets its own database in it", async () => {
+      const { hostname, password, port, username } = new URL(uriFor("shop_development"));
+      const dsn = (db: string): string => `LIBPQ_DSN="host=${hostname} port=${port} user=${username} password=${password} dbname=${db}"\n`;
+
+      write(join(repo, ".env"), `APP_NAME=Shop\n${dsn("shop_development")}`);
+      const { code, out } = await at(repo, "init", "--yes", "--no-snapshot");
+
+      expect(code).toBe(0);
+      expect(out).toMatch(/^The base is shop_development, found by LIBPQ_DSN in \.env\n/);
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "DATABASE_URL" }, url: uriFor("shop_development") });
+
+      // A worktree that has no env file yet gets the line as the project has it, in the one file.
+      const path = worktree();
+      const made = await at(path, "new");
+
+      expect(made).toMatchObject({ code: 0, err: expect.stringContaining(`.env: LIBPQ_DSN → ${SALE}`) });
+      expect(read(path, ".env")).toBe(`${url(SALE)}${dsn(SALE)}`);
+
+      // What a command is started with leads there too.
+      const ran = await shop.cli(["--worktree", path, "run", "--", process.execPath, "-e", "0"]);
+
+      expect(ran.err).toContain(`runs on ${SALE} (LIBPQ_DSN, DATABASE_URL, PGDATABASE)`);
+
+      // A branch in the primary checkout changes the name in the line that is there.
+      git(repo, "switch", "-q", "-c", "fix-tax");
+      expect((await at(repo, "new")).code).toBe(0);
+      expect(read(repo, ".env")).toBe(`APP_NAME=Shop\n${dsn("shop_dev_fix_tax")}`);
+    }, 60_000);
+
+    it("a worktree gets the parts where the app reads them, also after a branch in the primary checkout", async () => {
+      write(join(repo, ".env"), parts("shop_development"));
+      expect((await at(repo, "init", "--yes", "--no-snapshot")).code).toBe(0);
+
+      // A branch there gets the variable in `.env.local`, and has its own database's name in `.env`.
+      git(repo, "switch", "-q", "-c", "fix-tax");
+      expect((await at(repo, "new")).code).toBe(0);
+      expect(read(repo, ".env.local")).toBe(url("shop_dev_fix_tax"));
+      const path = worktree();
+
+      expect((await at(path, "new")).code).toBe(0);
+      expect(read(path, ".env.local")).toBe(url(SALE));
+      expect(read(path, ".env")).toBe(`DB_DATABASE=${SALE}\n${parts("shop_development", "")}`);
+    }, 60_000);
+
+    it("init takes a URL under another name, and has each worktree get it under that name", async () => {
+      write(join(repo, ".env"), `${url("shop_development", "POSTGRES_URL")}${url("shop_test", "TEST_DATABASE_URL")}`);
+
+      const { frames, saved } = await guided(key("q"), { worktree: repo });
+
+      expect(saved).toBe(false);
+      expect(frames.join("")).toMatch(/Base database +shop_development .+from POSTGRES_URL in \.env/);
+      expect(frames.join("")).toMatch(/Variable +POSTGRES_URL/);
+
+      // The same database, picked again from the list, keeps the variable that it was found in.
+      const again = await guided(key("e", "return", "return"), { worktree: repo });
+
+      expect(again.frames.findLast((frame) => frame.includes("What do you want to change?"))).toMatch(/Variable +POSTGRES_URL/);
+
+      const found = await at(repo, "init", "--no-snapshot", "--json");
+
+      expect(JSON.parse(found.out)).toMatchObject({ base: "shop_development", envKey: "POSTGRES_URL" });
+      const path = worktree();
+
+      expect((await at(path, "new")).code).toBe(0);
+      expect(read(path, ".env")).toBe(url(SALE, "POSTGRES_URL"));
+    }, 60_000);
+
+    it("keeps the variable that somebody chose", async () => {
+      write(join(repo, ".env"), url("shop_development", "POSTGRES_URL"));
+
+      const chosen = await at(repo, "init", "--env-key", "APP_DATABASE_URL", "--no-snapshot", "--json");
+
+      expect(JSON.parse(chosen.out)).toMatchObject({ base: "shop_development", envKey: "APP_DATABASE_URL" });
+
+      // Until somebody chooses one, the variable goes with the database: back to the usual one for a database that has none.
+      rmSync(settingsFile);
+      const setup = await Setup.open({ json: false, worktree: repo, yes: false }, {});
+      const found = setup.draft.base;
+
+      expect(setup.draft.envKey).toBe("POSTGRES_URL");
+      setup.take(found && { ...found, named: undefined });
+      expect(setup.draft.envKey).toBe("DATABASE_URL");
+      setup.take(found);
+      expect(setup.draft.envKey).toBe("POSTGRES_URL");
+
+      // One that is typed in the guided setup stays, whatever database is chosen after it.
+      setup.chooseEnvKey("MY_URL");
+      setup.take(found);
+      expect(setup.draft.envKey).toBe("MY_URL");
+    }, 60_000);
+
+    it("finds the base under a name that no connection string belongs in, and doesn't take that name over", async () => {
+      write(join(repo, ".env"), url("shop_development", "db.url"));
+      const { code, out } = await at(repo, "init", "--yes", "--no-snapshot");
+
+      expect(code).toBe(0);
+      expect(out).toMatch(/^The base is shop_development, found by db\.url in \.env\n/);
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "DATABASE_URL" }, url: uriFor("shop_development") });
+    }, 60_000);
+
+    it("says where a database is from that can't be used", async () => {
+      write(join(repo, ".env"), parts("shop_typo"));
+      const { code, err } = await at(repo, "init", "--yes");
+
+      expect(code).toBe(2);
+      expect(err).toMatch(/There is no database "shop_typo" on this server\.\nThe database is from DB_DATABASE in \.env$/);
+      expect(existsSync(settingsFile)).toBe(false);
+    }, 60_000);
+
+    it("asks which one when the env files name several databases, and takes none by itself", async () => {
+      await sql("CREATE DATABASE shop_jobs");
+      write(join(repo, ".env"), `${parts("shop_development")}${url("shop_jobs", "JOBS_URL")}`);
+
+      const several =
+        /this project has several databases: shop_jobs by JOBS_URL in \.env, shop_development by DB_DATABASE in \.env\. Choose the one/;
+
+      expect(await at(repo, "init", "--yes")).toMatchObject({ code: 2, err: expect.stringMatching(several) });
+      expect(existsSync(settingsFile)).toBe(false);
+
+      const { frames, saved } = await guided(key("return", "return", "return"), { worktree: repo }, { snapshot: false });
+
+      expect(frames.join("")).toMatch(/shop_jobs .+, from JOBS_URL in \.env/);
+      expect(saved).toBe(true);
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "JOBS_URL" }, url: uriFor("shop_jobs") });
+
+      // The list keeps the database of a variable that is typed before one is chosen.
+      rmSync(settingsFile);
+      const setup = await Setup.open({ json: false, worktree: repo, yes: false }, {});
+
+      setup.chooseEnvKey("JOBS_URL");
+      expect((await setup.named()).map(({ named }) => named?.key)).toEqual(["JOBS_URL", "DB_DATABASE"]);
+    }, 60_000);
   });
 
   describe("in a monorepo", () => {

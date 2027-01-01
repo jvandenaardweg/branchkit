@@ -13,13 +13,12 @@ dev database or another branch has data that you want to keep too, [merge the br
 1. Merge the code of the branch into your main branch first. Its migrations don't have to run on your dev database, because
    the copy already has them.
 
-2. Go back to the branch, with `git checkout add-sale` or in the folder of its worktree, and run this there:
+2. Go back to the branch, with `git checkout add-sale` or in the folder of its worktree, and run this there. It shows the
+   tables that differ and what you would lose. In this example, `base` is your dev database:
 
    ```bash
    branchkit promote
    ```
-
-3. It shows the tables that differ and what you would lose. In this example, `base` is your dev database:
 
    ```text
    add-sale compared with base
@@ -34,7 +33,7 @@ dev database or another branch has data that you want to keep too, [merge the br
 
    The `Data` line also names tables whose rows were not counted, and every column that only your dev database has.
 
-4. After your yes, the old database is kept as a backup:
+3. After your yes, the old database is kept as a backup:
 
    ```text
    promoted shop_dev_add_sale into shop_dev

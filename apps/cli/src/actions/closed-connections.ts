@@ -13,6 +13,7 @@ export async function countingClosed<T>(
   fn: () => Promise<T>
 ): Promise<{ closed: string | null; result: T }> {
   // Only for what it says afterwards: nothing is left undone because this can't be seen.
+  // oxlint-disable-next-line branchkit/no-error-as-empty -- as above
   const open = (await listBackends(connector).catch(() => [])).filter((backend) => backend.database === dbName && isApp(backend)).length;
   const result = await fn();
 

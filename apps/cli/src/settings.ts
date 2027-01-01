@@ -121,12 +121,15 @@ export function readSettings(path: string): SavedSettings | null {
   let parsed: Partial<SavedFile>;
 
   try {
-    parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SavedFile>;
+    const file: unknown = JSON.parse(readFileSync(path, "utf8"));
+
+    // Every field is checked below.
+    parsed = typeof file === "object" && file !== null ? file : {};
   } catch {
     throw invalid("not JSON");
   }
 
-  const url = connectionStringSchema.safeParse(parsed?.url);
+  const url = connectionStringSchema.safeParse(parsed.url);
 
   if (!(url.success && url.data)) {
     throw invalid(url.success ? "no connection string" : url.error.issues[0].message);
@@ -232,6 +235,9 @@ function envKeyProblem(value: unknown): string | null {
     ? null
     : `is ${value}, which has no word such as URL or DATABASE in it. Everyone can set such a variable for themselves, with \`branchkit init --env-key\``;
 }
+
+/** Whether `key` can be the variable without somebody here choosing it, as when the project's file names it. */
+export const isConnectionKey = (key: string): boolean => envKeyProblem(key) === null;
 
 /** What can be in the project's file, each with why a value of it can't be used, or null when it can. */
 const PROJECT_SETTINGS: Record<keyof ProjectSettings, (value: unknown) => string | null> = {
