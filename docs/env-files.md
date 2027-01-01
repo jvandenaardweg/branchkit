@@ -133,12 +133,13 @@ created shop_dev_add_login
 It copies each line as it is, with its quotes, and a variable that such a line uses. A setting that the worktree has already
 stays as it is. Nothing else comes along, such as the key of another service.
 
-A connection string that is written as `host=localhost dbname=shop_dev` comes along too, under its own name and with the
-database of this branch in it.
-
 What is in your `.env` goes in the worktree's `.env`, because your app looks for it there. These lines hold your password, so
 `new` copies them only to a file that git ignores. Nothing is copied from or to an `.envrc`: there it writes only the name of
 the database.
+
+A connection string that is written as `host=localhost dbname=shop_dev` comes along too, whole and under its own name, with
+the database of this branch in it. It goes in the worktree's `.env` when git ignores that file, and otherwise in the env file
+that gets `DATABASE_URL`. That can be an `.envrc`.
 
 ### Files that it doesn't write
 

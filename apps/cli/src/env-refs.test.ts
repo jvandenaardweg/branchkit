@@ -69,8 +69,8 @@ const redirectWith = async (opts: Unlooked<Parameters<typeof redirectEnvFiles>[0
 
 const envWith = async (opts: Unlooked<Parameters<typeof envFor>[0]>) => envFor(await looked(opts.worktreePath, opts));
 
-const redirect = (worktreePath: string, mainWorktreeRoot = worktreePath) =>
-  redirectWith({ database: BRANCH, family, injection: ANY_FILE, mainWorktreeRoot, worktreePath });
+const redirect = (worktreePath: string, mainWorktreeRoot = worktreePath, injection = ANY_FILE) =>
+  redirectWith({ database: BRANCH, family, injection, mainWorktreeRoot, worktreePath });
 
 describe("which settings lead to the project", () => {
   it.each([
@@ -131,6 +131,7 @@ describe("which settings lead to the project", () => {
     ["TWO_SERVERS_DSN", "host=localhost,db.example.com dbname=shop"],
     ["OTHER_DSN", "host=localhost dbname=analytics"],
     ["NO_NAME_DSN", "host=localhost user=shop"],
+    ["EMPTY_NAME_DSN", "host=localhost dbname=''"],
     ["ADO_DSN", "Host=localhost;Database=shop"],
     ["HALF_DSN", "dbname=shop and more"],
     ["OPEN_DSN", "host=localhost dbname='shop"],
@@ -162,6 +163,9 @@ describe("which settings lead to the project", () => {
 
     expect(databaseOf("LIBPQ_DSN", "dbname=shop", beside, elsewhere)).toBe("shop");
     expect(databaseOf("LIBPQ_DSN", "dbname=shop", new Map(), elsewhere)).toBeNull();
+    // An empty one is 5432: libpq asks no variable for what the string has.
+    expect(databaseOf("LIBPQ_DSN", "port='' dbname=shop", beside, elsewhere)).toBeNull();
+    expect(of("LIBPQ_DSN", "hostaddr='' host=localhost dbname=shop", { PGHOSTADDR: "10.0.0.5" })).toBe("shop");
   });
 
   it("changes only the database, keeping credentials and parameters", () => {
@@ -301,6 +305,10 @@ describe("the connections that env files have in full", () => {
     ]);
 
     expect(found("DSN=host=localhost dbname=shop", "PGHOSTADDR=10.0.0.5")).toEqual([["DSN", "postgres://10.0.0.5:5432/shop"]]);
+    // Not for what it has itself, also when that is empty.
+    expect(found("DSN=host=localhost port='' dbname=shop", "PGPORT=5433")).toEqual([["DSN", "postgres://localhost:5432/shop"]]);
+    // One keyword is no name, also in a variable for a name.
+    expect(found("DB_NAME=dbname=shop", "DB_HOST=127.0.0.1")).toEqual([["DB_NAME", "postgres://localhost:5432/shop"]]);
     expect(found("DSN=dbname=shop", "PGHOST=$DB_HOST")).toEqual([]);
     // What no URL says, what another variable decides, and one for tests.
     expect(found("DSN=host=/var/run/postgresql dbname=shop")).toEqual([]);
@@ -309,6 +317,7 @@ describe("the connections that env files have in full", () => {
     expect(found("DSN=port=$DB_PORT dbname=shop")).toEqual([]);
     expect(found("TEST_DSN=dbname=shop_test")).toEqual([]);
     expect(found("DSN=host=localhost user=me")).toEqual([]);
+    expect(found("DSN=host=localhost dbname=''")).toEqual([]);
   });
 
   it("gives each database the parts that start as its own name does, and no other", () => {
@@ -427,13 +436,7 @@ describe("redirecting a worktree's env files", () => {
     await redirect(root, main);
     expect(read(root, ".env")).toBe(`LIBPQ_DSN="${dsn}"\nOPEN_DSN=dbname=${BRANCH} user=me\nNAME_DSN=dbname=${BRANCH}\n`);
 
-    await redirectWith({
-      database: BRANCH,
-      family,
-      injection: injectionFor(".envrc", "DATABASE_URL"),
-      mainWorktreeRoot: main,
-      worktreePath: shell,
-    });
+    await redirect(shell, main, injectionFor(".envrc", "DATABASE_URL"));
 
     expect(read(shell, ".envrc")).toBe(
       `export LIBPQ_DSN='${dsn}'\nexport OPEN_DSN='dbname=${BRANCH} user=me'\nexport NAME_DSN=dbname=${BRANCH}\n`
@@ -552,13 +555,7 @@ describe("redirecting a worktree's env files", () => {
     const main = checkout({ ".env": "DB_HOST=localhost\nDB_PORT=5432\nDB_PASSWORD=theirs\nDB_DATABASE=shop\n" });
     const root = checkout({ ".dev.vars": "DB_HOST=127.0.0.1\nDB_PASSWORD=\n", ".gitignore": ".dev.vars\n" });
 
-    await redirectWith({
-      database: BRANCH,
-      family,
-      injection: injectionFor(".dev.vars", "DATABASE_URL"),
-      mainWorktreeRoot: main,
-      worktreePath: root,
-    });
+    await redirect(root, main, injectionFor(".dev.vars", "DATABASE_URL"));
 
     expect(read(root, ".dev.vars")).toBe(`DB_HOST=127.0.0.1\nDB_PASSWORD=\nDB_DATABASE=${BRANCH}\nDB_PORT=5432\n`);
   });
@@ -813,26 +810,21 @@ describe("the variables for a command", () => {
     expect((await envIn(root)).env.DIRECT_URL).toBe(`postgres://me:pw@localhost:5432/${BRANCH}?sslmode=disable`);
 
     // In keywords too, with quotes where the value needs them.
-    const dsn = (login: string): string => `host=localhost dbname=shop ${login} sslmode=disable`;
-    const keywords = checkout({ ".env": `LIBPQ_DSN="${dsn(`user=\${U} password='\${P}'`)}"\nFIXED_DSN="${dsn("user=you")}"\n` });
-    const odd = { url: `postgres://me:p%20w'%5C@localhost:5432/${BRANCH}` };
+    const dsn = (login: string, database = BRANCH): string => `host=localhost dbname=${database} ${login} sslmode=disable`;
 
-    expect((await envIn(keywords)).env).toMatchObject({
-      FIXED_DSN: dsn("user=you").replace("shop", BRANCH),
-      LIBPQ_DSN: dsn("user=me password='pw'").replace("shop", BRANCH),
+    const keywords = checkout({
+      ".env": `LIBPQ_DSN="${dsn(`user=\${U} password='\${P}'`, "shop")}"\nFIXED_DSN="${dsn("user=you", "shop")}"\n`,
     });
 
-    expect((await envIn(keywords, undefined, {}, odd)).env.LIBPQ_DSN).toBe(
-      dsn(String.raw`user=me password='p w\'\\'`).replace("shop", BRANCH)
-    );
+    const odd = { url: `postgres://me:p%20w'%5C@localhost:5432/${BRANCH}` };
 
-    const bare = checkout({ ".env": `LIBPQ_DSN=${dsn(`password=\${P}`)}\n` });
+    expect((await envIn(keywords)).env).toMatchObject({ FIXED_DSN: dsn("user=you"), LIBPQ_DSN: dsn("user=me password='pw'") });
+    expect((await envIn(keywords, undefined, {}, odd)).env.LIBPQ_DSN).toBe(dsn(String.raw`user=me password='p w\'\\'`));
 
-    expect((await envIn(bare, undefined, {}, odd)).env.LIBPQ_DSN).toBe(dsn(String.raw`password='p w\'\\'`).replace("shop", BRANCH));
+    const bare = checkout({ ".env": `LIBPQ_DSN=${dsn(`password=\${P}`, "shop")}\n` });
 
-    expect((await envIn(bare, undefined, {}, { url: `postgres://localhost:5432/${BRANCH}` })).env.LIBPQ_DSN).toBe(
-      dsn("password=''").replace("shop", BRANCH)
-    );
+    expect((await envIn(bare, undefined, {}, odd)).env.LIBPQ_DSN).toBe(dsn(String.raw`password='p w\'\\'`));
+    expect((await envIn(bare, undefined, {}, { url: `postgres://localhost:5432/${BRANCH}` })).env.LIBPQ_DSN).toBe(dsn("password=''"));
   });
 
   it("goes by the last line of a file that sets a variable twice, as loaders do", async () => {
