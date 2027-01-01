@@ -104,9 +104,10 @@ branchkit run -- mix ecto.migrate
 `branchkit new` looks through all env files of your worktree, also those of packages in a monorepo. Every setting that leads
 to your dev database, or to the database of another branch, then leads to the database of this branch.
 
-In the files that are there, it goes by the value and not by the name. So it finds a URL under any name, and also separate
-parts such as `PGDATABASE` or `DB_NAME`. Only for a new env file does it need [the name of your
-variable](settings.md#when-your-app-reads-another-variable). Passwords, parameters, quotes and comments stay as they are.
+In the files that are there, it goes by the value and not by the name. So it finds a URL under any name, a connection string
+that is written as `host=localhost dbname=shop_dev`, and separate parts such as `PGDATABASE` or `DB_NAME`. Only for a new env
+file does it need [the name of your variable](settings.md#when-your-app-reads-another-variable). Passwords, parameters, quotes
+and comments stay as they are.
 
 A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
 But [`run` overrides `.env.test`](#tests-with-their-own-database).
@@ -131,6 +132,9 @@ created shop_dev_add_login
 
 It copies each line as it is, with its quotes, and a variable that such a line uses. A setting that the worktree has already
 stays as it is. Nothing else comes along, such as the key of another service.
+
+A connection string that is written as `host=localhost dbname=shop_dev` comes along too, under its own name and with the
+database of this branch in it.
 
 What is in your `.env` goes in the worktree's `.env`, because your app looks for it there. These lines hold your password, so
 `new` copies them only to a file that git ignores. Nothing is copied from or to an `.envrc`: there it writes only the name of
