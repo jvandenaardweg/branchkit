@@ -74,13 +74,6 @@ const PG_URL = /^((?:jdbc:)?postgres(?:ql)?(?:\+\w+)?:\/\/(?:[^/?#]*@)?)([^/?#@]
 const HOST_PARAMETER = /[?&](?:host|hostaddr|port|dbname)=/i;
 const NAME_KEY = /^(.*?)(?:PGDATABASE|(?:PG_|POSTGRES_)?(?:DATABASE|DB)_NAME|DB_DATABASE|POSTGRES_(?:DB|DATABASE)|PG_(?:DB|DATABASE))$/i;
 
-/** Whether a URL says in full which database it leads to: no variable or parameter decides the server or the name. */
-function namesDatabase(value: string): boolean {
-  const match = value.match(PG_URL);
-
-  return match !== null && !`${match[2]}${match[3]}`.includes("$") && !HOST_PARAMETER.test(value);
-}
-
 function safeDecode(text: string): string {
   try {
     return decodeURIComponent(text);
@@ -105,8 +98,11 @@ function urlDatabase(value: string, family: Family): string | null {
   return sameServer && isFamilyDb(family, database) ? database : null;
 }
 
-/** One `keyword=value` of a connection string as libpq also reads it: the keyword (1), then its value in quotes (2) or bare (3). */
-const KEYWORD = /\s*([a-z_]+)\s*=\s*(?:'((?:[^'\\]|\\.)*)'|([^\s']*))(?=\s|$)/iy;
+/**
+ * One `keyword=value` of a connection string as libpq reads it: the keyword (1), then its value in quotes (2) or bare (3). In both,
+ * a backslash takes the next character as it is.
+ */
+const KEYWORD = /\s*([a-z_]+)\s*=\s*(?:'((?:[^'\\]|\\.)*)'|(?!')((?:[^\s\\]|\\.)*))(?=\s|$)/iy;
 
 /** The value of a keyword, and where it is in its connection string. */
 interface Keyword {
@@ -117,9 +113,9 @@ interface Keyword {
 
 /**
  * The keywords of a connection string in the form `host=localhost dbname=shop`, which Postgres' own programs and many drivers
- * take beside a URL. Null for anything else, for one that names no database, and for one that leaves the server to a service file.
+ * take beside a URL. Also of one that leaves its database or its server to something else. Null for anything else.
  */
-function keywordsOf(value: string): Map<string, Keyword> | null {
+function connectionKeywords(value: string): Map<string, Keyword> | null {
   const keywords = new Map<string, Keyword>();
   const { length } = value.trimEnd();
 
@@ -139,16 +135,38 @@ function keywordsOf(value: string): Map<string, Keyword> | null {
     keywords.set(name.toLowerCase(), { end, start: end - written.length, value: written.replaceAll(/\\(.)/g, "$1") });
   }
 
-  return keywords.has("dbname") && !keywords.has("service") ? keywords : null;
+  return ["dbname", "host", "hostaddr", "service"].some((name) => keywords.has(name)) ? keywords : null;
 }
 
-/** The project database that a connection string of keywords leads to, or null. */
-function keywordDatabase(value: string, family: Family): string | null {
+/** Those keywords when they name the database. Not with a service file, which can say anything about the server. */
+function keywordsOf(value: string): Map<string, Keyword> | null {
+  const keywords = connectionKeywords(value);
+
+  return keywords?.has("dbname") && !keywords.has("service") ? keywords : null;
+}
+
+/** Whether a value is a connection string that names its database: a URL, or keywords. */
+const isConnection = (value: string): boolean => PG_URL.test(value) || keywordsOf(value) !== null;
+
+/** Whether a connection string says in full which database it leads to: no variable or parameter decides the server or the name. */
+function namesDatabase(value: string): boolean {
+  const match = value.match(PG_URL);
+
+  return match === null
+    ? keywordsOf(value) !== null && !value.includes("$")
+    : !`${match[2]}${match[3]}`.includes("$") && !HOST_PARAMETER.test(value);
+}
+
+/**
+ * The project database that a connection string of keywords leads to, or null. What it leaves out is what libpq takes from
+ * the variables beside it, and then this machine and 5432, as in a URL. An address wins over a host, which is then only a name.
+ */
+function keywordDatabase(value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
   const keywords = keywordsOf(value);
-  const word = (name: string): string | undefined => keywords?.get(name)?.value;
-  // No host means this machine and no port means 5432, as in a URL.
-  const sameServer = normalHost(word("host") ?? word("hostaddr") ?? "") === family.host && (Number(word("port")) || 5432) === family.port;
-  const database = word("dbname");
+  const word = (name: string, beside: string): string => keywords?.get(name)?.value || siblings.get(beside) || "";
+  const host = word("hostaddr", "PGHOSTADDR") || word("host", "PGHOST");
+  const sameServer = normalHost(host) === family.host && (word("port", "PGPORT") || "5432") === String(family.port);
+  const database = keywords?.get("dbname")?.value;
 
   return database !== undefined && sameServer && isFamilyDb(family, database) ? database : null;
 }
@@ -158,7 +176,7 @@ function keywordDatabase(value: string, family: Family): string | null {
  * that holds a database name, and only while the host and port beside it are ours.
  */
 export function databaseOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
-  const fromUrl = urlDatabase(value, family) ?? keywordDatabase(value, family);
+  const fromUrl = urlDatabase(value, family) ?? keywordDatabase(value, siblings, family);
   const prefix = key.match(NAME_KEY)?.[1].toUpperCase();
 
   if (fromUrl !== null || prefix === undefined || !isFamilyDb(family, value)) {
@@ -204,13 +222,15 @@ function settingsIn(root: string, files: string[]): Map<string, Entry & Line & {
 /**
  * The lines that say how to reach the database that `ref` of the primary checkout at `main` only names: its host, port and
  * login, what kind of database it is, and a variable that one of those is made from. None for a URL, which says those itself,
- * nor from an `.envrc`, which a shell reads. `files`: the env files of the folder of `ref`.
+ * and for keywords only a variable that they use. None from an `.envrc`, which a shell reads. `files`: the env files of the
+ * folder of `ref`.
  */
 function partsBeside(ref: EnvRef, main: string, files: string[]): Line[] {
-  // A URL, or keywords, say by themselves how to reach the database.
-  const group = PG_URL.test(ref.value) || keywordsOf(ref.value) !== null ? null : groupOf(ref.key);
+  // A URL says by itself how to reach the database. So do keywords, which only bring a variable that they use.
+  const isKeywords = keywordsOf(ref.value) !== null;
+  const group = PG_URL.test(ref.value) || isKeywords ? null : groupOf(ref.key);
 
-  if (group === null) {
+  if (group === null && !isKeywords) {
     return [];
   }
 
@@ -221,7 +241,7 @@ function partsBeside(ref: EnvRef, main: string, files: string[]): Line[] {
     (loaded.includes(ref.file) ? loaded : [ref.file]).filter((file) => basename(file) !== ".envrc")
   );
 
-  const taken = new Map([...lines].filter(([key]) => partOf(key, group) !== undefined));
+  const taken = new Map([...lines].filter(([key]) => (group === null ? key === ref.key : partOf(key, group) !== undefined)));
 
   // A `Map` also gives what is added on the way, so this follows a variable that is made from another one in turn.
   for (const { value } of taken.values()) {
@@ -247,8 +267,15 @@ export function redirected(value: string, database: string): string {
 
   const name = keywordsOf(value)?.get("dbname");
 
-  // Between keywords a name goes as it is: ours have letters, digits and underscores only.
-  return name === undefined ? database : value.slice(0, name.start) + database + value.slice(name.end);
+  return name === undefined ? database : withKeyword(value, name, database);
+}
+
+/** `value`, a connection string of keywords, with `text` for one of them: in quotes where it was, or when it has to be. */
+function withKeyword(value: string, { end, start }: Keyword, text: string): string {
+  const escaped = text.replaceAll(/[\\']/g, String.raw`\$&`);
+  const inQuotes = value[start - 1] === "'";
+
+  return value.slice(0, start) + (inQuotes || /^[^\s\\']+$/.test(text) ? escaped : `'${escaped}'`) + value.slice(end);
 }
 
 function parseEntries(text: string): Entry[] {
@@ -370,17 +397,25 @@ function urlOfParts(group: string, database: string, entries: Entry[]): string |
 
 /**
  * The URL for a connection string of keywords, with what that says about encryption. Null when `value` is none, or leaves
- * something to a variable.
+ * something to a variable. `entries`: the settings beside it.
  */
-function urlOfKeywords(value: string): string | null {
-  const keywords = value.includes("$") ? null : keywordsOf(value);
+function urlOfKeywords(value: string, entries: Entry[]): string | null {
+  const keywords = keywordsOf(value);
   const word = (name: string): string | undefined => keywords?.get(name)?.value || undefined;
-  const database = word("dbname");
+  // What it leaves out, libpq takes from these.
+  const beside = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.value || undefined;
 
-  const url =
-    database === undefined
-      ? null
-      : urlOf({ database, host: word("host") ?? word("hostaddr"), password: word("password"), port: word("port"), user: word("user") });
+  const reach = {
+    database: word("dbname"),
+    host: word("hostaddr") ?? beside("PGHOSTADDR") ?? word("host") ?? beside("PGHOST"),
+    password: word("password") ?? beside("PGPASSWORD"),
+    port: word("port") ?? beside("PGPORT"),
+    user: word("user") ?? beside("PGUSER"),
+  };
+
+  const { database } = reach;
+  const isOpen = [value, ...Object.values(reach)].some((text) => text?.includes("$"));
+  const url = database === undefined || isOpen ? null : urlOf({ ...reach, database });
 
   const tls = Object.values(TLS_PARAMS)
     .flat()
@@ -400,7 +435,7 @@ export function connectionsIn(root: string, files: string[]): NamedConnection[] 
   const urls = entries.filter(({ value }) => /^postgres(?:ql)?:\/\//i.test(value) && namesDatabase(value) && !value.includes("$"));
 
   const made = entries.flatMap(({ file, key, value }) => {
-    const url = namesAlone({ key, value }) ? urlOfParts(groupOf(key) as string, value, entries) : urlOfKeywords(value);
+    const url = namesAlone({ key, value }) ? urlOfParts(groupOf(key) as string, value, entries) : urlOfKeywords(value, entries);
 
     return url === null ? [] : [{ file, isUrl: false, key, url }];
   });
@@ -750,8 +785,10 @@ function overriding({ beside, ref }: Override, database: string, root: string, {
   }
 
   const own = new Set(parseEntries(readText(join(root, targetFile))).map(({ key }) => key));
+  const rest = beside.filter(({ key }) => !own.has(key));
 
-  return [line, ...beside.filter(({ key }) => !own.has(key))];
+  // A line that uses a variable goes below it: some loaders only know what is set above.
+  return value.includes("$") ? [...rest, line] : [line, ...rest];
 }
 
 /**
@@ -892,23 +929,26 @@ const TLS_PARAMS: Record<string, string[]> = {
   PGSSLROOTCERT: ["sslrootcert"],
 };
 
-/** What a connection string says itself, in the variables of `libpqVariables`. Null when `value` is none. */
+/**
+ * What a connection string says itself, in the variables of `libpqVariables`. Null when `value` is none. One of keywords counts
+ * without a database too, which it then takes from those variables. What a service file says is not known here.
+ */
 function saidIn(value: string): Record<string, string> | null {
   if (/^postgres(?:ql)?(?:\+\w+)?:\/\//i.test(value)) {
     return URL.canParse(value) ? libpqVariables(value) : {};
   }
 
-  const keywords = keywordsOf(value);
+  const keywords = connectionKeywords(value);
 
-  if (keywords === null) {
-    return null;
+  if (keywords === null || keywords.has("service")) {
+    return keywords && {};
   }
 
   const word = (keyword: string): string => keywords.get(keyword)?.value ?? "";
 
   const said = {
     PGDATABASE: word("dbname"),
-    PGHOST: word("host") || word("hostaddr"),
+    PGHOST: word("hostaddr") || word("host"),
     PGPASSWORD: word("password"),
     PGPORT: word("port"),
     PGUSER: word("user"),
@@ -919,7 +959,7 @@ function saidIn(value: string): Record<string, string> | null {
 
 /** Whether a setting leaves something about encryption to the variables that `ours` says. An empty one says nothing. */
 function leavesTlsOpen(ours: Record<string, string>, value: string): boolean {
-  const keywords = keywordsOf(value);
+  const keywords = connectionKeywords(value);
   const params = new URLSearchParams(value.split("?")[1]);
   const says = (param: string): boolean => Boolean(keywords ? keywords.get(param)?.value : params.get(param));
 
@@ -987,10 +1027,21 @@ export function envFor(opts: {
   // An env file may leave the credentials to variables (`${PGUSER}`), which nothing expands in a real one: ours are known.
   const [credentials] = opts.url.match(/\/\/([^/?#]*@)?/) as RegExpMatchArray;
 
+  const { PGPASSWORD: password = "", PGUSER: user = "" } = libpqVariables(opts.url);
+
   const leadTo = (value: string): string => {
     const url = redirected(value, database);
 
-    return PG_URL.test(value) ? url.replace(/\/\/[^/?#]*\$\{[^/?#]*@/, () => credentials) : url;
+    if (PG_URL.test(value)) {
+      return url.replace(/\/\/[^/?#]*\$\{[^/?#]*@/, () => credentials);
+    }
+
+    // The same for keywords, one after the other: the first changes where the second is.
+    return Object.entries({ password, user }).reduce((text, [name, ours]) => {
+      const keyword = keywordsOf(text)?.get(name);
+
+      return keyword?.value.includes("${") ? withKeyword(text, keyword, ours) : text;
+    }, url);
   };
 
   const env = new Map<string, string>();
@@ -1007,7 +1058,7 @@ export function envFor(opts: {
 
       if (!decided.has(key) && ref) {
         env.set(key, leadTo(ref.value));
-      } else if (!(decided.has(key) || ref) && key === opts.key && PG_URL.test(value)) {
+      } else if (!(decided.has(key) || ref) && key === opts.key && isConnection(value)) {
         // The checkout's own env file is where the setup belongs, so only a package's counts as a choice.
         if (dirname(file) !== "." && namesDatabase(value)) {
           kept = { file, key };
@@ -1076,7 +1127,7 @@ export function envFor(opts: {
 
   for (const [file, scan] of scans) {
     for (const [key, value] of scan.keys) {
-      if (env.has(key) && isOtherMode(file) && PG_URL.test(value) && !scan.refs.some((ref) => ref.key === key)) {
+      if (env.has(key) && isOtherMode(file) && isConnection(value) && !scan.refs.some((ref) => ref.key === key)) {
         overridden.push({ file, key });
       }
     }

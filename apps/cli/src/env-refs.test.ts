@@ -86,6 +86,9 @@ describe("which settings lead to the project", () => {
     ["LIBPQ_DSN", "host=localhost port=5432 dbname=shop user=me password=pw"],
     ["GORM_DSN", String.raw`user=me password='p w\'s' dbname=shop TimeZone=Europe/Amsterdam`],
     ["PSQL_DSN", "hostaddr=127.0.0.1 port='' dbname = 'shop_dev_other'"],
+    ["NAMED_DSN", "host=db.example.com hostaddr=127.0.0.1 dbname=shop"],
+    ["QUOTE_DSN", "host=localhost dbname=shop password=ab'cd"],
+    ["ESCAPED_DSN", String.raw`host=localhost dbname=shop password=a\ b`],
   ])("%s=%s does", (key, value) => {
     expect(of(key, value)).not.toBeNull();
   });
@@ -132,6 +135,9 @@ describe("which settings lead to the project", () => {
     ["HALF_DSN", "dbname=shop and more"],
     ["OPEN_DSN", "host=localhost dbname='shop"],
     ["SERVICE_DSN", "service=shop dbname=shop"],
+    ["TUNNEL_DSN", "host=localhost hostaddr=10.0.0.5 dbname=shop"],
+    ["TWO_PORTS_DSN", "host=localhost port=5432,5433 dbname=shop"],
+    ["VARIABLE_PORT_DSN", "host=localhost port=$REPLICA_PORT dbname=shop"],
   ])("%s=%s does not", (key, value) => {
     expect(of(key, value)).toBeNull();
   });
@@ -142,6 +148,20 @@ describe("which settings lead to the project", () => {
     expect(of("DB_NAME", "shop", { DB_PORT: "6543" })).toBeNull();
     expect(of("app_db_name", "shop", { APP_DB_HOST: "db.example.com", DB_HOST: "localhost" })).toBeNull();
     expect(of("DB_NAME", "shop", { CACHE_DB_HOST: "elsewhere", DB_HOST_SUFFIX: ".example.com" })).toBe("shop");
+  });
+
+  it("a connection string of keywords takes what it leaves out from the variables beside it, as libpq does", () => {
+    expect(of("LIBPQ_DSN", "dbname=shop user=me", { PGHOST: "127.0.0.1", PGPORT: "5432" })).toBe("shop");
+    expect(of("LIBPQ_DSN", "dbname=shop user=me", { PGHOST: "db.example.com" })).toBeNull();
+    expect(of("LIBPQ_DSN", "dbname=shop user=me", { PGPORT: "6543" })).toBeNull();
+    expect(of("LIBPQ_DSN", "host=localhost dbname=shop", { PGHOSTADDR: "10.0.0.5" })).toBeNull();
+    expect(of("LIBPQ_DSN", "host=localhost port=5432 dbname=shop", { PGHOST: "db.example.com", PGPORT: "6543" })).toBe("shop");
+
+    const elsewhere = familyOf("postgres://localhost:5433/shop", defaultNamingForBase("shop"));
+    const beside = new Map([["PGPORT", "5433"]]);
+
+    expect(databaseOf("LIBPQ_DSN", "dbname=shop", beside, elsewhere)).toBe("shop");
+    expect(databaseOf("LIBPQ_DSN", "dbname=shop", new Map(), elsewhere)).toBeNull();
   });
 
   it("changes only the database, keeping credentials and parameters", () => {
@@ -272,6 +292,16 @@ describe("the connections that env files have in full", () => {
 
     expect(found("DSN=dbname=shop user=")).toEqual([["DSN", "postgres://localhost:5432/shop"]]);
     expect(found("DSN=hostaddr=::1 user=me dbname=shop")).toEqual([["DSN", "postgres://me@[::1]:5432/shop"]]);
+    // The address is where it connects, and the host then only a name.
+    expect(found("DSN=host=db.example.com hostaddr=127.0.0.1 dbname=shop")).toEqual([["DSN", "postgres://127.0.0.1:5432/shop"]]);
+
+    // What it leaves out is in the variables beside it.
+    expect(found("DSN=dbname=shop", "PGHOST=127.0.0.1", "PGPORT=5433", "PGUSER=me", "PGPASSWORD=pw")).toEqual([
+      ["DSN", "postgres://me:pw@127.0.0.1:5433/shop"],
+    ]);
+
+    expect(found("DSN=host=localhost dbname=shop", "PGHOSTADDR=10.0.0.5")).toEqual([["DSN", "postgres://10.0.0.5:5432/shop"]]);
+    expect(found("DSN=dbname=shop", "PGHOST=$DB_HOST")).toEqual([]);
     // What no URL says, what another variable decides, and one for tests.
     expect(found("DSN=host=/var/run/postgresql dbname=shop")).toEqual([]);
     expect(found("DSN=host=localhost,db.example.com dbname=shop")).toEqual([]);
@@ -408,6 +438,15 @@ describe("redirecting a worktree's env files", () => {
     expect(read(shell, ".envrc")).toBe(
       `export LIBPQ_DSN='${dsn}'\nexport OPEN_DSN='dbname=${BRANCH} user=me'\nexport NAME_DSN=dbname=${BRANCH}\n`
     );
+  });
+
+  it("takes along the variable that a connection string of keywords uses, above it", async () => {
+    const dsn = (database: string): string => `DSN="host=localhost dbname=${database} user=\${DB_USER}"\n`;
+    const main = checkout({ ".env": `${dsn("shop")}DB_USER=$ME\nME=me\nOTHER=1\n` });
+    const root = checkout({});
+
+    await redirect(root, main);
+    expect(read(root, ".env")).toBe(`DB_USER=$ME\nME=me\n${dsn(BRANCH)}`);
   });
 
   it("takes no parts along with a connection string of keywords, whatever its variable is called", async () => {
@@ -733,6 +772,15 @@ describe("the variables for a command", () => {
     expect((await envIn(root, api, { DATABASE_URL: "postgres://elsewhere/x" })).env).toEqual({});
     // One that is empty there is no setting.
     expect((await envIn(checkout({ ".env": `URL=${BASE}\n` }), undefined, { URL: "" })).env).toHaveProperty("URL", url);
+
+    // The same for one that is written as keywords, unless a variable decides where it leads.
+    const keywords = (dsn: string): string => checkout({ ".env": `DATABASE_URL=${BASE}\n`, "apps/api/.env": `DATABASE_URL="${dsn}"\n` });
+    const analytics = keywords("host=localhost dbname=analytics");
+
+    expect(await envIn(analytics, join(analytics, "apps", "api"))).toEqual({ env: {}, kept: own, overridden: [] });
+    const open = keywords("host=$DB_HOST dbname=analytics");
+
+    expect((await envIn(open, join(open, "apps", "api"))).overridden).toEqual([own]);
   });
 
   it("names only the configured variable, and not where a nearer file has decided", async () => {
@@ -763,6 +811,28 @@ describe("the variables for a command", () => {
     const root = checkout({ ".env": `DIRECT_URL=postgres://\${U}:\${P}@localhost:5432/shop?sslmode=disable\n` });
 
     expect((await envIn(root)).env.DIRECT_URL).toBe(`postgres://me:pw@localhost:5432/${BRANCH}?sslmode=disable`);
+
+    // In keywords too, with quotes where the value needs them.
+    const dsn = (login: string): string => `host=localhost dbname=shop ${login} sslmode=disable`;
+    const keywords = checkout({ ".env": `LIBPQ_DSN="${dsn(`user=\${U} password='\${P}'`)}"\nFIXED_DSN="${dsn("user=you")}"\n` });
+    const odd = { url: `postgres://me:p%20w'%5C@localhost:5432/${BRANCH}` };
+
+    expect((await envIn(keywords)).env).toMatchObject({
+      FIXED_DSN: dsn("user=you").replace("shop", BRANCH),
+      LIBPQ_DSN: dsn("user=me password='pw'").replace("shop", BRANCH),
+    });
+
+    expect((await envIn(keywords, undefined, {}, odd)).env.LIBPQ_DSN).toBe(
+      dsn(String.raw`user=me password='p w\'\\'`).replace("shop", BRANCH)
+    );
+
+    const bare = checkout({ ".env": `LIBPQ_DSN=${dsn(`password=\${P}`)}\n` });
+
+    expect((await envIn(bare, undefined, {}, odd)).env.LIBPQ_DSN).toBe(dsn(String.raw`password='p w\'\\'`).replace("shop", BRANCH));
+
+    expect((await envIn(bare, undefined, {}, { url: `postgres://localhost:5432/${BRANCH}` })).env.LIBPQ_DSN).toBe(
+      dsn("password=''").replace("shop", BRANCH)
+    );
   });
 
   it("goes by the last line of a file that sets a variable twice, as loaders do", async () => {
@@ -866,6 +936,10 @@ describe("the variables for a command", () => {
     expect((await envIn(root)).overridden).toEqual([{ file: ".env.test", key: "DATABASE_URL" }]);
     // One of this project's own is led to the branch, as every other setting is.
     expect((await envIn(checkout({ ".env.test": `DATABASE_URL=${BASE}_dev_test\nCI_URL=1\n` }))).overridden).toEqual([]);
+
+    const keywords = { ".env": 'LIBPQ_DSN="host=localhost dbname=shop"\n', ".env.test": 'LIBPQ_DSN="host=localhost dbname=shop_test"\n' };
+
+    expect((await envIn(checkout(keywords))).overridden).toEqual([{ file: ".env.test", key: "LIBPQ_DSN" }]);
   });
 
   describe("the variables libpq goes by", () => {
@@ -906,6 +980,8 @@ describe("the variables for a command", () => {
       ["another server, in one package", { "apps/api/.env": "PGHOST=example.com\n" }],
       ["a URL without a role", { ".env": "OTHER_URL=postgres://localhost:5432/other\n" }],
       ["a connection string of keywords without a role", { ".env": "OTHER_DSN=host=localhost dbname=other\n" }],
+      ["one without a database, on another server", { ".env": "ADMIN_DSN=host=example.com user=you password=pw\n" }],
+      ["one that a service file completes", { ".env": "ADMIN_DSN=service=admin dbname=other user=you password=pw\n" }],
       ["a URL that a variable completes", { ".env": `OTHER_URL=postgresql://\${HOST}:\${PORT}/other\n` }],
     ])("are left out when they would replace %s", async (_what, files) => {
       expect(await variables(files)).toEqual({});

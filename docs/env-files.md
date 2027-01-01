@@ -171,9 +171,9 @@ without `run`.
 Next to your own variable, they set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, as far as the URL says them.
 If the URL asks for encryption or turns it off, they also set `PGSSLMODE` and the variables for the certificates.
 
-These `PG…` variables can get in the way of a setting of yours, such as another `PGDATABASE` in `.env.test`, or a second URL
-without a role or without `sslmode`. Then `run` and `env` leave all of them out. Only a command that is `psql` or `pg_dump`
-itself always gets them.
+These `PG…` variables can get in the way of a setting of yours, such as another `PGDATABASE` in `.env.test`, or a second
+connection string without a role or without `sslmode`. Then `run` and `env` leave all of them out. Only a command that is
+`psql` or `pg_dump` itself always gets them.
 
 `run` also sets `PGAPPNAME`, unless you did, and it passes on the exit code of your command.
 
