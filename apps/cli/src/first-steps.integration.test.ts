@@ -270,14 +270,30 @@ suite("the first commands in a project", () => {
 
       expect(JSON.parse(chosen.out)).toMatchObject({ base: "shop_development", envKey: "APP_DATABASE_URL" });
 
-      // Also one that is typed in the guided setup, before another database is chosen.
+      // Until somebody chooses one, the variable goes with the database: back to the usual one for a database that has none.
       rmSync(settingsFile);
       const setup = await Setup.open({ json: false, worktree: repo, yes: false }, {});
+      const found = setup.draft.base;
 
       expect(setup.draft.envKey).toBe("POSTGRES_URL");
+      setup.take(found && { ...found, named: undefined });
+      expect(setup.draft.envKey).toBe("DATABASE_URL");
+      setup.take(found);
+      expect(setup.draft.envKey).toBe("POSTGRES_URL");
+
+      // One that is typed in the guided setup stays, whatever database is chosen after it.
       setup.chooseEnvKey("MY_URL");
-      setup.take(setup.draft.base);
+      setup.take(found);
       expect(setup.draft.envKey).toBe("MY_URL");
+    }, 60_000);
+
+    it("finds the base under a name that no connection string belongs in, and doesn't take that name over", async () => {
+      write(join(repo, ".env"), url("shop_development", "db.url"));
+      const { code, out } = await at(repo, "init", "--yes", "--no-snapshot");
+
+      expect(code).toBe(0);
+      expect(out).toMatch(/^The base is shop_development, found by db\.url in \.env\n/);
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "DATABASE_URL" }, url: uriFor("shop_development") });
     }, 60_000);
 
     it("says where a database is from that can't be used", async () => {
@@ -304,6 +320,13 @@ suite("the first commands in a project", () => {
       expect(frames.join("")).toMatch(/shop_jobs .+, from JOBS_URL in \.env/);
       expect(saved).toBe(true);
       expect(JSON.parse(read(settingsFile))).toMatchObject({ injection: { key: "JOBS_URL" }, url: uriFor("shop_jobs") });
+
+      // The list keeps the database of a variable that is typed before one is chosen.
+      rmSync(settingsFile);
+      const setup = await Setup.open({ json: false, worktree: repo, yes: false }, {});
+
+      setup.chooseEnvKey("JOBS_URL");
+      expect((await setup.named()).map(({ named }) => named?.key)).toEqual(["JOBS_URL", "DB_DATABASE"]);
     }, 60_000);
   });
 

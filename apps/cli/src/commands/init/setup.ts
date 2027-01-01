@@ -51,6 +51,7 @@ import { placeTree } from "../../project-tree";
 import {
   DEFAULT_ENV_KEY,
   injectionProblem,
+  isConnectionKey,
   readSettings,
   type SavedSettings,
   SETTINGS_FILENAME,
@@ -224,12 +225,15 @@ export class Setup {
     return setup;
   }
 
-  /** Make `base` the one of this setup. Its URL goes back where it was found: an app reads that variable, whatever its name. */
+  /**
+   * Make `base` the one of this setup. Its URL goes back where it was found: an app reads that variable, whatever its name.
+   * Nobody here chose that name, so it is one that a connection string belongs in, as for the project's file.
+   */
   take(base: Base | null): void {
     this.draft.base = base;
 
-    if (this.envKeyOpen && base?.named?.isUrl) {
-      this.draft.envKey = base.named.key;
+    if (this.envKeyOpen) {
+      this.draft.envKey = base?.named?.isUrl && isConnectionKey(base.named.key) ? base.named.key : DEFAULT_ENV_KEY;
     }
   }
 

@@ -172,8 +172,9 @@ It takes the first of these that is there:
 3. `$DATABASE_URL` in your shell. One that names the database of a branch is passed over.
 4. `DATABASE_URL`, or the variable that you named, in an env file of the folder you cloned.
 5. The env files of the packages in a monorepo, as long as they all name the same database.
-6. Only for `init`: a Postgres URL under another name, or separate settings such as `DB_HOST` and `DB_DATABASE`, in any of
-   those env files. A variable with `TEST` in its name doesn't count.
+6. Only for `init`: a Postgres URL under another name, or separate settings such as `DB_HOST` and `DB_DATABASE`, in those
+   env files. A variable with `TEST` in its name doesn't count. Neither does a setting that another variable fills in, such
+   as `${DB_HOST}`, or one for another kind of database.
 
 For the fourth, it reads the file that `branchkit.json` names, or else `.env`, `.env.local`, `.env.development.local`,
 `.env.development` or `.envrc`. When your env files name several databases, `branchkit init` lists them to choose from.

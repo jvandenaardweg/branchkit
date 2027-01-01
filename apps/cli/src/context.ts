@@ -28,7 +28,7 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { type CheckoutSettings, type CloneSettings, loadSettings } from "./checkout-settings";
-import { connectionsIn, envFiles, isOtherMode, LOOPBACK_HOSTS, normalHost, readEnvValue, readText } from "./env-refs";
+import { connectionsIn, envFiles, isOtherMode, LOOPBACK_HOSTS, normalHost, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { tilde } from "./output/text";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
@@ -357,12 +357,15 @@ async function packageCandidates(mainWorktreeRoot: string, envKey: string): Prom
  * The databases that the project's env files name without the variable: in a Postgres URL under another name, or in separate
  * parts such as `DB_HOST` and `DB_DATABASE`. One connection string for each, the first that names it.
  */
-export async function elsewhereCandidates(mainWorktreeRoot: string, envKey: string): Promise<ConnectionCandidate[]> {
+export async function elsewhereCandidates(mainWorktreeRoot: string): Promise<ConnectionCandidate[]> {
   const found = new Map<string, ConnectionCandidate>();
+  const files = await envFiles(mainWorktreeRoot);
 
-  for (const file of (await envFiles(mainWorktreeRoot)).filter((path) => !isOtherMode(path))) {
-    for (const { url, ...named } of connectionsIn(readText(join(mainWorktreeRoot, file)))) {
-      if (named.key !== envKey && serverAddress(url) !== null) {
+  for (const dir of new Set(files.map((file) => dirname(file)))) {
+    const inDir = files.filter((file) => dirname(file) === dir);
+
+    for (const { file, url, ...named } of connectionsIn(mainWorktreeRoot, inDir)) {
+      if (serverAddress(url) !== null && dbNameFromConnectionString(url) !== null) {
         const key = familyKey(url);
 
         found.set(key, found.get(key) ?? { file, named, source: "dotenv", url });
@@ -380,7 +383,7 @@ export async function elsewhereCandidates(mainWorktreeRoot: string, envKey: stri
 export async function namedCandidates(mainWorktreeRoot: string, envKey: string, elsewhere = false): Promise<ConnectionCandidate[]> {
   const inPackages = await packageCandidates(mainWorktreeRoot, envKey);
 
-  return inPackages.length > 0 || !elsewhere ? inPackages : elsewhereCandidates(mainWorktreeRoot, envKey);
+  return inPackages.length > 0 || !elsewhere ? inPackages : elsewhereCandidates(mainWorktreeRoot);
 }
 
 /**

@@ -70,12 +70,12 @@ describe("the base's connection string", () => {
 });
 
 describe("the databases that env files name without the variable", () => {
-  it("is one for each database, the first that names it, and not one of a file for another run", async () => {
+  it("is one for each database, the first that names it, and not one of a file for another mode or that can't be read", async () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
 
     const files = {
       ".env":
-        "DATABASE_URL=postgres://localhost/app\nDB_NAME=app\nAPP_URL=postgres://127.0.0.1:5432/app\nBAD_URL=postgres://localhost:port/jobs\n",
+        "DB_NAME=app\nAPP_URL=postgres://127.0.0.1:5432/app\nBAD_URL=postgres://localhost:port/jobs\nODD_URL=postgres://localhost/a%zz\n",
       ".env.production": "PROD_URL=postgres://localhost/live\n",
       "apps/api/.env": "API_URL=postgres://localhost/api\n",
     };
@@ -86,7 +86,7 @@ describe("the databases that env files name without the variable", () => {
         writeFileSync(join(dir, file), text);
       }
 
-      expect(await elsewhereCandidates(dir, "DATABASE_URL")).toEqual([
+      expect(await elsewhereCandidates(dir)).toEqual([
         { file: ".env", named: { isUrl: true, key: "APP_URL" }, source: "dotenv", url: "postgres://127.0.0.1:5432/app" },
         { file: "apps/api/.env", named: { isUrl: true, key: "API_URL" }, source: "dotenv", url: "postgres://localhost/api" },
       ]);
