@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.15.0](https://github.com/jvandenaardweg/branchkit/compare/v0.14.0...v0.15.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** find the dev database in more variables at init ([#315](https://github.com/jvandenaardweg/branchkit/issues/315)) ([acc2705](https://github.com/jvandenaardweg/branchkit/commit/acc270503bee1d022ddef3a44c3706865291831d))
+* **cli:** name the setting for a container that new leaves alone ([#318](https://github.com/jvandenaardweg/branchkit/issues/318)) ([b369782](https://github.com/jvandenaardweg/branchkit/commit/b369782cd83d6227b3b0e415b8d6b30eeae5f18b))
+* **cli:** understand a connection string of keywords in env files ([#317](https://github.com/jvandenaardweg/branchkit/issues/317)) ([9253124](https://github.com/jvandenaardweg/branchkit/commit/9253124a6a91e19227af94ef8ea1cde1fe7036ae))
+
+
+### Bug Fixes
+
+* **cli:** copy the host and login to a new worktree's env file ([#316](https://github.com/jvandenaardweg/branchkit/issues/316)) ([a2be118](https://github.com/jvandenaardweg/branchkit/commit/a2be118b20f40880030e35d21c56550f36451ed0))
+* **cli:** have init --yes keep the env file out of git ([#314](https://github.com/jvandenaardweg/branchkit/issues/314)) ([a89db3f](https://github.com/jvandenaardweg/branchkit/commit/a89db3f5bb5655cb2004fa8854110b7120d92684))
+
 ## [0.14.0](https://github.com/jvandenaardweg/branchkit/compare/v0.13.0...v0.14.0) (2026-12-31)
 
 
