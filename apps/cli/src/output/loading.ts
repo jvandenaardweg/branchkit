@@ -1,6 +1,7 @@
 /**
- * What the CLI shows while something takes time. Everywhere the same: a spinner, what it does or how far it
- * is, and for how long, e.g. `⠼ table 12 of 64: orders  ·  38s`.
+ * What the CLI shows while something takes time. Everywhere the same: what it does or how far it is, and for how
+ * long. On a terminal that is a line that moves, e.g. `⠼ table 12 of 64: orders  ·  38s`, elsewhere one that is
+ * printed now and then.
  */
 import type { Io } from "../io";
 import { cut, painter } from "./text-width";
@@ -28,7 +29,7 @@ export function loadingLine(what: string, startedAt: number, now: number): strin
 const WAITING_MS = 10_000;
 
 /** `  table 12 of 64: orders  ·  20s`, under the line of its step. `what` is empty when how far it is isn't known. */
-export const waitingLine = (what: string, startedAt: number, now: number): string =>
+const waitingLine = (what: string, startedAt: number, now: number): string =>
   `  ${what === "" ? "still going" : what}  ·  ${formatElapsed(now - startedAt)}`;
 
 /** What `Io.waiting` is where the lines go through `print`. */
@@ -43,10 +44,10 @@ export function waitingLines(print: (line: string) => void): NonNullable<Io["wai
   };
 }
 
-/** Shows `what` until null takes it away: as a line that moves on a terminal, elsewhere as a line every ten seconds. */
+/** Shows `what` until null ends that: as a line that moves on a terminal, elsewhere as one that is printed now and then. */
 export const busy = (io: Io, what: (() => string) | null): void => (io.loading ?? io.waiting)?.(what);
 
-/** `work`, with a line that moves while it goes on and is gone after it. */
+/** `work`, with a line for `what` while it goes on. */
 export async function moving<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
   busy(io, () => what);
 
@@ -57,7 +58,7 @@ export async function moving<T>(io: Io, what: string, work: () => Promise<T>): P
   }
 }
 
-/** Print what is going on, with a moving line under it until `work` is over. */
+/** Print what is going on, with a line under it for how long, until `work` is over. */
 export function whileLoading<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
   io.err(what);
 

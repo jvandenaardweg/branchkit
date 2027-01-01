@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Io, progress } from "../io";
 import { runCli } from "../program";
-import { loadingLine, movingLine, waitingLine, waitingLines, whileLoading } from "./loading";
+import { loadingLine, movingLine, waitingLines, whileLoading } from "./loading";
 
 beforeEach(() => void vi.useFakeTimers({ now: 0 }));
 afterEach(() => void vi.useRealTimers());
@@ -32,11 +32,14 @@ function terminal(columns = 80): { io: Io; screen: () => string[] } {
 }
 
 /** An Io whose output goes to a file or a program, and the lines it got. */
-function piped(): { io: Io; lines: string[] } {
+function piped(): { io: Io; screen: () => string[] } {
   const lines: string[] = [];
   const print = (line: string): void => void lines.push(line);
 
-  return { io: { color: false, confirm: () => Promise.resolve(false), err: print, out: print, waiting: waitingLines(print) }, lines };
+  return {
+    io: { color: false, confirm: () => Promise.resolve(false), err: print, out: print, waiting: waitingLines(print) },
+    screen: () => lines,
+  };
 }
 
 describe("loadingLine", () => {
@@ -48,41 +51,32 @@ describe("loadingLine", () => {
   });
 });
 
-describe("waitingLine", () => {
-  it.each([
-    ["table 12 of 64: orders", 20_000, "  table 12 of 64: orders  ·  20s"],
-    ["", 90_000, "  still going  ·  1m 30s"],
-  ])("%s", (what, now, line) => {
-    expect(waitingLine(what, 0, now)).toBe(line);
-  });
-});
-
 describe("progress", () => {
   it("says every ten seconds that a step is still going, and how far it is, where nothing can move", () => {
-    const { io, lines } = piped();
+    const { io, screen } = piped();
     const onEvent = progress(io);
 
     onEvent({ data: "refresh shop_snapshot", step: "refresh", type: "step:start" });
     vi.advanceTimersByTime(9999);
-    expect(lines).toEqual(["→ refresh shop_snapshot"]);
+    expect(screen()).toEqual(["→ refresh shop_snapshot"]);
     vi.advanceTimersByTime(1);
-    expect(lines.at(-1)).toBe("  still going  ·  10s");
+    expect(screen().at(-1)).toBe("  still going  ·  10s");
 
     // Without the bar: the line stays where it is.
     onEvent({ bytes: 5, data: "5 MB / ~10 MB (50%)", totalBytes: 10, type: "progress" });
-    expect(lines).toHaveLength(2);
+    expect(screen()).toHaveLength(2);
     vi.advanceTimersByTime(10_000);
-    expect(lines.at(-1)).toBe("  5 MB / ~10 MB (50%)  ·  20s");
+    expect(screen().at(-1)).toBe("  5 MB / ~10 MB (50%)  ·  20s");
 
     onEvent({ data: "refresh shop_snapshot", step: "refresh", type: "step:done" });
     onEvent({ data: "create shop_dev_add_sale", step: "create", type: "step:start" });
     vi.advanceTimersByTime(10_000);
     // Each step counts from its own start.
-    expect(lines.slice(3)).toEqual(["→ create shop_dev_add_sale", "  still going  ·  10s"]);
+    expect(screen().slice(3)).toEqual(["→ create shop_dev_add_sale", "  still going  ·  10s"]);
 
     onEvent({ data: "create shop_dev_add_sale", step: "create", type: "step:done" });
     vi.advanceTimersByTime(60_000);
-    expect(lines).toHaveLength(5);
+    expect(screen()).toHaveLength(5);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -142,8 +136,11 @@ describe("whileLoading", () => {
 });
 
 describe("runCli", () => {
-  it("leaves nothing moving after a failure", async () => {
-    const { io, screen } = terminal();
+  it.each([
+    ["moving on a terminal", terminal, ["→ half way", "error: no such luck", ""]],
+    ["waiting where nothing can move", piped, ["→ half way", "error: no such luck"]],
+  ])("leaves nothing %s after a failure", async (_where, made, shown) => {
+    const { io, screen } = made();
 
     io.out = () => {
       progress(io)({ data: "half way", type: "step:start" });
@@ -153,30 +150,18 @@ describe("runCli", () => {
 
     expect(await runCli(["skill"], io)).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
-    expect(screen()).toEqual(["→ half way", "error: no such luck", ""]);
+    expect(screen()).toEqual(shown);
   });
 
-  it("leaves nothing waiting after a failure where nothing can move", async () => {
-    const { io, lines } = piped();
-
-    io.out = () => {
-      progress(io)({ data: "half way", type: "step:start" });
-
-      throw new Error("no such luck");
-    };
-
-    expect(await runCli(["skill"], io)).toBe(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(lines).toEqual(["→ half way", "error: no such luck"]);
-  });
-
-  it("moves nothing with --json", async () => {
+  it("moves nothing with --json, and still says there that a step goes on", async () => {
     const { io } = terminal();
     const loading = vi.fn();
+    const waiting = vi.fn();
     const argv = ["status", "--worktree", "/nowhere"];
 
-    expect(await runCli([...argv, "--json"], { ...io, loading })).not.toBe(0);
+    expect(await runCli([...argv, "--json"], { ...io, loading, waiting })).not.toBe(0);
     expect(loading).not.toHaveBeenCalled();
+    expect(waiting).toHaveBeenCalledWith(null);
     // A failure takes the line away, if there is one.
     expect(await runCli(argv, { ...io, loading })).not.toBe(0);
     expect(loading).toHaveBeenCalledWith(null);
