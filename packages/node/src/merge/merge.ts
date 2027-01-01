@@ -202,19 +202,27 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
   return createHash("sha256").update(JSON.stringify(lists)).digest("hex");
 }
 
-/** What no merge brings over or up to date, as warnings. `comesOver`: only that makes a materialized view out of date. */
-async function leftAsItIs(
-  { source, sourceDb, target, targetDb }: { source: Client; sourceDb: string; target: Client; targetDb: string },
-  comesOver: boolean
-): Promise<string[]> {
+/**
+ * What no merge brings over or up to date, as warnings. `stale` is only for a merge that writes something: that is what
+ * makes a materialized view out of date.
+ */
+async function leftAsItIs(sides: {
+  source: Client;
+  sourceDb: string;
+  target: Client;
+  targetDb: string;
+}): Promise<Record<"always" | "stale", string[]>> {
+  const { source, sourceDb, target, targetDb } = sides;
   const { files } = await queryRow<{ files: boolean }>(source, "SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS files");
   const { views } = await queryRow<{ views: boolean }>(target, "SELECT EXISTS (SELECT FROM pg_matviews) AS views");
 
-  return [
-    ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
-    ...(views && comesOver ? [`${targetDb} has materialized views. Those are not refreshed`] : []),
-    ...(await findBehind(source, target)).map((name) => `${sourceDb} is further on in the sequence ${name}. That is not merged`),
-  ];
+  return {
+    always: [
+      ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
+      ...(await findBehind(source, target)).map((name) => `${sourceDb} is further on in the sequence ${name}. That is not merged`),
+    ],
+    stale: views ? [`${targetDb} has materialized views. Those are not refreshed`] : [],
+  };
 }
 
 /** Whether a merge can match the tables of all `databases`, or refuses with TABLES_DIFFER. Only reads. */
@@ -313,6 +321,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     const isReplaced = [...(from === "base" ? loaded : catalog.tables).keys()].some((name) => replaced.has(name) && !skipped.has(name));
+    const asItIs = await leftAsItIs({ source, sourceDb, target, targetDb });
 
     const warnings = [
       ...[...catalog.tables.values()].flatMap(({ columns, compared, label, name }) =>
@@ -327,7 +336,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             }`,
           ]
         : []),
-      ...(await leftAsItIs({ source, sourceDb, target, targetDb }, loaded.size > 0)),
+      ...asItIs.always,
       ...((await readNotes(target)) === null
         ? [`${targetDb} has a comment of its own, which branchkit leaves alone, so this can't be undone`]
         : []),
@@ -364,7 +373,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       } = await planChanges(target, catalog, changes, { known: knownRows, replaced: older, take });
 
       const loose = await findLooseIds(target, catalog, changes.values(), [...numbers, ...others]);
-      const plan = { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled] };
+      const stale = planned.tables.length > 0 ? asItIs.stale : [];
+      const plan = { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled, ...stale] };
 
       return { left, plan: { ...plan, digest: digestOf(plan, [`${sourceDb} into ${targetDb}`, ...hashes]) } };
     }

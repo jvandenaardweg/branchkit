@@ -677,6 +677,11 @@ suite("a merge of what is hard on a real Postgres", () => {
       const db = await shop("CREATE MATERIALIZED VIEW order_totals AS SELECT sum(total) FROM orders");
 
       expect((await db.plan("branch")).warnings).toEqual([]);
+      // A new row whose number is taken stays behind, so nothing is written.
+      await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
+      await db.run("branch", "INSERT INTO customers (email) VALUES ('branch@x.dev')");
+      expect(await db.plan("branch")).toMatchObject({ stayed: [{ isNew: true }], tables: [], warnings: [] });
+
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       expect((await db.plan("branch")).warnings).toEqual([`${db.names.base} has materialized views. Those are not refreshed`]);
     });
