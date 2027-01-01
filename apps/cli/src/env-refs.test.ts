@@ -477,6 +477,15 @@ describe("redirecting a worktree's env files", () => {
     );
   });
 
+  it("keeps the name of the branch's database when a setting beside it is made from that name", async () => {
+    // eslint-disable-next-line no-template-curly-in-string
+    const login = "DB_USERNAME=${DB_DATABASE}";
+    const root = checkout({});
+
+    await redirect(root, checkout({ ".env": `DB_HOST=localhost\nDB_DATABASE=shop\n${login}\n` }));
+    expect(read(root, ".env")).toBe(`DB_DATABASE=${BRANCH}\nDB_HOST=localhost\n${login}\n`);
+  });
+
   it("takes the settings of a file with a name of its own from that file alone", async () => {
     const docker = "DB_HOST=localhost\nDB_USERNAME=docker\nDB_DATABASE=shop\n";
     const root = checkout({});
