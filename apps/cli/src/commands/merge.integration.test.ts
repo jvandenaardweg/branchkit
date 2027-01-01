@@ -610,6 +610,23 @@ suite("merge when something is off", () => {
       });
     }, 60_000);
 
+    it("ends with 1 too when a row still points where it did, as the new row it should point at is in a table that is left out", async () => {
+      await begin(
+        `CREATE TABLE category (id serial PRIMARY KEY, name text); CREATE TABLE product (id serial PRIMARY KEY, category_id int REFERENCES category);
+         INSERT INTO category (name) VALUES ('old'); INSERT INTO product (category_id) VALUES (1)`
+      );
+
+      await sql(own, "INSERT INTO category (name) VALUES ('new'); UPDATE product SET category_id = 2");
+      const { code, out } = await merge(project.repo, ["feature", "--skip", "category", "--yes", "--json"]);
+
+      expect({ code, json: JSON.parse(out) }).toMatchObject({
+        code: 1,
+        json: { heldBack: [{ columns: ["category_id"], key: ["1"], table: "product" }], merged: true, stayed: [], tables: [] },
+      });
+
+      expect(await sql("shop", "SELECT category_id FROM product")).toEqual([{ category_id: 1 }]);
+    }, 60_000);
+
     it("warns of an id in a text, which can have no foreign key", async () => {
       await begin("CREATE TABLE topic (id serial PRIMARY KEY, name text); CREATE TABLE note (id uuid PRIMARY KEY, body text)");
       await sql("shop", "INSERT INTO topic (name) VALUES ('of the base')");

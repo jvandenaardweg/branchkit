@@ -52,8 +52,9 @@ Some commands also end with 1 or 2 without an `error`. They then print their nor
   or when nobody chose a database yet.
 - `prune` ends with 1 when it could not drop one of the databases, and `uninstall` when something could not be removed.
 - `merge` and `sync` end with 2 when a conflict is open. Nothing is written then.
-- `merge` ends with 1 when rows stay behind in the branch. Everything else is written, and `stayed` has those rows. A `sync`
-  ends with 0 then, because your dev database keeps the rows that stay behind.
+- `merge` ends with 1 when rows of the branch did not come over. Everything else is written, and `stayed` and `heldBack` list
+  those rows. A table that you leave out with `--skip` is in neither list. A `sync` ends with 0 then, because your dev database
+  keeps the rows that stay behind.
 - `update` ends with 2 for a version that breaks something. Nothing is installed until you pass `--yes`.
 
 ## What each command prints
@@ -280,7 +281,7 @@ deleted. The `message` explains it for every `reason`.
  conflicts, stayed, heldBack, warnings}
 ```
 
-You get the same object on the exit 2 of an open conflict, and on the exit 1 of a merge that left rows in the branch.
+You get the same object on the exit 2 of an open conflict, and on the exit 1 of a merge that lists rows in `stayed` or `heldBack`.
 
 | Field | What it has |
 |---|---|
