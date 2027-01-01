@@ -6,9 +6,19 @@ import type { Io } from "./io";
 
 const SIGNALS = ["SIGINT", "SIGTERM"] as const;
 
+/** How long what was printed gets to come out. A reader that stopped reading must not keep a stopped command alive. */
+const FLUSH_MS = 250;
+
 /** Ends the process by `signal` itself, once what was printed is out: the shell then stops a script that it ran this in. */
 function dieFrom(signal: NodeJS.Signals): void {
-  process.stderr.write("", () => process.kill(process.pid, signal));
+  const die = (): void => {
+    clearTimeout(tooLong);
+    process.kill(process.pid, signal);
+  };
+
+  const tooLong = setTimeout(die, FLUSH_MS);
+
+  process.stderr.write("", die);
 }
 
 /**

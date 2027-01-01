@@ -21,6 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 
   for (const [signal, listeners] of others) {
     process.removeAllListeners(signal);
@@ -61,6 +62,8 @@ describe("sayWhenStopped", () => {
   });
 
   it("ends the process by the signal itself, once its line is out", () => {
+    vi.useFakeTimers();
+
     const written = vi.spyOn(process.stderr, "write").mockImplementation((_text: unknown, done?: unknown) => {
       (done as () => void)();
 
@@ -74,6 +77,21 @@ describe("sayWhenStopped", () => {
 
     expect(written).toHaveBeenCalledBefore(kill);
     expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, "SIGTERM");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("still ends when nothing reads what it printed, so that its line never gets out", () => {
+    vi.useFakeTimers();
+    vi.spyOn(process.stderr, "write").mockReturnValue(false);
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+
+    sayWhenStopped({ ...recorded().io, loading: undefined });
+    process.emit("SIGINT", "SIGINT");
+    vi.advanceTimersByTime(249);
+    expect(kill).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, "SIGINT");
   });
 
   it("leaves the signal to anything else that listens for it", () => {
