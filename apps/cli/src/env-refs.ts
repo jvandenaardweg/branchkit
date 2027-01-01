@@ -184,7 +184,8 @@ function partsBeside(ref: EnvRef, main: string, files: string[]): Line[] {
   }
 
   // In the order of the files: some loaders only know a variable that is set above the line that uses it.
-  return [...lines.values()].filter(({ key }) => taken.has(key));
+  // Not the name itself, which a setting can be made from: that is written with the database of the branch.
+  return [...lines.values()].filter(({ key }) => key !== ref.key && taken.has(key));
 }
 
 /** `value` leading to `database` instead, everything else in it (credentials, parameters) kept. */
