@@ -118,8 +118,8 @@ export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
 
 /**
  * {@link ignoreEnvFile} for a run without questions, where nobody sees the summary first. A file that the project's own
- * `branchkit.json` names stays as it is: nobody here chose it, and `new` says to add it to `.gitignore` for everyone. The setup
- * is saved by then, so what goes wrong is said and not thrown.
+ * `branchkit.json` names stays as it is: nobody here chose it, and `new` says to add it to `.gitignore` for everyone. What goes
+ * wrong is said and not thrown: the setup is saved by then, and a script would take the error for a setup that failed.
  */
 export async function ignoreEnvFileUnasked(setup: Setup): Promise<string | null> {
   if (setup.fromProject.envFile) {
