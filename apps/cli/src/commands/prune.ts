@@ -7,10 +7,8 @@
 import { homedir } from "node:os";
 
 import { branchNow, isOfPrimary, type LocalBranches, wasDeleted } from "@branchkit/core/branch-id";
-import { codeOf, messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
-import { dropUnfinishedCopies } from "@branchkit/core/worktree-ops";
 import { databaseSizeBytes } from "@branchkit/node/pg-client";
 
 import {
@@ -23,8 +21,8 @@ import {
   type Skipped,
   whyNot,
 } from "../actions/left-over";
-import { lookForUnfinished, type Unfinished } from "../actions/unfinished";
-import { type CliContext, withContext } from "../context";
+import { dropUnfinished, lookForUnfinished, type Unfinished } from "../actions/unfinished";
+import { withContext } from "../context";
 import { confirmed, type Globals, type Io, print, progress } from "../io";
 import { escaped, formatAge, leftBehindText, plural, quoted, tilde } from "../output/text";
 import { table } from "../output/text-width";
@@ -124,32 +122,6 @@ const describeOrphans = (orphans: Orphan[], { switched }: Found, base: string, h
     ];
   });
 
-/** Drop `unfinished`, one by one. Never throws: what could not be done is in the result. */
-async function dropUnfinished(
-  { ctx }: CliContext,
-  unfinished: Unfinished[],
-  onEach: (name: string) => void
-): Promise<{ dropped: Dropped[]; failed: Failed[]; skipped: Skipped[] }> {
-  const done: Awaited<ReturnType<typeof dropUnfinished>> = { dropped: [], failed: [], skipped: [] };
-
-  for (const { name } of unfinished) {
-    onEach(name);
-
-    try {
-      if ((await dropUnfinishedCopies(ctx, [name])).length > 0) {
-        done.dropped.push({ checkpoints: [], name });
-      } else {
-        // A copy that went on after all has it under its own name by now, or the next one dropped it.
-        done.skipped.push({ message: "it is no longer there", name, reason: "missing" });
-      }
-    } catch (error) {
-      done.failed.push({ code: codeOf(error), error: messageOf(error), name });
-    }
-  }
-
-  return done;
-}
-
 /** `2 databases and 1 checkpoint`, with `and 1 unfinished copy` when there is one. */
 function countAll(orphans: Orphan[], unfinished: Unfinished[]): string {
   const parts = [...(orphans.length === 0 ? [] : [count(orphans)]), ...(unfinished.length === 0 ? [] : [unfinishedCount(unfinished)])];
@@ -236,19 +208,18 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     /** Left alone after the yes. */
     const late: Skipped[] = [];
     let current = "";
-    let at = 0;
 
-    const onEach = (name: string): void => {
-      at += 1;
-      current = `${at} of ${toDrop.length}: ${escaped(name)}`;
-    };
+    const drops = [
+      ...found.orphans.map((db) => ({ drop: () => dropLeftOver(context, found, db, names), name: db.name })),
+      ...unfinished.map(({ name }) => ({ drop: () => dropUnfinished(context, name), name })),
+    ];
 
     io.err(`→ drop ${countAll(orphans, unfinished)}`);
     io.loading?.(() => current);
 
-    for (const db of found.orphans) {
-      onEach(db.name);
-      const done = await dropLeftOver(context, found, db, names);
+    for (const [index, { drop, name }] of drops.entries()) {
+      current = `${index + 1} of ${drops.length}: ${escaped(name)}`;
+      const done = await drop();
 
       failed.push(...done.failed);
 
@@ -261,11 +232,6 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
       }
     }
 
-    const rest = await dropUnfinished(context, unfinished, onEach);
-
-    dropped.push(...rest.dropped);
-    failed.push(...rest.failed);
-    late.push(...rest.skipped);
     io.loading?.(null);
 
     const human = [

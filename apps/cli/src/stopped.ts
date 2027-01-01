@@ -24,6 +24,8 @@ function dieFrom(signal: NodeJS.Signals): void {
 /**
  * From here on a signal prints one line and ends the process. Anything else that listens for it decides by itself: the command
  * that `run` started, the full-screen list, a promote that first finishes. Returns what ends this.
+ *
+ * Each listener knows its signal by itself, as one can be emitted without its name.
  */
 export function sayWhenStopped(io: Io, end = dieFrom): () => void {
   const listeners = new Map<NodeJS.Signals, () => void>();

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { NoneAdapter } from "./adapters/none";
 import { FakePg } from "./testing/fake-pg";
 import type { NamingConfig } from "./worktree-naming";
-import { dropUnfinishedCopies, listUnfinishedCopies, type WorktreeOpsContext } from "./worktree-ops";
+import { dropUnfinishedCopy, listUnfinishedCopies, type WorktreeOpsContext } from "./worktree-ops";
 
 const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "app_dev", devDbPrefix: "app_dev_wt_", snapshotDbName: "app_snap" };
 const STAGING = ["app_snap_next", "app_snap_next_base", "app_snap_next_bak"];
@@ -75,14 +75,22 @@ describe("listUnfinishedCopies", () => {
   });
 });
 
-describe("dropUnfinishedCopies", () => {
-  it("drops the named ones that are there, each under the lock that a copy to that name takes", async () => {
+describe("dropUnfinishedCopy", () => {
+  it("drops the named one when it is there, under the lock that a copy to that name takes", async () => {
     const { ctx, drops, locks, pg } = setup(["app_snap", "app_snap_next", "app_snap_next_bak", "app_dev_wt_x"]);
 
     // Not the base, the snapshot or a branch's, whatever is asked: only a staging name.
     const names = ["app_snap_next", "app_snap_next_base", "app_snap_next_bak", "app_dev", "app_snap", "app_dev_wt_x"];
 
-    expect(await dropUnfinishedCopies(ctx, names)).toEqual(["app_snap_next", "app_snap_next_bak"]);
+    const dropped: string[] = [];
+
+    for (const name of names) {
+      if (await dropUnfinishedCopy(ctx, name)) {
+        dropped.push(name);
+      }
+    }
+
+    expect(dropped).toEqual(["app_snap_next", "app_snap_next_bak"]);
 
     expect(drops()).toEqual([
       'DROP DATABASE IF EXISTS "app_snap_next" WITH (FORCE);',
@@ -96,7 +104,7 @@ describe("dropUnfinishedCopies", () => {
   it("drops nothing that was not named", async () => {
     const { ctx, drops } = setup(STAGING);
 
-    expect(await dropUnfinishedCopies(ctx, ["app_snap_next_base"])).toEqual(["app_snap_next_base"]);
+    expect(await dropUnfinishedCopy(ctx, "app_snap_next_base")).toBe(true);
     expect(drops()).toEqual(['DROP DATABASE IF EXISTS "app_snap_next_base" WITH (FORCE);']);
   });
 
@@ -113,8 +121,8 @@ describe("dropUnfinishedCopies", () => {
     const events: string[] = [];
 
     expect(
-      await dropUnfinishedCopies({ ...ctx, onEvent: (event) => events.push(`${event.type} ${event.data}`), withLock }, STAGING)
-    ).toEqual([]);
+      await dropUnfinishedCopy({ ...ctx, onEvent: (event) => events.push(`${event.type} ${event.data}`), withLock }, "app_snap_next")
+    ).toBe(false);
 
     expect(drops()).toEqual([]);
     expect(events[0]).toBe("step:start wait for another branchkit to finish with app_snap");
@@ -123,7 +131,7 @@ describe("dropUnfinishedCopies", () => {
   it("refuses where a staging name is one of the project's own", async () => {
     const { ctx, drops } = setup(["app_snap_next"], { baseDbName: "app_snap_next" });
 
-    await expect(dropUnfinishedCopies(ctx, ["app_snap_next"])).rejects.toThrow("collides with this project's database naming");
+    await expect(dropUnfinishedCopy(ctx, "app_snap_next")).rejects.toThrow("collides with this project's database naming");
     expect(drops()).toEqual([]);
   });
 });

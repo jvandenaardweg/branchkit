@@ -374,8 +374,10 @@ suite("prune against a real Postgres", () => {
     const line = /^Unfinished: shop_snapshot_next \([\d.]+ MB\), left by a stopped command\. `branchkit prune` drops it\.$/m;
     const listOf = async (): Promise<string> => (await cli(["ls", "--worktree", repo])).out;
 
-    expect(await listOf()).toMatch(line);
-    expect(await listOf()).toMatch(/ {2}· {2}4 databases {2}· /);
+    const list = await listOf();
+
+    expect(list).toMatch(line);
+    expect(list).toMatch(/ {2}· {2}4 databases {2}· /);
 
     // As a command does while it copies: it holds the lock of the snapshot on a connection of its own.
     const copying = new Client({ connectionString: uriFor("postgres") });
@@ -385,8 +387,10 @@ suite("prune against a real Postgres", () => {
 
     try {
       expect((await prune("--dry-run")).unfinished).toEqual([]);
-      expect(await listOf()).not.toMatch(line);
-      expect(await listOf()).toMatch(/ {2}· {2}3 databases {2}· /);
+      const during = await listOf();
+
+      expect(during).not.toMatch(line);
+      expect(during).toMatch(/ {2}· {2}3 databases {2}· /);
     } finally {
       await copying.end();
     }

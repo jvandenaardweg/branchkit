@@ -7,9 +7,6 @@ import { emitKeypressEvents } from "node:readline";
 import { copyToClipboard } from "./clipboard";
 import type { Io } from "./io";
 
-/** What ends the process from outside. */
-const KILLS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-
 /** One keypress, as node:readline reports it; `resize` is synthesized when the terminal changes size. */
 export interface Key {
   ctrl?: boolean;
@@ -54,13 +51,10 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
     stdout.write(inline ? "\u001B[?25h" : "\u001B[?25h\u001B[?1049l");
   };
 
-  /** How many listened for each signal before this did. Those leave the signal to this: see `sayWhenStopped`. */
-  const before = new Map<string, number>();
-
   // Nor must a kill, which ends the process without its exit event. What came to wait for the signal after this decides
-  // itself when to end: a promote first finishes.
+  // itself when to end: a promote first finishes. What listened before leaves the signal to this: see `sayWhenStopped`.
   const onKill = (signal: NodeJS.Signals): void => {
-    if (process.listenerCount(signal) === (before.get(signal) as number) + 1) {
+    if (process.listeners(signal).at(-1) === onKill) {
       process.exit(128 + constants.signals[signal]);
     }
   };
@@ -75,12 +69,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       stdin.on("keypress", onKeypress);
       stdout.on("resize", onResize);
       process.once("exit", restore);
-
-      for (const signal of KILLS) {
-        before.set(signal, process.listenerCount(signal));
-        process.on(signal, onKill);
-      }
-
+      process.on("SIGINT", onKill).on("SIGTERM", onKill).on("SIGHUP", onKill);
       stdin.resume();
       stdout.write(inline ? "\u001B[?25l" : "\u001B[?1049h\u001B[?25l");
     },
@@ -88,11 +77,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       stdin.off("keypress", onKeypress);
       stdout.off("resize", onResize);
       process.off("exit", restore);
-
-      for (const signal of KILLS) {
-        process.off(signal, onKill);
-      }
-
+      process.off("SIGINT", onKill).off("SIGTERM", onKill).off("SIGHUP", onKill);
       stdin.setRawMode(false);
       stdin.pause();
       restore();
