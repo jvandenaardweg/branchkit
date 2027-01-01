@@ -24,14 +24,36 @@ export function loadingLine(what: string, startedAt: number, now: number): strin
   return `${spinner} ${what === "" ? elapsed : `${what}  ·  ${elapsed}`}`;
 }
 
+/** How long a step goes on before a line says so, and again after that, where nothing can move. */
+const WAITING_MS = 10_000;
+
+/** `  table 12 of 64: orders  ·  20s`, under the line of its step. `what` is empty when how far it is isn't known. */
+export const waitingLine = (what: string, startedAt: number, now: number): string =>
+  `  ${what === "" ? "still going" : what}  ·  ${formatElapsed(now - startedAt)}`;
+
+/** What `Io.waiting` is where the lines go through `print`. */
+export function waitingLines(print: (line: string) => void): NonNullable<Io["waiting"]> {
+  let ticker: ReturnType<typeof setInterval> | undefined;
+
+  return (what) => {
+    clearInterval(ticker);
+    const startedAt = Date.now();
+
+    ticker = what === null ? undefined : setInterval(() => print(waitingLine(what(), startedAt, Date.now())), WAITING_MS);
+  };
+}
+
+/** Shows `what` until null takes it away: as a line that moves on a terminal, elsewhere as a line every ten seconds. */
+export const busy = (io: Io, what: (() => string) | null): void => (io.loading ?? io.waiting)?.(what);
+
 /** `work`, with a line that moves while it goes on and is gone after it. */
 export async function moving<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
-  io.loading?.(() => what);
+  busy(io, () => what);
 
   try {
     return await work();
   } finally {
-    io.loading?.(null);
+    busy(io, null);
   }
 }
 

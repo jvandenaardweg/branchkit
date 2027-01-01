@@ -439,6 +439,20 @@ describe("on the terminal that it is started from", () => {
     expect(seen()).toEqual({ color: false, columns: 120, interactive: true, moves: true });
   });
 
+  it("says on stderr that something is still going, also where that is no terminal", () => {
+    vi.useFakeTimers({ now: 0 });
+    tty = fakeTty({ terminals: [] });
+    const { loading, waiting } = defaultIo();
+
+    waiting?.(() => "table 2 of 3: orders");
+    vi.advanceTimersByTime(10_000);
+    waiting?.(null);
+    vi.advanceTimersByTime(10_000);
+    vi.useRealTimers();
+
+    expect({ moves: loading !== undefined, written: tty.written() }).toEqual({ moves: false, written: "  table 2 of 3: orders  ·  10s\n" });
+  });
+
   it("has a color for what is wrong where that ends up on a terminal, also when the result goes to a file", () => {
     const seen = (terminals?: Array<"stderr" | "stdin" | "stdout">): string => {
       tty = fakeTty({ terminals });

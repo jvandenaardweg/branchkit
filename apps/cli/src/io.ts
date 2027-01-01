@@ -7,6 +7,7 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 
 import type { RepoPlace } from "./context";
 import { applyEvent, howFar, startActivity } from "./output/activity";
+import { busy } from "./output/loading";
 import { resultText } from "./output/result-text";
 import { painter } from "./output/text-width";
 
@@ -33,6 +34,8 @@ export interface Io {
   out(line: string): void;
   /** Keep a moving line under what was printed last, with what this returns, until null takes it away. Only when all output goes to a terminal. */
   loading?(what: (() => string) | null): void;
+  /** Where nothing can move: print what this returns every ten seconds, with how long it has been, until null ends that. */
+  waiting?(what: (() => string) | null): void;
 }
 
 export interface Globals {
@@ -54,20 +57,22 @@ export const folderOf = ({ worktree }: { worktree?: string }): string => resolve
 export const silent: OnEvent = () => undefined;
 
 /**
- * Progress on stderr: one line per step, on a terminal with a moving one under it, plus warnings — core's
- * detail log lines stay quiet.
+ * Progress on stderr: one line per step, on a terminal with a moving one under it and elsewhere with a line every ten
+ * seconds, plus warnings — core's detail log lines stay quiet.
  */
 export function progress(io: Io): OnEvent {
   const activity = startActivity("", 0);
+  // A bar is for a line that is drawn over.
+  const withBar = io.loading !== undefined;
 
   return (event) => {
     applyEvent(activity, event);
 
     if (event.type === "step:start") {
       io.err(`→ ${event.data}`);
-      io.loading?.(() => howFar(activity));
+      busy(io, () => howFar(activity, withBar));
     } else if (event.type === "step:done") {
-      io.loading?.(null);
+      busy(io, null);
     } else if (event.type === "error" || event.data === activity.toolError || /^(?:warning|note):/.test(event.data)) {
       io.err(event.data);
     }
