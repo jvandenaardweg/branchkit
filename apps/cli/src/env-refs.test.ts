@@ -390,14 +390,22 @@ describe("redirecting a worktree's env files", () => {
   it("keeps the quotes of a setting, and takes along the variable that it is made from", async () => {
     // eslint-disable-next-line no-template-curly-in-string
     const made = 'ME=me\r\nDB_HOST=localhost\r\nDB_USERNAME=$DB_OWNER\r\nDB_OWNER="${ME}"\r\n';
-    const main = checkout({ ".env": `${made}DB_PASSWORD='p w#$1'\r\nDB_DATABASE=shop\r\nOTHER=1\r\n` });
+    const main = checkout({ ".env": `${made}DB_PASSWORD='p w#$x'\r\nDB_DATABASE=shop\r\nOTHER=1\r\n` });
     const root = checkout({});
 
     await redirect(root, main);
 
     expect(read(root, ".env")).toBe(
-      `DB_DATABASE=${BRANCH}\nME=me\nDB_HOST=localhost\nDB_USERNAME=$DB_OWNER\nDB_OWNER="\${ME}"\nDB_PASSWORD='p w#$1'\n`
+      `DB_DATABASE=${BRANCH}\nME=me\nDB_HOST=localhost\nDB_USERNAME=$DB_OWNER\nDB_OWNER="\${ME}"\nDB_PASSWORD='p w#$x'\n`
     );
+  });
+
+  it("takes the settings of a file with a name of its own from that file alone", async () => {
+    const docker = "DB_HOST=localhost\nDB_USERNAME=docker\nDB_DATABASE=shop\n";
+    const root = checkout({});
+
+    await redirect(root, checkout({ ".env": "DB_USERNAME=me\nDB_PASSWORD=pw\n", ".env.docker": docker }));
+    expect(read(root, ".env.local")).toBe(`DB_DATABASE=${BRANCH}\nDB_HOST=localhost\nDB_USERNAME=docker\n`);
   });
 
   it("doesn't take a file for tests or another mode for the app's settings", async () => {
