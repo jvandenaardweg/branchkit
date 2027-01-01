@@ -15,7 +15,7 @@ import type { MergeOptions } from "./commands/merge";
 import type { UninstallOptions } from "./commands/uninstall";
 import { commandPage, helpList } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
-import { movingLine } from "./output/loading";
+import { busy, movingLine, waitingLines } from "./output/loading";
 import { isYes, yesNoText } from "./output/question";
 import { messageText } from "./output/result-text";
 import { painter } from "./output/text-width";
@@ -175,6 +175,7 @@ export function defaultIo({ plain = false } = {}): Io {
     // Both: a pager or a file gets the result, and the line would run through the pager's screen.
     loading: process.stdout.isTTY && process.stderr.isTTY ? moving.show : undefined,
     out: (line) => printOn(process.stdout, line),
+    waiting: waitingLines((line) => printOn(process.stderr, line)),
   };
 }
 
@@ -758,7 +759,7 @@ export async function runCli(typed: string[], given: Io = defaultIo({ plain: wan
     return 0;
   } catch (error) {
     // The step that failed never says that it is done.
-    io.loading?.(null);
+    busy(io, null);
     const code = await explain(error);
 
     if (code !== 0) {

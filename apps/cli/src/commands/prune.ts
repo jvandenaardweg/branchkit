@@ -22,6 +22,7 @@ import {
 } from "../actions/left-over";
 import { withContext } from "../context";
 import { confirmed, type Globals, type Io, print, progress } from "../io";
+import { busy } from "../output/loading";
 import { escaped, formatAge, leftBehindText, plural, quoted, tilde } from "../output/text";
 import { table } from "../output/text-width";
 
@@ -189,7 +190,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     let current = "";
 
     io.err(`→ drop ${count(orphans)}`);
-    io.loading?.(() => current);
+    busy(io, () => current);
 
     for (const [index, db] of found.orphans.entries()) {
       current = `${index + 1} of ${orphans.length}: ${escaped(db.name)}`;
@@ -206,7 +207,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
       }
     }
 
-    io.loading?.(null);
+    busy(io, null);
 
     const human = [
       `dropped ${count(dropped)}`,

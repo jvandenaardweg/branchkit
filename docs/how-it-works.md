@@ -49,6 +49,16 @@ The last one is slower because Postgres can't copy a database that is in use. Br
 `pg_dump` and writes it to a new database. Your app can go on in the meantime. This is only needed for the first copy, and
 [in a few other cases](#when-the-snapshot-needs-a-full-copy).
 
+While a step takes long, a line under it shows for how long it has been going, and how far a copy is. In a terminal that line
+moves. In a script, in CI or for a coding agent, nothing can draw over a line, so Branchkit prints it every ten seconds:
+
+```text
+→ refresh shop_snapshot from shop_dev (full copy)
+  988.0 MB / ~1.9 GB (53%)  ·  10s
+```
+
+Where Branchkit can't tell how far a step is, the line says `still going`.
+
 How much room a copy takes depends on your disk. On Postgres 18 and later, with a disk that can share files between copies
 (APFS, XFS or Btrfs), a copy takes no extra room at first, and grows with what you change. Elsewhere every branch has a full
 copy, so the time and the room grow with your database.
