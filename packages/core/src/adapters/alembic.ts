@@ -101,6 +101,9 @@ const readMigration = (dir: string, name: string): Promise<AlembicMigration | nu
 const namesIn = (files: string[]): string[] =>
   files.filter((file) => file.endsWith(".py") && file !== "__init__.py" && isSafeMigrationName(file)).map((file) => file.slice(0, -3));
 
+/** The same among `entries` of a folder on disk. */
+const fileNames = (entries: DirEntry[]): string[] => namesIn(entries.flatMap(({ isDirectory, name }) => (isDirectory ? [] : [name])));
+
 const byRevision = (graph: AlembicMigration[]): Map<string, AlembicMigration> =>
   // The first with a revision counts: that of the checkout that was asked for first.
   new Map(graph.toReversed().map((migration) => [migration.revision, migration]));
@@ -148,13 +151,24 @@ const isAlembicDir = (_name: string, entries: DirEntry[]): boolean =>
   entries.some(({ isDirectory, name }) => !isDirectory && name === ALEMBIC_TEMPLATE) &&
   entries.some(({ isDirectory, name }) => isDirectory && name === "versions");
 
+/** `list` without a folder `versions` that has no migration right in it: those in folders below it are not read. */
+const withMigrations =
+  (list: ListDirEntries): ListDirEntries =>
+  async (path) => {
+    const entries = await list(path);
+
+    return !isAlembicDir("", entries) || fileNames(await list(join(path, "versions"))).length > 0
+      ? entries
+      : entries.filter(({ name }) => name !== "versions");
+  };
+
 /** Search a repo for Alembic's folder (`alembic`, `migrations` of Flask-Migrate, `backend/app/alembic`, …); null when it has none. */
 export const findAlembicPath = (repoDir: string, list: ListDirEntries = readDirEntries, isListed = false): Promise<string | null> =>
-  findRepoDir(repoDir, list, isAlembicDir, isListed);
+  findRepoDir(repoDir, withMigrations(list), isAlembicDir, isListed);
 
 /** The migrations in `dir`, which is the folder `versions`. */
 async function readVersions(dir: string): Promise<AlembicMigration[]> {
-  const names = namesIn((await readDirEntries(dir)).flatMap(({ isDirectory, name }) => (isDirectory ? [] : [name])));
+  const names = fileNames(await readDirEntries(dir));
   const migrations = await Promise.all(names.map((name) => readMigration(dir, name)));
 
   return migrations.filter((migration) => migration !== null);

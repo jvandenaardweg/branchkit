@@ -52,7 +52,8 @@ describe("the package of a migrations folder", () => {
       "one/alembic/script.py.mako": "",
       "one/poetry.lock": "",
       "one/pyproject.toml": "",
-      "site/migrations/alembic.ini": "",
+      "own/alembic/alembic.ini": "[alembic]\nscript_location = %(here)s\n",
+      "site/migrations/alembic.ini": "# script_location = x\n",
       "site/pyproject.toml": "",
     });
 
@@ -63,6 +64,7 @@ describe("the package of a migrations folder", () => {
     expect(of("none/alembic")).toEqual(["alembic upgrade head", "none"]);
     // Flask-Migrate has its config in the folder itself, and runs where the app is.
     expect(of("site/migrations")).toEqual(["flask db upgrade", "site"]);
+    expect(of("own/alembic")).toEqual(["alembic upgrade head", "own/alembic"]);
 
     expect(alembicConfigs(root, "api/app/alembic")).toEqual(["api/alembic.ini", "api/pyproject.toml"]);
     expect(alembicConfigs(root, "site/migrations")).toEqual(["site/migrations/alembic.ini"]);

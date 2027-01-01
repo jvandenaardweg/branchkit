@@ -94,6 +94,9 @@ describe("findAlembicPath", () => {
     const root = await repo({});
 
     expect(await findAlembicPath(root)).toBeNull();
+    // Migrations in a folder below it are not read.
+    await writeFiles(root, { "alembic/versions/2026/aa.py": FILES[INIT], "alembic/versions/__init__.py": "" });
+    expect(await findAlembicPath(root)).toBeNull();
     await writeFiles(root, { "other/versions/aa.py": "", "versions/script.py.mako/file": "" });
     expect(await findAlembicPath(root)).toBeNull();
   });

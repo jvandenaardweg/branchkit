@@ -185,6 +185,8 @@ describe("detectMigration", () => {
       mkdirSync(join(root, "app", "alembic", "versions"), { recursive: true });
       expect(await detectMigration(root)).toEqual({ type: "none" });
       writeFileSync(join(root, "app", "alembic", "script.py.mako"), "");
+      expect(await detectMigration(root)).toEqual({ type: "none" });
+      writeFileSync(join(root, "app", "alembic", "versions", "27594b0185f6_init.py"), "");
       const found = { command: "alembic upgrade head", migrationsPath: "app/alembic", type: "alembic" } as const;
 
       expect(migrationToolName(found)).toBe("Alembic");

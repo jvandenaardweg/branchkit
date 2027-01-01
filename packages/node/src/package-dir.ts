@@ -1,5 +1,5 @@
 /** Which package of a project a folder with migrations belongs to. The folders here are relative to the checkout, which is ".". */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 
 /** `folder` and the folders above it that are in the checkout at `root`, that one last. */
@@ -21,7 +21,7 @@ export function packageDir(root: string, folder: string): string {
   return nearestWith(root, folder, "package.json") ?? ".";
 }
 
-/** The config of Alembic. Flask-Migrate has one too, in the folder with the migrations itself, and only its own command knows that. */
+/** The config of Alembic. It can be in the folder with the migrations itself. */
 export const ALEMBIC_CONFIG = "alembic.ini";
 
 /** What starts a program of a Python project, by the lock file that the project has. */
@@ -32,8 +32,11 @@ const PYTHON_RUNNERS = [
   ["Pipfile.lock", "pipenv run "],
 ];
 
-/** Whether Flask-Migrate made the migrations in `folder`. */
-const isFlask = (root: string, folder: string): boolean => existsSync(join(root, folder, ALEMBIC_CONFIG));
+const hasOwnConfig = (root: string, folder: string): boolean => existsSync(join(root, folder, ALEMBIC_CONFIG));
+
+/** Whether Flask-Migrate made the migrations in `folder`. Its config doesn't say where those are, which only its own command can do without. */
+const isFlask = (root: string, folder: string): boolean =>
+  hasOwnConfig(root, folder) && !/^script_location\s*=/m.test(readFileSync(join(root, folder, ALEMBIC_CONFIG), "utf8"));
 
 /** The files that can have Alembic's settings for the migrations in `folder`. */
 export const alembicConfigs = (root: string, folder: string): string[] =>
@@ -56,6 +59,10 @@ function alembicDir(root: string, folder: string): string {
 
   if (isFlask(root, folder)) {
     return beside;
+  }
+
+  if (hasOwnConfig(root, folder)) {
+    return folder;
   }
 
   return nearestWith(root, above, ALEMBIC_CONFIG) ?? nearestWith(root, above, "pyproject.toml") ?? beside;

@@ -154,9 +154,10 @@ another one, you don't have to tell Branchkit. It finds the table by the migrati
 
 ### Where your migrations are
 
-Branchkit looks for a folder with a `script.py.mako` and a folder `versions`, which `alembic init` and `flask db init` make. It reads
-the files in `versions` itself. If your config has more folders with `version_locations` or `recursive_version_locations`, Branchkit
-doesn't read those, and `promote` refuses. Use `merge` instead.
+Branchkit looks for a folder with a `script.py.mako` and a folder `versions`, which `alembic init` and `flask db init` make, and needs
+at least one migration in `versions` itself. If your config has more folders with `version_locations` or
+`recursive_version_locations`, Branchkit doesn't read those, and `promote` refuses. Use `merge` instead. When all migrations are in
+such a folder, Branchkit doesn't see that you use Alembic, and `promote` only warns.
 
 If your project has more than one folder with migrations, also of another tool, [the same goes as for Prisma and
 Drizzle](prisma-and-drizzle.md#several-folders-with-migrations).
