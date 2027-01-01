@@ -92,7 +92,7 @@ claude --worktree fix-tax
 
 In the Codex app, choose **Worktree** when you start a chat.
 
-Git leaves `.env` out of a new worktree, and `branchkit new` only adds the address of the database, not your other settings.
+Git leaves `.env` out of a new worktree, and `branchkit new` only adds the settings for the database, not the rest.
 The article [how to set up a git worktree](https://branchkit.dev/blog/set-up-git-worktree) has a setup script that copies the
 file, and shows how to let your agents run it by themselves.
 
