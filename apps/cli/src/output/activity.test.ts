@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyEvent, busyLines, failureText, progressBar, startActivity } from "./activity";
+import { applyEvent, busyLines, failureText, howFar, progressBar, startActivity } from "./activity";
 
 describe("activity", () => {
   const T0 = Date.parse("2026-12-15T12:00:00Z");
@@ -16,6 +16,9 @@ describe("activity", () => {
     expect(busyLines([activity], T0 + 72_000)).toEqual([
       `⠋ refresh shop_snapshot (pg_dump | pg_restore)  ${"█".repeat(5)}${"░".repeat(15)} 50 MB / ~200 MB (25%)  ·  1m 12s`,
     ]);
+
+    // For a line that stays where it was printed.
+    expect(howFar(activity, false)).toBe("50 MB / ~200 MB (25%)");
   });
 
   it("marks the last step of that name as done, also one that has no name of its own", () => {

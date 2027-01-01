@@ -12,7 +12,7 @@ import {
   keyText,
   NO_DIFFERENCES,
   noRowsNote,
-  NOT_COMPARED_LINE,
+  notComparedLines,
   otherLines,
   rowBlock,
   rowsBlock,
@@ -173,7 +173,7 @@ function tableSections(diff: DiffView["diff"], { color, columns, text }: Drawing
   return [
     ...(items.length > 0 ? [listed(tablesBlock(items, color, columns), (index) => ({ table: items[index] }))] : []),
     ...(others.length > 0 ? [{ entries: others.map((line) => ({ lines: [line] })) }] : []),
-    ...(items.length + others.length === 0 ? [text(`${NO_DIFFERENCES} ${NOT_COMPARED_LINE}`)] : []),
+    ...(items.length + others.length === 0 ? [text(`${NO_DIFFERENCES} ${notComparedLines(diff.notCompared).join(". ")}`)] : []),
   ];
 }
 

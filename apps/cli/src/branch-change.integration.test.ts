@@ -932,7 +932,12 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     it("the data can still come along, as after a rename by hand", async () => {
       const path = await onNext();
 
-      expect((await cli(["new", "--from", A_DB, "--worktree", path])).code).toBe(0);
+      // And the ending names that database, with no age: only the base's snapshot has one.
+      expect(await cli(["new", "--from", A_DB, "--worktree", path])).toMatchObject({
+        code: 0,
+        out: expect.stringContaining(`created shop_dev_next\n  a copy of ${A_DB}\n`),
+      });
+
       expect(await isMarked("shop_dev_next")).toBe(true);
     }, 60_000);
 

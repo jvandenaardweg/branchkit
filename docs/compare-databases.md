@@ -106,11 +106,13 @@ the migrations.
 
 ### What it doesn't compare
 
-- Views, functions, triggers, sequences, partitions, collations and row level security.
+- Views, materialized views, functions, triggers, sequences, partitions, collations and row level security.
+- Large objects.
 - The order of an enum's values.
 - A second index that is the same as another.
 
-The output ends with a line about the main ones, so that you don't take "No differences" for more than it is.
+The output ends with a line about the main ones, so that you don't take "No differences" for more than it is. A second
+line names materialized views and large objects when one of the two databases has them.
 
 ### Tables where it only counts
 

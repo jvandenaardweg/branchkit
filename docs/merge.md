@@ -358,6 +358,10 @@ this branch brought in. `branchkit sync` then asks about each of those rows, so 
 ### What it can't merge
 
 - Large objects.
+- Materialized views. A merge doesn't refresh them, so they show the data from before it. A warning says so.
+- A sequence that no column takes its numbers from, such as one that your code asks for the next invoice number. Your dev
+  database keeps its own, so it can give out a number that a merged row already has. A warning names each such sequence
+  that the branch took a number from.
 - A few kinds of tables, such as one with a trigger that is set to always run. It names the table, and `--skip` leaves it
   out.
 - A table that may be [where Drizzle notes your migrations](prisma-and-drizzle.md#another-table-for-drizzles-migrations), when
@@ -372,4 +376,5 @@ until you take `merge` out of `.git/branchkit.json`.
 
 ### In a script
 
-Scripts and agents can use [`--json`](json-output.md#merge-and-sync).
+Scripts and agents can use [`--json`](json-output.md#merge-and-sync). The [exit code](json-output.md#when-something-goes-wrong)
+says when rows did not come over, or a conflict is open.

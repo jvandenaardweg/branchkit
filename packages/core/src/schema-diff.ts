@@ -66,10 +66,15 @@ export interface SchemaDiff {
   tables: TableSchemaDiff[];
 }
 
+/** What a database can have that no comparison looks at, and that is worth a word when it is there. */
+export type Uncompared = "large objects" | "materialized views";
+
 export interface SchemaDiffResult {
   diff: SchemaDiff;
   /** Every table either side has, differing or not. */
   tables: DataDiffTableRef[];
+  /** Which of those one of the two sides has, in the order of the alphabet. */
+  uncompared: Uncompared[];
 }
 
 type Constraint = Pick<ConstraintDiff, "columns" | "definition">;
@@ -85,6 +90,7 @@ interface TableShape {
 interface SchemaShape {
   enums: Map<string, { name: string; schema: string; values: string[] }>;
   tables: Map<string, TableShape>;
+  uncompared: Uncompared[];
 }
 
 const COLUMNS_SQL = `
@@ -136,6 +142,11 @@ WHERE ${USER_SCHEMA}
 GROUP BY n.nspname, t.typname
 ORDER BY n.nspname, t.typname`;
 
+// A row for each kind that is there.
+const UNCOMPARED_SQL = `
+SELECT 'large objects' AS kind WHERE EXISTS (SELECT FROM pg_largeobject_metadata)
+UNION ALL SELECT 'materialized views' WHERE EXISTS (SELECT FROM pg_matviews)`;
+
 async function readSchema(client: SqlClient): Promise<SchemaShape> {
   // How Postgres writes a definition depends on the session, and a clone does not get the settings of the database it is made from.
   await pinSession(client);
@@ -178,7 +189,13 @@ async function readSchema(client: SqlClient): Promise<SchemaShape> {
 
   const enums = await client.query<{ name: string; schema: string; values: string[] }>(ENUMS_SQL);
 
-  return { enums: new Map(enums.rows.map((row) => [tableKey({ schema: row.schema, table: row.name }), row])), tables };
+  const uncompared = await client.query<{ kind: Uncompared }>(UNCOMPARED_SQL);
+
+  return {
+    enums: new Map(enums.rows.map((row) => [tableKey({ schema: row.schema, table: row.name }), row])),
+    tables,
+    uncompared: uncompared.rows.map(({ kind }) => kind),
+  };
 }
 
 const sameColumn = (a: ColumnShape, b: ColumnShape): boolean => a.type === b.type && a.notNull === b.notNull && a.default === b.default;
@@ -219,12 +236,11 @@ function changeOf(base: unknown, branch: unknown): SchemaChange {
   return branch === undefined ? "removed" : "changed";
 }
 
-/** The union of both sides' keys, sorted as the catalog queries sort: by schema, then name. */
-const unionKeys = (base: Map<string, unknown>, branch: Map<string, unknown>): string[] =>
-  [...new Set([...base.keys(), ...branch.keys()])].sort();
+/** What either side has, each once and sorted: for keys, that is as the catalog queries sort, by schema and then name. */
+const union = <T extends string>(base: Iterable<T>, branch: Iterable<T>): T[] => [...new Set([...base, ...branch])].sort();
 
 function diffSchemas(base: SchemaShape, branch: SchemaShape): SchemaDiff {
-  const tables = unionKeys(base.tables, branch.tables).flatMap((key): TableSchemaDiff[] => {
+  const tables = union(base.tables.keys(), branch.tables.keys()).flatMap((key): TableSchemaDiff[] => {
     const before = base.tables.get(key);
     const after = branch.tables.get(key);
     const { ref } = (after ?? before) as TableShape;
@@ -237,7 +253,7 @@ function diffSchemas(base: SchemaShape, branch: SchemaShape): SchemaDiff {
       : [{ change: changeOf(before, after), columns, constraints, indexes, ref }];
   });
 
-  const enums = unionKeys(base.enums, branch.enums).flatMap((key): EnumDiff[] => {
+  const enums = union(base.enums.keys(), branch.enums.keys()).flatMap((key): EnumDiff[] => {
     const before = base.enums.get(key);
     const after = branch.enums.get(key);
     const valuesOnlyInBase = missingFrom(after?.values ?? [], before?.values ?? []);
@@ -259,5 +275,9 @@ export async function computeSchemaDiff(connector: PgConnector, baseDb: string, 
   const [base, branch] = await Promise.all([connector.withClient(baseDb, readSchema), connector.withClient(branchDb, readSchema)]);
   const tables = new Map([...base.tables, ...branch.tables]);
 
-  return { diff: diffSchemas(base, branch), tables: [...tables.values()].map((table) => table.ref) };
+  return {
+    diff: diffSchemas(base, branch),
+    tables: [...tables.values()].map((table) => table.ref),
+    uncompared: union(base.uncompared, branch.uncompared),
+  };
 }

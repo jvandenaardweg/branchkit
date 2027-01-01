@@ -24,6 +24,7 @@ import {
 import { dropUnfinished, lookForUnfinished, type Unfinished } from "../actions/unfinished";
 import { withContext } from "../context";
 import { confirmed, type Globals, type Io, print, progress } from "../io";
+import { busy } from "../output/loading";
 import { escaped, formatAge, leftBehindText, plural, quoted, tilde } from "../output/text";
 import { table } from "../output/text-width";
 import { unfinishedCount, unfinishedLines } from "../output/unfinished-lines";
@@ -215,7 +216,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     ];
 
     io.err(`→ drop ${countAll(orphans, unfinished)}`);
-    io.loading?.(() => current);
+    busy(io, () => current);
 
     for (const [index, { drop, name }] of drops.entries()) {
       current = `${index + 1} of ${drops.length}: ${escaped(name)}`;
@@ -232,7 +233,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
       }
     }
 
-    io.loading?.(null);
+    busy(io, null);
 
     const human = [
       `dropped ${count(dropped)}`,
