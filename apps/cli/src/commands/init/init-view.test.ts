@@ -161,7 +161,7 @@ describe("names from the files of a project", () => {
       {
         ...summary,
         alsoRedirected: { files: [name], keys: [name] },
-        base: { ...base, file: name, name, problem: name, server: name },
+        base: { ...base, from: name, name, problem: name, server: name },
         envFile: name,
         project: name,
       },

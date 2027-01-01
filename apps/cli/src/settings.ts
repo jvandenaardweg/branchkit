@@ -236,6 +236,9 @@ function envKeyProblem(value: unknown): string | null {
     : `is ${value}, which has no word such as URL or DATABASE in it. Everyone can set such a variable for themselves, with \`branchkit init --env-key\``;
 }
 
+/** Whether `key` can be the variable without somebody here choosing it, as when the project's file names it. */
+export const isConnectionKey = (key: string): boolean => envKeyProblem(key) === null;
+
 /** What can be in the project's file, each with why a value of it can't be used, or null when it can. */
 const PROJECT_SETTINGS: Record<keyof ProjectSettings, (value: unknown) => string | null> = {
   envFile: pathProblem,

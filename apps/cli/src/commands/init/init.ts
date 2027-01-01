@@ -124,7 +124,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     ({ agents, built, ignored, moved } = done);
   } else {
     if (setup.draft.base === null) {
-      await refuseSeveralBases(setup.mainWorktreeRoot, setup.draft.envKey);
+      await refuseSeveralBases(setup.mainWorktreeRoot, setup.draft.envKey, true);
 
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database", {
         code: "NO_CONNECTION_STRING",
@@ -132,7 +132,9 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     }
 
     if (setup.draft.base.problem !== null) {
-      throw new RefusalError(setup.draft.base.problem, { code: setup.draft.base.code });
+      throw new RefusalError([setup.draft.base.problem, ...setup.found("The database is from")].join("\n"), {
+        code: setup.draft.base.code,
+      });
     }
 
     const envProblem = await setup.envProblem();
@@ -176,8 +178,8 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   };
 
   const lines = [
-    // The guided setup has drawn where it was saved.
-    ...(guided ? [] : [`Saved for this repo in ${setup.path}`]),
+    // The guided setup has drawn what it found, and where it was saved.
+    ...(guided ? [] : [...setup.found(`The base is ${setup.baseName}, found by`), `Saved for this repo in ${setup.path}`]),
     ...(built ? [`Built the first snapshot, ${setup.snapshotName()}`] : []),
     ...(left ? [`Left behind, of ${setup.savedBase}: ${left}. They stay on the server, but Branchkit no longer lists them.`] : []),
     ...(agents?.skill ? [`Installed the agent skill, ${agents.skill}`] : []),

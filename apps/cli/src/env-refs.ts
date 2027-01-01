@@ -4,6 +4,9 @@
  * one. Covers URLs (`DIRECT_URL`, `jdbc:postgresql://…`) and separate parts (`PGDATABASE`,
  * `DB_NAME` beside a `DB_HOST`), in every package of a monorepo. A setting that names
  * another database (`shop_test`) or another server is never touched.
+ *
+ * For `init`, `connectionsIn` goes the other way: it finds the databases that the files say in full how to reach, before
+ * anybody said which one is the project's.
  */
 import { existsSync, lstatSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
@@ -149,6 +152,96 @@ function parseEntries(text: string): Entry[] {
   return entries;
 }
 
+/** A variable that is only for tests, such as `TEST_DATABASE_URL`. */
+const FOR_TESTS = /(?:^|_)TEST(?:_|$)/i;
+/** A variable of another kind of database, such as `MONGO_DB_NAME`. */
+const OTHER_KIND = /MONGO|MYSQL|MARIA|MSSQL|SQLITE|REDIS/i;
+/** The parts that say what kind of database it is. */
+const KIND_PARTS = ["CONNECTION", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "CLIENT", "TYPE"];
+/** The end of a variable with a part of how to reach a database, or with its kind. What is before it says whose part it is. */
+const PART_KEY = new RegExp(`^(.*?)(HOST|PORT|USER|USERNAME|PASSWORD|PASS|${KIND_PARTS.join("|")})$`);
+
+/**
+ * What the variables of one database start with, from the one with its name: `DB_` for `DB_DATABASE`, `PG` for `PGDATABASE`.
+ * Null for a variable that names no Postgres database: another kind, or a longer word that only ends like one.
+ */
+function groupOf(key: string): string | null {
+  const before = key.match(NAME_KEY)?.[1];
+
+  return before === undefined || OTHER_KIND.test(key) || /[^_]$/.test(before)
+    ? null
+    : key.toUpperCase().replace(/(?:NAME|DATABASE|DB)$/, "");
+}
+
+/** A connection string that env files have in full. */
+interface NamedConnection {
+  /** The file that sets `key`. */
+  file: string;
+  /** False when it is put together from separate parts, such as `DB_HOST` and `DB_DATABASE`: no variable there takes a URL. */
+  isUrl: boolean;
+  /** The variable that names the database. */
+  key: string;
+  url: string;
+}
+
+/**
+ * The URL that the database `database` makes with the parts of its `group` among `entries`. Null when those are for another
+ * kind of database, or leave something to a variable or to what no URL says: a socket's folder, a password without a user.
+ */
+function urlOfParts(group: string, database: string, entries: Entry[]): string | null {
+  const parts = new Map<string, string>();
+
+  for (const { key, value } of entries) {
+    const part = key.toUpperCase().match(PART_KEY);
+
+    if (part?.[1] === group && value !== "") {
+      parts.set(part[2], value);
+    }
+  }
+
+  const { HOST: host = "localhost", PORT: port = "5432" } = Object.fromEntries(parts);
+  const user = parts.get("USER") ?? parts.get("USERNAME");
+  const password = parts.get("PASSWORD") ?? parts.get("PASS");
+
+  const unsaid = [
+    KIND_PARTS.some((name) => !/pg|postgres/i.test(parts.get(name) ?? "pg")),
+    [...parts.values()].some((value) => value.includes("$")),
+    !/^\d+$/.test(port),
+    host.startsWith("/"),
+    password !== undefined && user === undefined,
+  ];
+
+  if (unsaid.includes(true)) {
+    return null;
+  }
+
+  const login = user === undefined ? "" : `${encodeURIComponent(user)}${password === undefined ? "" : `:${encodeURIComponent(password)}`}@`;
+
+  return `postgres://${login}${host.includes(":") ? `[${host.replaceAll(/^\[|\]$/g, "")}]` : host}:${port}/${encodeURIComponent(database)}`;
+}
+
+/**
+ * The databases that the env files `files` of one folder of `root` say in full how to reach, each with the variable that names
+ * it: a Postgres URL under any name, and then separate parts. They are read as a loader reads them: `.env` first, a later file
+ * wins for each variable, and so does a later line. Not those for tests or for another mode, such as `.env.testing`, nor one that
+ * another variable decides.
+ */
+export function connectionsIn(root: string, files: string[]): NamedConnection[] {
+  const read = [".env", ...OVER_DOTENV.toReversed()].flatMap((name) => files.filter((file) => basename(file) === name));
+  const lines = read.flatMap((file) => parseEntries(readText(join(root, file))).map((entry) => ({ ...entry, file })));
+  const entries = [...new Map(lines.map((entry) => [entry.key, entry])).values()].filter(({ key }) => !FOR_TESTS.test(key));
+  const urls = entries.filter(({ value }) => /^postgres(?:ql)?:\/\//i.test(value) && namesDatabase(value) && !value.includes("$"));
+
+  const parts = entries.flatMap(({ file, key, value }) => {
+    const group = groupOf(key);
+    const url = group === null || !/^[^\s/:@$]+$/.test(value) ? null : urlOfParts(group, value, entries);
+
+    return url === null ? [] : [{ file, isUrl: false, key, url }];
+  });
+
+  return [...urls.map(({ file, key, value }) => ({ file, isUrl: true, key, url: value })), ...parts];
+}
+
 /** Whether `path` is a regular file, or a link to one. Reading a named pipe waits until something writes to it. */
 function isFile(path: string): boolean {
   try {
@@ -259,7 +352,7 @@ export const findEnvRefs = (root: string, family: LookedAt): EnvRef[] =>
  */
 export function onlyForTests(settings: ReadonlyArray<{ database: string; file?: string; key: string }>, spot: EnvSpot): Set<string> {
   const isForTests = ({ file = "", key }: { file?: string; key: string }): boolean =>
-    !(file === spot.file && key === spot.key) && (/^\.env\.test(?:\.|$)/.test(basename(file)) || /(?:^|_)TEST(?:_|$)/i.test(key));
+    !(file === spot.file && key === spot.key) && (/^\.env\.test(?:\.|$)/.test(basename(file)) || FOR_TESTS.test(key));
 
   const forApps = new Set(settings.filter((setting) => !isForTests(setting)).map(({ database }) => database));
 

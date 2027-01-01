@@ -8,7 +8,7 @@ import { messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 
-import { assertBaseUrl, type ConnectionCandidate, familyKey, savedBaseName } from "../../context";
+import { assertBaseUrl, candidatePlace, type ConnectionCandidate, familyKey, savedBaseName } from "../../context";
 import { plural, sentence, tilde } from "../../output/text";
 import { hasOwnTools } from "../../own-tools";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
@@ -40,20 +40,20 @@ async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boo
     setup.switchAccepted = familyKey(next.url);
   }
 
-  setup.draft.base = next;
+  setup.take(next);
 
   return true;
 }
 
-/** Which of the databases that the project's packages name: undefined for another one, null when the user backed out. */
-const chooseFromPackages = (screen: Screen, candidates: ConnectionCandidate[]): Promise<ConnectionCandidate | null | undefined> =>
+/** Which of the databases that the project's env files name: undefined for another one, null when the user backed out. */
+const chooseFromNamed = (screen: Screen, candidates: ConnectionCandidate[]): Promise<ConnectionCandidate | null | undefined> =>
   screen.choose<ConnectionCandidate | null | undefined>(
     "Which database do your branches start from?",
     ["The env files of this project name several."],
     [
       ...candidates.map((candidate) => ({
         label: savedBaseName(candidate.url),
-        note: `${serverLabel(candidate.url)}, from ${candidate.file}`,
+        note: `${serverLabel(candidate.url)}, from ${candidatePlace(candidate)}`,
         value: candidate,
       })),
       { label: "Another one", value: undefined },
@@ -63,10 +63,10 @@ const chooseFromPackages = (screen: Screen, candidates: ConnectionCandidate[]): 
 /** Pick a database from the server in use (a local one when nothing was found), or type a URL. False when the user backed out. */
 async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
   const { base } = setup.draft;
-  const inPackages = base === null ? await setup.inPackages() : [];
+  const named = base === null ? await setup.named() : [];
 
-  if (inPackages.length > 0) {
-    const picked = await chooseFromPackages(screen, inPackages);
+  if (named.length > 0) {
+    const picked = await chooseFromNamed(screen, named);
 
     if (picked !== undefined) {
       return picked !== null && switchBase(setup, screen, await setup.check(picked));
@@ -102,7 +102,10 @@ async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
       }
 
       if (picked !== undefined) {
-        const from = picked === base?.name && !typedServer ? { file: base.file, source: base.source } : { source: "picked" as const };
+        const from =
+          picked === base?.name && !typedServer
+            ? { file: base.file, named: base.named, source: base.source }
+            : { source: "picked" as const };
 
         if (await switchBase(setup, screen, await setup.check({ ...from, url: connectionStringForDb(server.url, picked) }))) {
           return true;
@@ -234,7 +237,9 @@ const typeEnvFile = (setup: Setup, screen: Screen): Promise<string | null> =>
 async function chooseEnvKey(setup: Setup, screen: Screen): Promise<boolean> {
   const key = await screen.input("Variable name", setup.draft.envKey, (value) => injectionProblem(null, value));
 
-  setup.draft.envKey = key ?? setup.draft.envKey;
+  if (key !== null) {
+    setup.chooseEnvKey(key);
+  }
 
   return key !== null;
 }

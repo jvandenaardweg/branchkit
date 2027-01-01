@@ -96,7 +96,7 @@ export function serverOnlyUrl(url: string): string | null {
 }
 
 /** A connection string for the base, and where it is from. */
-export type BaseSource = Pick<Base, "file" | "source" | "url">;
+export type BaseSource = Pick<Base, "file" | "named" | "source" | "url">;
 
 export interface Base {
   /** True when the string points at one of Branchkit's own copies: another source may still have the real base. */
@@ -106,6 +106,8 @@ export interface Base {
   /** The env file that names it, relative to the primary checkout. */
   file?: string;
   name: string;
+  /** The variable that names it there, when that is not the one that is set. */
+  named?: ConnectionCandidate["named"];
   problem: string | null;
   server: Server | null;
   source: ConnectionCandidate["source"] | "picked";
@@ -113,12 +115,13 @@ export interface Base {
 }
 
 /** Connect to a candidate and judge it by the rules every command applies. Never throws: what is wrong is `problem`. */
-export async function checkBase({ file, source, url }: BaseSource, allowRemote: boolean): Promise<Base> {
+export async function checkBase({ file, named, source, url }: BaseSource, allowRemote: boolean): Promise<Base> {
   const base: Base = {
     code: "BAD_BASE",
     derived: false,
     file,
     name: dbNameFromConnectionString(url) ?? "(no database)",
+    named,
     problem: null,
     server: null,
     source,
