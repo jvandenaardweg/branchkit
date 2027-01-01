@@ -18,7 +18,7 @@ import type { Client } from "pg";
 import { readShared } from "../shared-counters";
 import { freshSql, isOutdated, POINT_SQL, queryRow } from "../snapshot-sync";
 import { type Catalog, catalogDifferences, type CatalogOptions, findTable, isSameCatalog, plain, qualified, readCatalog } from "./catalog";
-import { type Change, changeOf, loadChange } from "./changes";
+import { type Change, changeOf, loadChange, type Loader } from "./changes";
 import { assertReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
 import { findLooseIds, type LooseId } from "./loose-ids";
@@ -207,9 +207,10 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
  * makes a materialized view out of date.
  */
 async function leftAsItIs(
-  sides: Record<"source" | "start" | "target", Client> & Record<"sourceDb" | "targetDb", string>
+  { source, start, target }: Loader,
+  sourceDb: string,
+  targetDb: string
 ): Promise<Record<"always" | "stale", string[]>> {
-  const { source, sourceDb, start, target, targetDb } = sides;
   const { files } = await queryRow<{ files: boolean }>(source, "SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS files");
   const { views } = await queryRow<{ views: boolean }>(target, "SELECT EXISTS (SELECT FROM pg_matviews) AS views");
 
@@ -318,7 +319,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     const isReplaced = [...(from === "base" ? loaded : catalog.tables).keys()].some((name) => replaced.has(name) && !skipped.has(name));
-    const asItIs = await leftAsItIs({ source, sourceDb, start, target, targetDb });
+    const asItIs = await leftAsItIs(loader, sourceDb, targetDb);
 
     const warnings = [
       ...[...catalog.tables.values()].flatMap(({ columns, compared, label, name }) =>

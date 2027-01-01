@@ -157,7 +157,9 @@ export const readCounters = (client: Client): Promise<Counter[]> =>
   );
 
 // The other way round of COLUMNS_SQL in ./catalog: no default takes its numbers, and it is no column's identity.
-const LOOSE_SQL = `SELECT format('%I.%I', n.nspname, c.relname) AS name, n.nspname AS schema, c.relname AS table
+// Where it is comes last, as in readCounters: asked of another session's temporary sequence, an older Postgres fails.
+const LOOSE_SQL = `SELECT format('%I.%I', n.nspname, c.relname) AS name, n.nspname AS schema, c.relname AS table,
+    pg_sequence_last_value(c.oid)::text AS last
   FROM pg_sequence q JOIN pg_class c ON c.oid = q.seqrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname !~ '^pg_' AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.refclassid = 'pg_class'::regclass
     AND ((d.classid = 'pg_attrdef'::regclass AND d.refobjid = c.oid) OR (d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'i')))
@@ -169,13 +171,10 @@ const LOOSE_SQL = `SELECT format('%I.%I', n.nspname, c.relname) AS name, n.nspna
  * now says nothing: it may have given them to rows of its own.
  */
 export async function findMoved(source: Client, start: Client): Promise<string[]> {
-  const given = async (client: Client): Promise<Map<string, string>> =>
-    new Map((await readCounters(client)).flatMap(({ last, name }) => (last === null ? [] : [[name, last]])));
+  const began = new Map<string, string | null>((await readCounters(start)).map(({ last, name }) => [name, last]));
+  const loose = await queryRows<DataDiffTableRef & Pick<Counter, "last" | "name">>(source, LOOSE_SQL);
 
-  const [now, began] = [await given(source), await given(start)];
-  const loose = await queryRows<DataDiffTableRef & { name: string }>(source, LOOSE_SQL);
-
-  return loose.filter(({ name }) => now.has(name) && now.get(name) !== began.get(name)).map(dataDiffTableName);
+  return loose.filter(({ last, name }) => last !== null && last !== began.get(name)).map(dataDiffTableName);
 }
 
 /** Moves a counter of the target past `numbers`, unless it is further on already, and returns where it was. */
