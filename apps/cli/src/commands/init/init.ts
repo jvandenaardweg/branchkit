@@ -13,7 +13,7 @@ import { plural } from "../../output/text";
 import { readSettings, settingsPath } from "../../settings";
 import { processTerminal, type Terminal } from "../../terminal";
 import { movedText, nextStep, summaryLines } from "./init-view";
-import { type AgentSetup, ignoreEnvFile, offerAgentSetup, offerMove } from "./offers";
+import { type AgentSetup, ignoreEnvFile, ignoreEnvFileUnasked, offerAgentSetup, offerMove } from "./offers";
 import { Screen, withProgress } from "./screen";
 import { Setup } from "./setup";
 import { confirmSummary, fixTools } from "./steps";
@@ -145,6 +145,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
 
     left = await setup.leftBy(setup.draft.base);
     setup.save();
+    ignored = await ignoreEnvFileUnasked(setup);
     // Nobody to ask: the worktrees' files stay as they are, and this says so. A later run has no switch to offer the move for.
     const old = await setup.oldEnvLines();
 
