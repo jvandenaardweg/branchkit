@@ -30,8 +30,8 @@ interface Side {
  * Where in `checkout` to run the command of a migration: where the config of its tool is. `dirs`: the checkouts that say that, as `checkout`
  * can lack the folder until the code is merged.
  */
-function whereToRun({ folder, name }: Lacked, checkout: string, dirs: string[], folders: MigrationFolder[]): string {
-  if (folder === undefined) {
+function whereToRun(name: string, folder: string | false | null, checkout: string, dirs: string[], folders: MigrationFolder[]): string {
+  if (!folder) {
     return `in the package of ${checkout} that ${name} comes from`;
   }
 
@@ -87,14 +87,18 @@ async function describeLacking(
   }
 
   /** The files of psql are relative to the top of the checkout. */
-  const placeOf = (one: Lacked): string => (byHand.has(one) ? `in ${checkout}` : whereToRun(one, checkout, dirs, folders));
+  const placeOf = (one: Lacked, folder: string | false | null): string =>
+    byHand.has(one) ? `in ${checkout}` : whereToRun(one.name, folder, checkout, dirs, folders);
 
   const commands = new Map(
     lacked.map((one) => {
       const command = byHand.get(one) ?? one.adapter.migrateCommand;
       // Alembic and Django only work from the folder of their config. The commands of the others are found from any.
-      const runsAnywhere = one.folder === undefined || one.adapter.commandTool === undefined;
-      const place = one.adapter === migrations && runsAnywhere ? here : placeOf(one);
+      const fromConfig = one.adapter.commandTool !== undefined;
+      // One of a package has no folder of its own.
+      const folder = one.folder ?? (fromConfig && one.adapter.migrationsRelativePath);
+      const runsAnywhere = !(folder && fromConfig);
+      const place = one.adapter === migrations && runsAnywhere ? here : placeOf(one, folder);
 
       return [`${command} ${place}`, { command, place }];
     })

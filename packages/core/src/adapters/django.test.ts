@@ -146,12 +146,14 @@ describe("the migrations of a Django project", () => {
     await writeFile(join(root, "shop/migrations/0004_x.py"), `${made(4)}    atomic = False\n`);
     expect(await adapter.listOnDiskMigrations(root)).toEqual(names.filter((name) => name !== "shop.0003_tax"));
 
-    expect(await adapter.listMigrationsOnRef(reader, root, "HEAD")).toEqual([
-      ...names.slice(0, 3),
-      expect.stringMatching(/^shop\.0004_x \(not the same file: [\da-f]{7}\)$/),
-    ]);
+    const [there, here] = [await adapter.readContents(root, { reader, ref: "HEAD" }), await adapter.readContents(root)];
 
-    expect(read).toEqual(["shop/migrations/0003_tax.py", "shop/migrations/0004_x.py"]);
+    expect(await adapter.listMigrationsOnRef(reader, root, "HEAD")).toEqual(names);
+    expect(Object.keys(there)).toEqual(names);
+    expect(there["shop.0001_initial"]).toBe(here["shop.0001_initial"]);
+    expect(there["shop.0004_x"]).not.toBe(here["shop.0004_x"]);
+
+    expect([...new Set(read)]).toEqual(["shop/migrations/0003_tax.py", "shop/migrations/0004_x.py"]);
     // One with a number counts, also when it can't be read.
     expect(await adapter.listMigrationsOnRef(reader, root, "gone")).toHaveLength(4);
   });
@@ -193,11 +195,27 @@ describe("what Django ran", () => {
 });
 
 describe("the migrations of a branch against those of main", () => {
-  const judge = async (main: Record<string, string>, branch: Record<string, string>, base: string[], own: string[]) => {
-    const [mainWorktreePath, worktree] = [await repo(main), await repo(branch)];
+  /** `primary`: what the primary checkout has, when it is on a branch of its own. */
+  const judge = async (
+    main: Record<string, string>,
+    branch: Record<string, string>,
+    base: string[],
+    own: string[],
+    primary?: Record<string, string>
+  ) => {
+    const [mainRoot, worktree] = [await repo(main), await repo(branch)];
     const context = { connector: connect({ base, own }), migrations: adapter, naming: { baseDbName: "base" } };
 
-    return readMigrationStatus(context, "own", worktree, { mainWorktreePath });
+    if (primary === undefined) {
+      return readMigrationStatus(context, "own", worktree, { mainWorktreePath: mainRoot });
+    }
+
+    const [contents, migrations] = [await adapter.readContents(mainRoot), await adapter.listOnDiskMigrations(mainRoot)];
+
+    return readMigrationStatus(context, "own", worktree, {
+      mainBranch: { contents, migrations, name: "main" },
+      mainWorktreePath: await repo(primary),
+    });
   };
 
   const AUTH = "auth.0001_initial";
@@ -226,9 +244,39 @@ describe("the migrations of a branch against those of main", () => {
     expect(await judge(own(2), own(3, "\n    # Why\n"), both, both)).toMatchObject({ state: "in_sync" });
 
     expect(await judge(own(2), own(3, "    atomic = False\n"), both, both)).toMatchObject({
-      ahead: [expect.stringContaining("shop.0002_add_price (not the same file: ")],
+      ahead: [expect.stringMatching(/^shop\.0002_add_price \(not the same file: [\da-f]{7}\)$/)],
       pending: [],
       promotable: false,
+    });
+
+    // Also while the primary checkout is on a third branch, which has neither.
+    expect(await judge(own(2), own(3, "    atomic = False\n"), both, both, INIT)).toMatchObject({
+      ahead: [expect.any(String)],
+      promotable: false,
+    });
+
+    expect(await judge(own(2), own(2), both, both, INIT)).toMatchObject({ state: "in_sync" });
+  });
+
+  it("names one that the branch lacks once, also while the primary checkout lacks it too", async () => {
+    expect(await judge(TWO, INIT, [ONE, "shop.0002_add_price"], [ONE], INIT)).toMatchObject({ behind: ["shop.0002_add_price"] });
+  });
+
+  it("doesn't ask for what nobody can merge: one that another branch ran on the base, or that main deleted", async () => {
+    const stray = "shop.0003_other_branch";
+
+    expect(await judge(INIT, INIT, [ONE, stray], [ONE])).toMatchObject({ state: "in_sync" });
+    expect(await judge(INIT, INIT, [ONE, stray], [ONE, stray])).toMatchObject({ state: "in_sync" });
+    expect(await judge(INIT, INIT, [ONE], [ONE, stray])).toMatchObject({ ahead: [stray], promotable: false });
+  });
+
+  it("sorts what has no file", () => {
+    const acme = "shop.0001_initial (schema acme)";
+
+    expect(adapter.withoutFile([AUTH, "shop.0000_old", ONE, acme, "shop.0003_x", "shop.0003_x (schema acme)"], [ONE])).toEqual({
+      deleted: ["shop.0000_old"],
+      packages: [AUTH, acme],
+      unmerged: ["shop.0003_x", "shop.0003_x (schema acme)"],
     });
   });
 

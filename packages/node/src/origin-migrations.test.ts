@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { DjangoMigrationAdapter } from "@branchkit/core/adapters/django";
 import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
@@ -66,6 +67,35 @@ describe("resolveOriginMigrations", () => {
       mainBranch: { migrations: ["20260101000000_init"], name: "trunk" },
       migrations: ON_ORIGIN,
     });
+  });
+
+  it("tells apart two migrations of Django with one name, by the main branch and not by the branch that is checked out", async () => {
+    const django = new DjangoMigrationAdapter(".");
+    const file = join(main, "shop/migrations/0002_sale.py");
+
+    const write = (body: string): void => {
+      writeFileSync(file, `class Migration:\n    ${body}\n`);
+      git(main, "add", "-A");
+      git(main, "commit", "-q", "-m", body);
+    };
+
+    mkdirSync(join(main, "shop/migrations"), { recursive: true });
+    writeFileSync(join(main, "manage.py"), "import django\n");
+    write("first = 1");
+    git(join(dir, "origin"), "switch", "-q", "--detach");
+    git(main, "push", "-q", "--force", "origin", "trunk");
+    write("second = 2");
+
+    expect(await resolveOriginMigrations(django, main)).toMatchObject({
+      migrations: [expect.stringContaining("0002_sale (not the same file")],
+    });
+
+    git(main, "switch", "-q", "-c", "feature", "HEAD~2");
+    await recordBranchDb(main, "feature", [], "app_dev_feature");
+    const { mainBranch, migrations } = await resolveOriginMigrations(django, main);
+
+    expect(mainBranch).toMatchObject({ contents: { "shop.0002_sale": expect.any(String) }, migrations: ["shop.0002_sale"] });
+    expect(migrations).toEqual([expect.stringContaining("0002_sale (not the same file")]);
   });
 
   it("knows that the main branch is not on Drizzle Kit 1.0 yet, while the primary checkout is", async () => {

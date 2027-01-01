@@ -13,7 +13,6 @@ import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/co
 import { type DbWithMeta, SEVERAL_REPOS } from "@branchkit/core/worktree-link";
 import {
   assessMigrationStatus,
-  listPackageMigrations,
   type MigrationAssessment,
   type MigrationReference,
   readMigrationStatus,
@@ -359,12 +358,12 @@ async function assessBase(
   const { ctx, mainWorktreeRoot, naming } = context;
   const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, naming.baseDbName, [mainWorktreeRoot]);
 
-  // For the base, those of a package are never one too many.
-  const beside = await listPackageMigrations(ctx, naming.baseDbName, [mainWorktreeRoot]);
+  // For the base, those of a package are never one too many, and neither is one that main deleted.
+  const beside = applied && ctx.migrations.withoutFile?.(applied, mainOnDisk);
 
   return assessMigrationStatus({
     applied,
-    mainOnDisk: [...mainOnDisk, ...new Set(beside)],
+    mainOnDisk: [...mainOnDisk, ...new Set(beside?.packages), ...new Set(beside?.deleted)],
     // One that only origin has is for after a pull, unless a branch ran it here already.
     originMigrations: originMigrations?.filter((name) => applied?.includes(name)),
     worktreeOnDisk: mainOnDisk,

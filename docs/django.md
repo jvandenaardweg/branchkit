@@ -155,6 +155,12 @@ When such a migration ran on a branch, `promote` refuses until it also ran on yo
 
 Branchkit follows `replaces`, as Django does. A branch that ran the old migrations counts as having the squashed one.
 
+### A migration that only your dev database has
+
+When a branch without its own database runs a migration, that goes to your dev database. `branchkit ls` shows it there as `not on main`, until
+its code is merged. Your other branches don't need it, so they can still be promoted. That replaces your dev database, so a migration that
+only ran there is then gone from it.
+
 ### Two migrations with the same name
 
 Django numbers migrations, so two branches can each make a `0002_alter_product_price` that does something else. `branchkit ls` then

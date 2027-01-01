@@ -108,7 +108,24 @@ suite("a project with Django, against a real Postgres", () => {
     const { json } = await run("ls");
 
     // What a package ran is not one too many on the base.
-    expect(json.databases.find(({ name }: { name: string }) => name === BASE)).toMatchObject({ migrations: { ahead: [] } });
+    const baseOf = ({ databases }: { databases: { name: string }[] }) => databases.find(({ name }) => name === BASE);
+
+    expect(baseOf(json)).toMatchObject({ migrations: { ahead: [] } });
+    await sql("INSERT INTO django_migrations (app, name) VALUES ('shop', '0003_other_branch')", BASE);
+    expect(baseOf((await run("ls")).json)).toMatchObject({ migrations: { ahead: ["shop.0003_other_branch"] } });
+  }, 60_000);
+
+  it("says to run the migration of a package where manage.py is", async () => {
+    const { git, run } = await start();
+
+    git("branch", "-f", "main", "add-sale");
+    await sql(SALE, BASE);
+    await sql(SITES, BRANCH);
+
+    expect(await run("merge", "--yes")).toMatchObject({
+      code: 2,
+      err: expect.stringMatching(/sites\.0001_initial\n.*`branchkit run -- python manage.py migrate` in .*repo\/api, on main/),
+    });
   }, 60_000);
 
   it("stops a merge when the command runs more than the branch did, such as for a newer package", async () => {

@@ -21,11 +21,11 @@ import {
   type LogTable,
   logTablesSql,
   type MigrationAdapter,
-  type PromoteTarget,
   readDirEntries,
   readFileCached,
   type RefTreeReader,
   type StatValidated,
+  type WithoutFile,
 } from "./adapter";
 
 const exec = promisify(execFile);
@@ -231,21 +231,11 @@ function withoutSquashed(names: string[], main: DjangoMigration[], into: string[
   return names.filter((name) => there.has(name) || !squashed.has(name));
 }
 
-/**
- * What a migration of `own` is called beside those of `main`: one that has something else in it there counts as another one. Django numbers them, so
- * two branches can each make a `0002_alter_product_price`.
- */
-function nameBeside(own: DjangoMigration[], main: DjangoMigration[]): (name: string) => string {
-  const there = new Map(main.map(({ content, name }) => [name, content]));
+/** `shop` of `shop.0002_add_price`. */
+const appOf = (name: string): string => name.slice(0, name.indexOf("."));
 
-  const others = new Map(
-    own
-      .filter(({ content, name }) => ![undefined, content].includes(there.get(name)))
-      .map(({ content, name }) => [name, `${name} (not the same file: ${content})`])
-  );
-
-  return (name) => others.get(name) ?? name;
-}
+/** What goes behind a name for the schema that it ran in, when there are several. */
+const inSchema = (schema: string): string => ` (schema ${schema})`;
 
 const hasProgram = (entries: DirEntry[]): boolean => entries.some(({ isDirectory, name }) => !isDirectory && name === DJANGO_PROGRAM);
 
@@ -295,7 +285,7 @@ const readRows = (connector: PgConnector, dbName: string): Promise<string[]> =>
         names.add(name);
 
         if (tables.length > 1) {
-          names.add(`${name} (schema ${schema})`);
+          names.add(`${name}${inSchema(schema)}`);
         }
       }
     }
@@ -315,12 +305,12 @@ function shared<T>(running: Map<string, Promise<T>>, key: string, read: () => Pr
 export class DjangoMigrationAdapter implements MigrationAdapter {
   readonly commandTool = "django";
   readonly guardsPromote = true;
-  readonly notesPackages = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
   /** What is being read, by checkout and by database: `ls` asks for the same ones for every branch at once. */
   private readonly files = new Map<string, Promise<DjangoMigration[]>>();
   private readonly rows = new Map<string, Promise<string[]>>();
+  private readonly refs = new Map<string, Promise<DjangoMigration[]>>();
 
   constructor(migrationsPath: string, command = `python ${DJANGO_PROGRAM} migrate`) {
     this.migrationsRelativePath = migrationsPath;
@@ -334,7 +324,7 @@ export class DjangoMigrationAdapter implements MigrationAdapter {
   async listOnDiskMigrations(worktreeDir: string, nameDir: string = worktreeDir): Promise<string[]> {
     const [own, main] = await Promise.all([this.read(worktreeDir), this.read(nameDir)]);
 
-    return withoutSquashed(namesOf(own), main).map(nameBeside(own, main));
+    return withoutSquashed(namesOf(own), main);
   }
 
   async hasMigrationsSource(worktreeDir: string): Promise<boolean> {
@@ -342,11 +332,51 @@ export class DjangoMigrationAdapter implements MigrationAdapter {
   }
 
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+    const [migrations, local] = await Promise.all([this.readRef(reader, repoDir, ref), this.read(repoDir)]);
+
+    return withoutSquashed(namesOf(migrations), local);
+  }
+
+  async readContents(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<Record<string, string>> {
+    const migrations = await (on ? this.readRef(on.reader, repoDir, on.ref) : this.read(repoDir));
+
+    return Object.fromEntries(migrations.map(({ content, name }) => [name, content]));
+  }
+
+  withoutFile(applied: readonly string[], known: readonly string[]): WithoutFile {
+    const files = new Set(known);
+    const apps = new Set(known.map(appOf));
+    const found: WithoutFile = { deleted: [], packages: [], unmerged: [] };
+    const passed = new Set<string>();
+
+    // From the newest back: what an app of the project still has files of after it, was deleted later.
+    for (const name of applied.toReversed()) {
+      const plain = name.replace(/ \(schema .*\)$/, "");
+      const app = appOf(plain);
+
+      if (files.has(plain)) {
+        passed.add(app);
+      }
+
+      if (!files.has(name)) {
+        const own = passed.has(app) ? "deleted" : "unmerged";
+
+        found[files.has(plain) || !apps.has(app) ? "packages" : own].unshift(name);
+      }
+    }
+
+    return found;
+  }
+
+  private readRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<DjangoMigration[]> {
+    return shared(this.refs, `${repoDir}\0${ref}`, () => this.readFromRef(reader, repoDir, ref));
+  }
+
+  private async readFromRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<DjangoMigration[]> {
     const folder = this.migrationsRelativePath;
 
-    const [listed, local, changed] = await Promise.all([
+    const [listed, changed] = await Promise.all([
       reader.listTreeFiles(repoDir, ref, folder),
-      this.read(repoDir),
       runGit(repoDir, ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", ref, "--", ...patternsIn(folder)]).catch(() => null),
     ]);
 
@@ -357,13 +387,11 @@ export class DjangoMigrationAdapter implements MigrationAdapter {
     const read = async (path: string): Promise<string> =>
       isSame(path) ? readText(repoDir, path) : ((await reader.readTreeFile(repoDir, ref, path)) ?? "");
 
-    const migrations = await readMigrations({
+    return readMigrations({
       files: withoutNested(listed, folder).filter(isNeeded),
       read,
       readMigration: async (path) => (isSame(path) ? readFacts(repoDir, path) : parseMigration(path, await read(path))),
     });
-
-    return withoutSquashed(namesOf(migrations), local).map(nameBeside(migrations, local));
   }
 
   /** Django's migrations are Python, so there is no SQL to read. */
@@ -381,16 +409,8 @@ export class DjangoMigrationAdapter implements MigrationAdapter {
     return found === undefined ? null : { folder: this.migrationsRelativePath, madeAt: found.madeAt, sql: null };
   }
 
-  /**
-   * As Django counts them: a squashed migration ran where all of those in it did, and the other way around. With `onto`, one that main has under the same
-   * name with something else in it counts as another one.
-   */
-  async listAppliedMigrations(
-    connector: PgConnector,
-    dbName: string,
-    journalDirs: readonly string[] = [],
-    onto?: PromoteTarget
-  ): Promise<string[] | null> {
+  /** As Django counts them: a squashed migration ran where all of those in it did, and the other way around. */
+  async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
     const [rows, graphs] = await Promise.all([
       shared(this.rows, dbName, () => readRows(connector, dbName)).catch(() => null),
       Promise.all(journalDirs.map((dir) => this.read(dir))),
@@ -414,10 +434,6 @@ export class DjangoMigrationAdapter implements MigrationAdapter {
       }
     }
 
-    const [main = [], own = main] = graphs;
-    const ran = withoutSquashed([...applied], main, [...applied]);
-
-    // Of a name that both checkouts have, the branch ran its own.
-    return onto === undefined ? ran : ran.map(nameBeside(own, main));
+    return withoutSquashed([...applied], graphs[0] ?? [], [...applied]);
   }
 }
