@@ -1892,6 +1892,9 @@ suite("standalone CLI against a real Postgres", () => {
     const mergeIn = (checkout: string, ...args: string[]): ReturnType<typeof cli> =>
       cli("merge", "--worktree", checkout, "--url", uriFor(BASE), ...args);
 
+    /** What a merge of the branch ends with: its item 5 has a number that the base gave out, and stays behind each time. */
+    const ROWS_STAY = 1;
+
     const starts = async (): Promise<string[]> => (await dbNames()).filter((db) => db.startsWith("start_e2e_merge_"));
 
     const items = async (db: string): Promise<string> =>
@@ -2061,7 +2064,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       const { code, err, out } = await mergeText(main, true, ...settled);
 
       expect({ code, out }).toEqual({
-        code: 0,
+        code: ROWS_STAY,
         out: `merged ${branchDb} into ${BASE}: 0 of 1 new row came over
 
   TABLE  ROWS
@@ -2279,7 +2282,7 @@ warning: ${stayBehind}`,
       expect(merged.err).toContain(`→ run ${name} on the data the branch began with`);
 
       expect(merged).toMatchObject({
-        code: 0,
+        code: ROWS_STAY,
         json: { merged: true, tables: [{ deleted: 1, inserted: 0, table: "item", updated: 2 }, {}] },
       });
 
@@ -2379,7 +2382,7 @@ warning: ${stayBehind}`,
     it("asks before it settles a conflict, also when that changes no row, and can undo it", async () => {
       const flags = ["prices", "--skip", "note"];
 
-      expect((await mergeIn(main, ...flags, "--take", "base", "--yes")).code).toBe(0);
+      expect((await mergeIn(main, ...flags, "--take", "base", "--yes")).code).toBe(ROWS_STAY);
       await sql(branchDb, "UPDATE item SET price = 11 WHERE id = 1");
       await sql(BASE, "UPDATE item SET price = 12 WHERE id = 1");
       const declined = await mergeText(main, false, ...flags, "--take", "base");
@@ -2409,7 +2412,7 @@ warning: ${stayBehind}`,
       const before = await changes();
 
       expect(before).toMatchObject([{ tables: [{ table: "item", updated: 1 }] }, { conflicts: [{ take: "item:1" }] }]);
-      expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
+      expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(ROWS_STAY);
       expect((await cli("checkpoint", "save", "after", ...at)).code).toBe(0);
       expect((await mergeIn(main, "--undo", "--yes")).code).toBe(0);
       expect((await cli("checkpoint", "restore", "after", ...at, "--yes")).code).toBe(0);
@@ -2424,7 +2427,7 @@ warning: ${stayBehind}`,
       await sql(branchDb, "INSERT INTO note (body) VALUES ('kept')");
       const kept = (): Promise<unknown[]> => sql(branchDb, "SELECT body FROM note WHERE body = 'kept'");
 
-      expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
+      expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(ROWS_STAY);
       expect((await cli("checkpoint", "save", "after", ...at)).code).toBe(0);
       // A merge only writes to a copy that no checkpoint has, so this makes one, also when it changes nothing.
       expect((await mergeIn(main, "prices", "--dry-run")).code).toBe(0);
@@ -2448,7 +2451,7 @@ warning: ${stayBehind}`,
       try {
         expect((await cli("new", "--worktree", older, "--url", uriFor(BASE))).code).toBe(0);
         await sql(branchDb, "INSERT INTO note (body) VALUES ('of the branch')");
-        expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
+        expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(ROWS_STAY);
         expect((await promote(older)).code).toBe(0);
 
         const asked = await mergeText(worktree, true, "main");
@@ -2469,6 +2472,7 @@ warning: ${stayBehind}`,
 
     it("leaves no copy of what the branch began with once that is dropped", async () => {
       await sql(branchDb, "UPDATE item SET price = 34 WHERE id = 3");
+      // The promote before this gave the base the branch's item 5.
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
       // Its own, and the one that it had until its promote, to undo that.
       expect(await starts()).toHaveLength(2);

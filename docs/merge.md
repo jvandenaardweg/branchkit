@@ -376,4 +376,5 @@ until you take `merge` out of `.git/branchkit.json`.
 
 ### In a script
 
-Scripts and agents can use [`--json`](json-output.md#merge-and-sync).
+Scripts and agents can use [`--json`](json-output.md#merge-and-sync). The [exit code](json-output.md#when-something-goes-wrong)
+says when rows did not come over, or a conflict is open.
