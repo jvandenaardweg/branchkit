@@ -215,6 +215,16 @@ suite("what the migration tools of a project ran", () => {
   });
 
   describe("with Alembic", () => {
+    it("says nothing of a folder beside Prisma that is for the database of another program", async () => {
+      await prisma("prisma/migrations");
+      await ran([BASE, BRANCH], "public", "prisma/migrations");
+      await alembic("jobs/alembic", "aa");
+      expect(await find()).toMatchObject({ folders: [{ tool: "prisma7" }], severalFolders: false });
+
+      await ranAlembic([BASE], "public.alembic_version", "aa");
+      expect(await find()).toMatchObject({ severalFolders: true });
+    });
+
     const alembic = async (folder: string, revision: string, roots = [main, branch]): Promise<void> => {
       for (const root of roots) {
         await writeFiles(root, {

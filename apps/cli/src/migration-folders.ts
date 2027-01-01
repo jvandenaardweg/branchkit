@@ -119,6 +119,21 @@ interface MigrationFolders {
   unchecked: string[];
 }
 
+/**
+ * `folders` without those of Alembic, when the project goes by another tool and none of `databases` has a table of it: then they are for the
+ * database of another program.
+ */
+export async function withoutUnusedAlembic(
+  { ctx, migration }: Pick<CliContext, "ctx" | "migration">,
+  folders: MigrationFolder[],
+  databases: string[]
+): Promise<MigrationFolder[]> {
+  const isUnused =
+    !["alembic", "none"].includes(migration.type) && folders.some(({ tool }) => tool === "alembic") && !(await usesAlembic(ctx, databases));
+
+  return isUnused ? folders.filter(({ tool }) => tool !== "alembic") : folders;
+}
+
 /** Whether one of `databases` has a table of Alembic. One that can't be read counts as having it. */
 async function usesAlembic({ connector }: CliContext["ctx"], databases: string[]): Promise<boolean> {
   const found = await Promise.all(databases.map((name) => hasAlembicTable(connector, name).catch(() => true)));
@@ -127,8 +142,8 @@ async function usesAlembic({ connector }: CliContext["ctx"], databases: string[]
 }
 
 /**
- * The folder whose migrations are checked, and those that are not: in the primary checkout, or in the one at `worktreePath`. Without those of
- * Alembic beside another tool, when none of `databases` has a table of it: then they are for the database of another program.
+ * The folder whose migrations are checked, and those that are not: in the primary checkout, or in the one at `worktreePath`. `databases`: as
+ * in {@link withoutUnusedAlembic}.
  */
 export async function migrationFolders(
   { ctx, mainWorktreeRoot, migration }: Pick<CliContext, "ctx" | "mainWorktreeRoot" | "migration">,
@@ -141,9 +156,7 @@ export async function migrationFolders(
 
   const checked = new Set([migration.migrationsPath, "prisma7MigrationsPath" in migration ? migration.prisma7MigrationsPath : undefined]);
   const roots = [...new Set([mainWorktreeRoot, worktreePath])];
-  const all = await foldersIn(roots);
-  const isOther = migration.type !== "alembic" && all.some(({ tool }) => tool === "alembic") && !(await usesAlembic(ctx, databases));
-  const folders = isOther ? all.filter(({ tool }) => tool !== "alembic") : all;
+  const folders = await withoutUnusedAlembic({ ctx, migration }, await foldersIn(roots), databases);
   const alembic = [...new Set(folders.filter(({ tool }) => tool === "alembic").map(({ path }) => path))];
   const beside = await Promise.all(roots.flatMap((root) => alembic.map((folder) => alembicVersionsBeside(root, folder))));
   const found = [...folders.map(({ path }) => path), ...beside.flat()];

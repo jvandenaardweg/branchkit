@@ -17,7 +17,7 @@ import { prismaSchemaOf } from "@branchkit/node/migration-factory";
 import { alembicCommand, checkoutWith, commandDir, packageDir } from "@branchkit/node/package-dir";
 
 import type { CliContext } from "./context";
-import { foldersIn, type MigrationFolder } from "./migration-folders";
+import { foldersIn, type MigrationFolder, withoutUnusedAlembic } from "./migration-folders";
 
 export interface MigrationLogs extends DrizzleLogs {
   /** Every folder with migrations. */
@@ -156,9 +156,9 @@ const isUpgraded = (migration: CliContext["migration"], prisma7: string[], dirs:
   areInOnePackage(migration.migrationsPath, prisma7[0], dirs);
 
 /** The folders with migrations in the checkouts `dirs`, and those of each tool. */
-async function readFolders({ migration }: CliContext, dirs: string[]) {
+async function readFolders({ ctx, migration }: CliContext, databases: string[], dirs: string[]) {
   // The one that is checked can be in none of them: git can ignore it.
-  const found = [...checkedFolder(migration), ...(await foldersIn(dirs))];
+  const found = [...checkedFolder(migration), ...(await withoutUnusedAlembic({ ctx, migration }, await foldersIn(dirs), databases))];
   const folders = [...new Map(found.map((folder) => [folder.path, folder])).values()];
 
   const [prisma7, prisma8, drizzle, alembic] = (["prisma7", "prisma8", "drizzle", "alembic"] as const).map((tool) =>
@@ -173,7 +173,7 @@ export async function findMigrationLogs(context: CliContext, name: string, dirs:
   const { ctx, migration, naming } = context;
   const databases = [name, naming.baseDbName];
   // At the same time as the databases, as git takes a while in a big repo.
-  const reading = readFolders(context, dirs);
+  const reading = readFolders(context, databases, dirs);
 
   const [{ drizzle, folders, prisma7, prisma8, severalFolders }, { all, logs, unsure }, ranAlembic] = await Promise.all([
     reading,
